@@ -175,7 +175,7 @@ size_t c_fused_scalar(const int64_t* __restrict__ a, const int64_t* __restrict__
         int64_t ci = c[i];
         if (ai > 100 && ci < 500) {
             if ((b_valid[i >> 3] >> (i & 7)) & 1) {
-                out[written++] = ai * 3 + b[i];
+                out[written++] = (int64_t)((uint64_t)ai * 3ULL + (uint64_t)b[i]);
             }
         }
     }
@@ -208,7 +208,7 @@ size_t c_fused_avx512(const int64_t* __restrict__ a, const int64_t* __restrict__
     for (; i < n; i++) {
         int64_t ai = a[i], ci = c[i];
         if (ai > 100 && ci < 500 && ((b_valid[i >> 3] >> (i & 7)) & 1)) {
-            out[written++] = ai * 3 + b[i];
+            out[written++] = (int64_t)((uint64_t)ai * 3ULL + (uint64_t)b[i]);
         }
     }
     return written;

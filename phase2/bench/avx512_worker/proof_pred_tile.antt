@@ -4,7 +4,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod PredTile {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleAssembly.Body use
-    AreValid, Argument, Implements, array, passed, shared, unique, unsigned
+    AreValid, Argument, Implements, array, passed, shared, signed, unique, unsigned
+from RattleIntegers.Integer use modulo, ltb_ℤ
+from RattleGenerated.Prelude use pos, ℤ
 from RattleAssembly.Calls use Entry, Passed, registers_at, saved
 from RattleAssembly.Proofs.Filling use
     IsFilled, fills, get_or-tabulated, is_tabulated, length-tabulated, tabulated, unfilled
@@ -70,15 +72,15 @@ mask_and_8_wide f g bv =
       rw (mod-eq_of_lt lt2, mod-eq_of_lt lt2, test_bit-bit_and _ _ i, test_bit-bit_and _ _ i, h1, h2, h3)
         (unfold test_bit in grind_qf)
 
-mod _ (out_mask a c b_valid : List ℕ) where
+mod _ (out_mask : List ℕ) (a c : List ℤ) (b_valid : List ℕ) where
   abbrev pub wanted : ℕ → ℕ
   wanted = mask_byte a c b_valid
 
   abbrev pub arguments : List Argument
   arguments = [
     unique (array (unsigned size8) 256) out_mask,
-    shared (array (unsigned size64) 2048) a,
-    shared (array (unsigned size64) 2048) c,
+    shared (array (signed size64) 2048) a,
+    shared (array (signed size64) 2048) c,
     shared (array (unsigned size8) 256) b_valid
   ]
 
@@ -97,8 +99,8 @@ mod _ (out_mask a c b_valid : List ℕ) where
         × j < 256
     has_100 : (k : ℕ) → k < 8 → lane size64 k (s.vector 20) ≡ 100
     has_500 : (k : ℕ) → k < 8 → lane size64 k (s.vector 21) ≡ 500
-    has_a : (i : ℕ) → cont 1 i ≡ get_or a i 0
-    has_c : (i : ℕ) → cont 2 i ≡ get_or c i 0
+    has_a : (i : ℕ) → cont 1 i ≡ modulo (get_or a i (pos 0)) (2 ^ 64)
+    has_c : (i : ℕ) → cont 2 i ≡ modulo (get_or c i (pos 0)) (2 ^ 64)
     has_bv : (i : ℕ) → cont 3 i ≡ get_or b_valid i 0
     filled : IsFilled j (λ i. get_or out_mask i 0) wanted (cont 0)
 

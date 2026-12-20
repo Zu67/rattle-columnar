@@ -13,7 +13,7 @@ ghost { from Rattle.avx512_col_worker.specs use turn };
 ghost {
   from RattleAssembly.Mnemonics use
     add, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code, mov, movzx,
-    r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, vmovdqu64, vpbroadcastq, vpcmpltuq, vzeroupper,
+    r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, vmovdqu64, vpbroadcastq, vpcmpltq, vzeroupper,
     zmm0, zmm1, zmm20, zmm21
 };
 
@@ -112,7 +112,7 @@ fn write_u64_le(b: &mut [u8], off: usize, v: u64)
 #[inline]
 #[total]
 #[never_panics]
-fn pred_byte_ref(a: &[u64; 2048], c: &[u64; 2048], b_valid: &[u8; 256], j: usize) -> u8
+fn pred_byte_ref(a: &[i64; 2048], c: &[i64; 2048], b_valid: &[u8; 256], j: usize) -> u8
     requires { j < 256 }
     ensures { result ≡ specs.mask_byte a.now c.now b_valid.now j }
 {
@@ -137,8 +137,8 @@ fn pred_byte_ref(a: &[u64; 2048], c: &[u64; 2048], b_valid: &[u8; 256], j: usize
 #[never_panics]
 asm fn avx512_pred_tile(
     out_mask: &mut [u8; 256],
-    a: &[u64; 2048],
-    c: &[u64; 2048],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
     b_valid: &[u8; 256],
 )
     ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
@@ -153,8 +153,8 @@ asm fn avx512_pred_tile(
           label turn,
             vmovdqu64 zmm0 (indexed rsi r8 8 0),
             vmovdqu64 zmm1 (indexed rdx r8 8 0),
-            vpcmpltuq k1 zmm20 zmm0,
-            vpcmpltuq k2 zmm1 zmm21,
+            vpcmpltq k1 zmm20 zmm0,
+            vpcmpltq k2 zmm1 zmm21,
             kandq k1 k1 k2,
             movzx r9d (byte (indexed rcx rax 1 0)),
             kmovq k2 r9,
@@ -180,12 +180,12 @@ asm fn avx512_pred_tile(
 /// D2: Verified fused scalar kernel over &[u64] columns.
 #[total]
 #[never_panics]
-fn fused_scalar_u64(
-    a: &[u64],
-    b: &[u64],
-    c: &[u64],
+fn fused_scalar_i64(
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
     b_valid: &[u8],
-    out: &mut [u64],
+    out: &mut [i64],
     n: usize,
 ) -> usize
     requires {
@@ -221,12 +221,12 @@ fn fused_scalar_u64(
 /// Uses proved AVX-512 asm fn avx512_pred_tile + tzcnt-accelerated sparse compaction.
 #[total]
 #[never_panics]
-fn fused_avx512_u64(
-    a: &[u64],
-    b: &[u64],
-    c: &[u64],
+fn fused_avx512_i64(
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
     b_valid: &[u8],
-    out: &mut [u64],
+    out: &mut [i64],
     n: usize,
 ) -> usize
     requires {
@@ -309,7 +309,7 @@ fn ensure_u8(v: &mut Vec<u8>, need: usize) -> bool
     true
 }
 
-fn ensure_u64(v: &mut Vec<u64>, need: usize) -> bool
+fn ensure_i64(v: &mut Vec<i64>, need: usize) -> bool
     ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
 {
     if v.len() < need {
@@ -321,26 +321,58 @@ fn ensure_u64(v: &mut Vec<u64>, need: usize) -> bool
 
 #[total]
 #[never_panics]
-fn bytes_to_u64(src: &[u8], dst: &mut [u64], n: usize)
+#[inline]
+#[total]
+#[never_panics]
+fn read_i64_le(b: &[u8], off: usize) -> i64
+    requires { off + 8 ≤ length b.now }
+{
+    i64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3],
+        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_i64_le(b: &mut [u8], off: usize, v: i64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0];
+    b[off + 1] = bytes[1];
+    b[off + 2] = bytes[2];
+    b[off + 3] = bytes[3];
+    b[off + 4] = bytes[4];
+    b[off + 5] = bytes[5];
+    b[off + 6] = bytes[6];
+    b[off + 7] = bytes[7];
+}
+
+#[total]
+#[never_panics]
+fn bytes_to_i64(src: &[u8], dst: &mut [i64], n: usize)
     requires { (n * 8 ≤ length src.now) × (n ≤ length dst.old) }
     ensures { length dst.new ≡ length dst.old }
 {
     let mut i: usize = 0;
     while i < n {
-        dst[i] = read_u64_le(src, i * 8);
+        dst[i] = read_i64_le(src, i * 8);
         i = i + 1;
     }
 }
 
 #[total]
 #[never_panics]
-fn u64_to_bytes(src: &[u64], dst: &mut [u8], n: usize)
+fn i64_to_bytes(src: &[i64], dst: &mut [u8], n: usize)
     requires { (n ≤ length src.now) × (n * 8 ≤ length dst.old) }
     ensures { length dst.new ≡ length dst.old }
 {
     let mut i: usize = 0;
     while i < n {
-        write_u64_le(dst, i * 8, src[i]);
+        write_i64_le(dst, i * 8, src[i]);
         i = i + 1;
     }
 }
@@ -351,11 +383,11 @@ fn main() -> u8 {
     let mut hdr = [0u8; 16];
     let mut resp = [0u8; 8];
     let mut raw: Vec<u8> = Vec::new();
-    let mut a_vec: Vec<u64> = Vec::new();
-    let mut b_vec: Vec<u64> = Vec::new();
-    let mut c_vec: Vec<u64> = Vec::new();
+    let mut a_vec: Vec<i64> = Vec::new();
+    let mut b_vec: Vec<i64> = Vec::new();
+    let mut c_vec: Vec<i64> = Vec::new();
     let mut v_buf: Vec<u8> = Vec::new();
-    let mut out_vec: Vec<u64> = Vec::new();
+    let mut out_vec: Vec<i64> = Vec::new();
     let mut loaded_n: usize = 0;
 
     loop {
@@ -377,31 +409,31 @@ fn main() -> u8 {
             let col_bytes = n * 8;
             let bm_bytes = (n + 7) / 8;
             if !ensure_u8(&mut raw, col_bytes)
-                || !ensure_u64(&mut a_vec, n)
-                || !ensure_u64(&mut b_vec, n)
-                || !ensure_u64(&mut c_vec, n)
+                || !ensure_i64(&mut a_vec, n)
+                || !ensure_i64(&mut b_vec, n)
+                || !ensure_i64(&mut c_vec, n)
                 || !ensure_u8(&mut v_buf, bm_bytes)
-                || !ensure_u64(&mut out_vec, n)
+                || !ensure_i64(&mut out_vec, n)
             { return 3; }
 
             let fd = arg2;
             if !pread_exact(fd, raw.split_at_mut(col_bytes).0, 0) { return 4; }
-            bytes_to_u64(&raw, &mut a_vec, n);
+            bytes_to_i64(&raw, &mut a_vec, n);
             if !pread_exact(fd, raw.split_at_mut(col_bytes).0, col_bytes) { return 4; }
-            bytes_to_u64(&raw, &mut b_vec, n);
+            bytes_to_i64(&raw, &mut b_vec, n);
             if !pread_exact(fd, raw.split_at_mut(col_bytes).0, col_bytes * 2) { return 4; }
-            bytes_to_u64(&raw, &mut c_vec, n);
+            bytes_to_i64(&raw, &mut c_vec, n);
             if !pread_exact(fd, v_buf.split_at_mut(bm_bytes).0, col_bytes * 3) { return 4; }
             loaded_n = n;
 
             let written = if op == 1 {
-                fused_scalar_u64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
+                fused_scalar_i64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
             } else {
-                fused_avx512_u64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
+                fused_avx512_i64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
             };
             let out_bytes = written * 8;
             if out_bytes > 0 {
-                u64_to_bytes(&out_vec, &mut raw, written);
+                i64_to_bytes(&out_vec, &mut raw, written);
                 if !pwrite_exact(fd, raw.split_at(out_bytes).0, col_bytes * 3 + bm_bytes) { return 5; }
             }
             write_u64_le(&mut resp, 0, written as u64);
@@ -419,9 +451,9 @@ fn main() -> u8 {
             let mut k: usize = 0;
             while k < iters {
                 last_written = if op == 11 {
-                    fused_scalar_u64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
+                    fused_scalar_i64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
                 } else {
-                    fused_avx512_u64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
+                    fused_avx512_i64(&a_vec, &b_vec, &c_vec, &v_buf, &mut out_vec, n)
                 };
                 k = k + 1;
             }

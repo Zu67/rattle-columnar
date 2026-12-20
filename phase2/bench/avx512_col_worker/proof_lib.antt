@@ -4,6 +4,7 @@ mod PredTile
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use pos, ℤ
 from RattleAssembly.Wide use with_bits
 from RattleAssembly.Proofs.Masks use with_bits-lt
 use Rattle.avx512_col_worker.crate.assembly as assembly
@@ -24,7 +25,7 @@ unfolding with_bits
 pred_byte_ref-loop-k-preserved known =
     let (le, eq, bit_eq, m_lt) = known.loop-k.invariant in
     (omega,
-      grind (get_elem?-eq-get_or {A = ℕ} _ 0, eq, bit_eq),
+      grind (get_elem?-eq-get_or {A = ℕ} _ 0, get_elem?-eq-get_or {A = ℤ} _ (pos 0), eq, bit_eq),
       grind bit_eq,
       grind (eq, bit_eq, m_lt, with_bits-lt))
 

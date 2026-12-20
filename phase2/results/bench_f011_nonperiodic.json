@@ -1,0 +1,549 @@
+{
+  "seed": 42,
+  "runs": {
+    "128K": {
+      "tiled_16pct": {
+        "rows": 131072,
+        "matched": 22208,
+        "actual_sel_pct": 16.94,
+        "A_pyarrow": {
+          "min_us": 511.77,
+          "p50_us": 531.04,
+          "p95_us": 1974.51,
+          "stdev_us": 477.64,
+          "runs": 9
+        },
+        "B1_c_scalar": {
+          "min_us": 128.35,
+          "p50_us": 129.84,
+          "p95_us": 139.39,
+          "stdev_us": 3.49,
+          "runs": 9
+        },
+        "B2_c_avx512": {
+          "min_us": 74.86,
+          "p50_us": 75.82,
+          "p95_us": 78.68,
+          "stdev_us": 1.2,
+          "runs": 9
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 111.29,
+          "p50_us": 111.87,
+          "p95_us": 113.65,
+          "stdev_us": 0.86,
+          "runs": 9
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 100.73,
+          "p50_us": 106.01,
+          "p95_us": 216.3,
+          "stdev_us": 38.87,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 95.97,
+          "p50_us": 102.92,
+          "p95_us": 124.58,
+          "stdev_us": 13.03,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 618.57,
+          "p50_us": 646.98,
+          "p95_us": 722.39,
+          "stdev_us": 42.33,
+          "runs": 5
+        }
+      },
+      "rand_1pct": {
+        "rows": 131072,
+        "matched": 1304,
+        "actual_sel_pct": 0.99,
+        "A_pyarrow": {
+          "min_us": 396.52,
+          "p50_us": 404.06,
+          "p95_us": 448.42,
+          "stdev_us": 20.63,
+          "runs": 9
+        },
+        "B1_c_scalar": {
+          "min_us": 367.23,
+          "p50_us": 370.96,
+          "p95_us": 404.33,
+          "stdev_us": 12.85,
+          "runs": 9
+        },
+        "B2_c_avx512": {
+          "min_us": 48.09,
+          "p50_us": 48.39,
+          "p95_us": 52.17,
+          "stdev_us": 1.32,
+          "runs": 9
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 204.02,
+          "p50_us": 210.48,
+          "p95_us": 247.86,
+          "stdev_us": 13.06,
+          "runs": 9
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 225.82,
+          "p50_us": 227.23,
+          "p95_us": 276.63,
+          "stdev_us": 16.51,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 75.4,
+          "p50_us": 145.26,
+          "p95_us": 178.82,
+          "stdev_us": 40.44,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 509.06,
+          "p50_us": 515.37,
+          "p95_us": 621.09,
+          "stdev_us": 48.5,
+          "runs": 5
+        }
+      },
+      "rand_16pct": {
+        "rows": 131072,
+        "matched": 20959,
+        "actual_sel_pct": 15.99,
+        "A_pyarrow": {
+          "min_us": 828.9,
+          "p50_us": 861.76,
+          "p95_us": 903.32,
+          "stdev_us": 24.58,
+          "runs": 9
+        },
+        "B1_c_scalar": {
+          "min_us": 643.15,
+          "p50_us": 654.53,
+          "p95_us": 669.05,
+          "stdev_us": 8.67,
+          "runs": 9
+        },
+        "B2_c_avx512": {
+          "min_us": 105.03,
+          "p50_us": 105.43,
+          "p95_us": 125.72,
+          "stdev_us": 6.66,
+          "runs": 9
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 782.93,
+          "p50_us": 805.23,
+          "p95_us": 920.35,
+          "stdev_us": 52.61,
+          "runs": 9
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 849.31,
+          "p50_us": 860.2,
+          "p95_us": 882.12,
+          "stdev_us": 10.81,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 108.98,
+          "p50_us": 109.62,
+          "p95_us": 115.15,
+          "stdev_us": 2.09,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 568.33,
+          "p50_us": 579.48,
+          "p95_us": 651.81,
+          "stdev_us": 34.82,
+          "runs": 5
+        }
+      },
+      "rand_50pct": {
+        "rows": 131072,
+        "matched": 65342,
+        "actual_sel_pct": 49.85,
+        "A_pyarrow": {
+          "min_us": 1772.26,
+          "p50_us": 1851.02,
+          "p95_us": 1905.22,
+          "stdev_us": 37.14,
+          "runs": 9
+        },
+        "B1_c_scalar": {
+          "min_us": 656.21,
+          "p50_us": 676.93,
+          "p95_us": 702.23,
+          "stdev_us": 15.47,
+          "runs": 9
+        },
+        "B2_c_avx512": {
+          "min_us": 127.49,
+          "p50_us": 128.9,
+          "p95_us": 142.93,
+          "stdev_us": 4.85,
+          "runs": 9
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 663.9,
+          "p50_us": 698.18,
+          "p95_us": 744.44,
+          "stdev_us": 26.5,
+          "runs": 9
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 725.6,
+          "p50_us": 739.01,
+          "p95_us": 752.31,
+          "stdev_us": 8.59,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 139.12,
+          "p50_us": 142.46,
+          "p95_us": 162.27,
+          "stdev_us": 7.25,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 622.67,
+          "p50_us": 683.31,
+          "p95_us": 735.3,
+          "stdev_us": 41.77,
+          "runs": 5
+        }
+      },
+      "rand_90pct": {
+        "rows": 131072,
+        "matched": 117244,
+        "actual_sel_pct": 89.45,
+        "A_pyarrow": {
+          "min_us": 1156.42,
+          "p50_us": 1223.06,
+          "p95_us": 2831.21,
+          "stdev_us": 537.78,
+          "runs": 9
+        },
+        "B1_c_scalar": {
+          "min_us": 238.14,
+          "p50_us": 245.98,
+          "p95_us": 259.33,
+          "stdev_us": 8.03,
+          "runs": 9
+        },
+        "B2_c_avx512": {
+          "min_us": 134.59,
+          "p50_us": 134.81,
+          "p95_us": 136.63,
+          "stdev_us": 0.63,
+          "runs": 9
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 214.55,
+          "p50_us": 221.1,
+          "p95_us": 274.41,
+          "stdev_us": 20.87,
+          "runs": 9
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 255.96,
+          "p50_us": 259.78,
+          "p95_us": 287.84,
+          "stdev_us": 10.78,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 174.37,
+          "p50_us": 180.5,
+          "p95_us": 200.29,
+          "stdev_us": 8.94,
+          "runs": 9
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 740.25,
+          "p50_us": 767.2,
+          "p95_us": 803.31,
+          "stdev_us": 23.06,
+          "runs": 5
+        }
+      }
+    },
+    "8M": {
+      "tiled_16pct": {
+        "rows": 8388608,
+        "matched": 1421312,
+        "actual_sel_pct": 16.94,
+        "A_pyarrow": {
+          "min_us": 50715.64,
+          "p50_us": 53622.32,
+          "p95_us": 60197.24,
+          "stdev_us": 3259.86,
+          "runs": 7
+        },
+        "B1_c_scalar": {
+          "min_us": 19069.79,
+          "p50_us": 19410.95,
+          "p95_us": 19534.35,
+          "stdev_us": 157.68,
+          "runs": 7
+        },
+        "B2_c_avx512": {
+          "min_us": 8012.5,
+          "p50_us": 10503.85,
+          "p95_us": 11005.51,
+          "stdev_us": 1279.26,
+          "runs": 7
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 14291.27,
+          "p50_us": 14539.34,
+          "p95_us": 14599.93,
+          "stdev_us": 126.89,
+          "runs": 7
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 20091.16,
+          "p50_us": 21149.54,
+          "p95_us": 23036.11,
+          "stdev_us": 1098.6,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 17020.36,
+          "p50_us": 17291.34,
+          "p95_us": 17728.07,
+          "stdev_us": 250.07,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 102709.85,
+          "p50_us": 105432.44,
+          "p95_us": 106476.21,
+          "stdev_us": 1408.25,
+          "runs": 5
+        }
+      },
+      "rand_1pct": {
+        "rows": 8388608,
+        "matched": 83038,
+        "actual_sel_pct": 0.99,
+        "A_pyarrow": {
+          "min_us": 36005.06,
+          "p50_us": 36585.4,
+          "p95_us": 38889.03,
+          "stdev_us": 1169.43,
+          "runs": 7
+        },
+        "B1_c_scalar": {
+          "min_us": 28435.78,
+          "p50_us": 28992.3,
+          "p95_us": 29186.96,
+          "stdev_us": 298.26,
+          "runs": 7
+        },
+        "B2_c_avx512": {
+          "min_us": 5036.56,
+          "p50_us": 5390.52,
+          "p95_us": 7587.59,
+          "stdev_us": 927.44,
+          "runs": 7
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 16674.85,
+          "p50_us": 16711.33,
+          "p95_us": 16924.91,
+          "stdev_us": 88.29,
+          "runs": 7
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 19889.0,
+          "p50_us": 20227.17,
+          "p95_us": 20568.74,
+          "stdev_us": 234.16,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 5612.33,
+          "p50_us": 6743.02,
+          "p95_us": 9970.06,
+          "stdev_us": 1736.19,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 91681.17,
+          "p50_us": 92623.97,
+          "p95_us": 98884.58,
+          "stdev_us": 2966.42,
+          "runs": 5
+        }
+      },
+      "rand_16pct": {
+        "rows": 8388608,
+        "matched": 1337821,
+        "actual_sel_pct": 15.95,
+        "A_pyarrow": {
+          "min_us": 63812.97,
+          "p50_us": 64982.98,
+          "p95_us": 72507.1,
+          "stdev_us": 3785.34,
+          "runs": 7
+        },
+        "B1_c_scalar": {
+          "min_us": 45950.86,
+          "p50_us": 46505.71,
+          "p95_us": 46878.84,
+          "stdev_us": 325.57,
+          "runs": 7
+        },
+        "B2_c_avx512": {
+          "min_us": 14109.8,
+          "p50_us": 14343.07,
+          "p95_us": 14546.3,
+          "stdev_us": 168.3,
+          "runs": 7
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 53777.84,
+          "p50_us": 54099.54,
+          "p95_us": 54365.06,
+          "stdev_us": 223.85,
+          "runs": 7
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 56806.93,
+          "p50_us": 57523.98,
+          "p95_us": 59756.37,
+          "stdev_us": 976.25,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 17488.5,
+          "p50_us": 17646.26,
+          "p95_us": 17940.53,
+          "stdev_us": 164.49,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 99541.58,
+          "p50_us": 104672.02,
+          "p95_us": 108725.69,
+          "stdev_us": 3771.16,
+          "runs": 5
+        }
+      },
+      "rand_50pct": {
+        "rows": 8388608,
+        "matched": 4181949,
+        "actual_sel_pct": 49.85,
+        "A_pyarrow": {
+          "min_us": 114893.4,
+          "p50_us": 115967.38,
+          "p95_us": 137260.16,
+          "stdev_us": 8073.03,
+          "runs": 7
+        },
+        "B1_c_scalar": {
+          "min_us": 44846.92,
+          "p50_us": 44974.43,
+          "p95_us": 49852.89,
+          "stdev_us": 1837.78,
+          "runs": 7
+        },
+        "B2_c_avx512": {
+          "min_us": 15174.71,
+          "p50_us": 15844.01,
+          "p95_us": 17554.35,
+          "stdev_us": 787.27,
+          "runs": 7
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 46653.79,
+          "p50_us": 46772.27,
+          "p95_us": 47262.18,
+          "stdev_us": 204.68,
+          "runs": 7
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 48660.72,
+          "p50_us": 48776.41,
+          "p95_us": 50319.04,
+          "stdev_us": 590.82,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 21318.87,
+          "p50_us": 21808.6,
+          "p95_us": 26455.91,
+          "stdev_us": 1812.76,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 115250.49,
+          "p50_us": 115941.22,
+          "p95_us": 120154.23,
+          "stdev_us": 2028.26,
+          "runs": 5
+        }
+      },
+      "rand_90pct": {
+        "rows": 8388608,
+        "matched": 7496973,
+        "actual_sel_pct": 89.37,
+        "A_pyarrow": {
+          "min_us": 95428.58,
+          "p50_us": 96224.61,
+          "p95_us": 141378.74,
+          "stdev_us": 17107.59,
+          "runs": 7
+        },
+        "B1_c_scalar": {
+          "min_us": 23557.99,
+          "p50_us": 24206.83,
+          "p95_us": 30166.06,
+          "stdev_us": 2368.39,
+          "runs": 7
+        },
+        "B2_c_avx512": {
+          "min_us": 16972.54,
+          "p50_us": 17660.79,
+          "p95_us": 17819.84,
+          "stdev_us": 310.77,
+          "runs": 7
+        },
+        "D1_rattle_so_scalar": {
+          "min_us": 22481.64,
+          "p50_us": 22664.27,
+          "p95_us": 22969.35,
+          "stdev_us": 162.7,
+          "runs": 7
+        },
+        "D2_rattle_verdict_scalar_compute": {
+          "min_us": 24010.56,
+          "p50_us": 24248.72,
+          "p95_us": 24680.31,
+          "stdev_us": 242.04,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_compute": {
+          "min_us": 24159.59,
+          "p50_us": 24338.95,
+          "p95_us": 29458.21,
+          "stdev_us": 1929.74,
+          "runs": 7
+        },
+        "E_rattle_verdict_avx512_e2e": {
+          "min_us": 129834.57,
+          "p50_us": 132394.56,
+          "p95_us": 177279.16,
+          "stdev_us": 19993.64,
+          "runs": 5
+        }
+      }
+    }
+  }
+}
