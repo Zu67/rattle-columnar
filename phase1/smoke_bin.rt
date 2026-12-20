@@ -1,0 +1,17 @@
+//! Minimal verified standalone binary.
+#![never_panics]
+
+#[total]
+#[never_panics]
+fn compute(a: i64, b: i64) -> i64
+    requires { (a ≥ℤ pos 0) × (a <ℤ pos 1000000) × (b ≥ℤ pos 0) × (b <ℤ pos 1000000) }
+    ensures { result ≡ a *ℤ pos 3 +ℤ b }
+{
+    a * 3 + b
+}
+
+#[never_panics]
+fn main() -> u8 {
+    let x = compute(10, 12);
+    if x == 42 { 0 } else { 1 }
+}

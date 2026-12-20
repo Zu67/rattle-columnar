@@ -1,0 +1,38 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.verified_worker.crate.given use filter_project_bytes-given, read_exact_fd-given, write_exact_fd-given, pread_exact-given, pwrite_exact-given, main-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
+read_exact_fd = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total);
+}
+
+abbrev pub write_exact_fd {𝓁} : write_exact_fd-given {𝓁, _}
+write_exact_fd = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total);
+}
+
+abbrev pub pread_exact {𝓁} : pread_exact-given {𝓁, _}
+pread_exact = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total);
+}
+
+abbrev pub pwrite_exact {𝓁} : pwrite_exact-given {𝓁, _}
+pwrite_exact = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total);
+}
+
+abbrev pub filter_project_bytes {𝓁} : filter_project_bytes-given {𝓁, _}
+filter_project_bytes = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (now.written ≤ now.i) × (length now.out_bytes.old ≡ length now.args.out_bytes.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-hdr = λ _. 0 ≤ 0;
+}

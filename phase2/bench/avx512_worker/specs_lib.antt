@@ -1,0 +1,26 @@
+-- Specification of the AVX-512 2048-row fused predicate tile:
+-- out_mask[j] bit k = (100 < a[8*j + k]) && (c[8*j + k] < 500) && ((b_valid[j] / 2^k) % 2 == 1)
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from RattleAssembly.Wide use has_bit, with_bits
+from native.Bool use ltb
+from native.List use get_or
+from std.Bool use Bool, ◌&&◌
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub turn : ℕ
+turn = 0
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at xs i = get_or xs i 0
+
+abbrev pub lane_match : (a c b_valid : List ℕ) (j k : ℕ) → Bool
+lane_match a c b_valid j k =
+    ltb 100 (at a (8 * j + k)) && ltb (at c (8 * j + k)) 500 && has_bit (at b_valid j) k
+
+abbrev pub mask_byte : (a c b_valid : List ℕ) (j : ℕ) → ℕ
+mask_byte a c b_valid j = with_bits 8 (lane_match a c b_valid j)
+
+abbrev pub IsPredTile : (a c b_valid out_mask : List ℕ) → Type 0
+IsPredTile a c b_valid out_mask =
+    (j : ℕ) → j < 256 → at out_mask j ≡ mask_byte a c b_valid j

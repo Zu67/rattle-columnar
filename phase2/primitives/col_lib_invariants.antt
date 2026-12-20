@@ -1,0 +1,156 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌, ◌*◌
+from Rattle.col_lib.crate.given use
+    col_bitmap_and-given, col_bitmap_or-given, col_bitmap_not-given, col_bitmap_popcount-given,
+    col_cmp_gt_i64_bitmap-given, col_cmp_lt_i64_bitmap-given, col_cmp_eq_i64_bitmap-given,
+    col_mul3_add_i64-given, col_filter_gt_to_sel-given, col_take_i64-given,
+    col_filter_by_bitmap_i64-given, col_case_when_i64-given,
+    col_utf8_len_gt_count-given, col_utf8_exact_match_count-given,
+    col_utf8_prefix_match_count-given, col_utf8_byte_scan_count-given,
+    col_pack_u10-given, col_unpack_u10-given,
+    col_dict_decode_i32_i64-given, col_rle_decode_i64-given,
+    col_fused_filter_project_i64-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub col_bitmap_and {𝓁} : col_bitmap_and-given {𝓁, _}
+col_bitmap_and = record {
+  loop-i = λ now. (now.i ≤ now.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_bitmap_or {𝓁} : col_bitmap_or-given {𝓁, _}
+col_bitmap_or = record {
+  loop-i = λ now. (now.i ≤ now.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_bitmap_not {𝓁} : col_bitmap_not-given {𝓁, _}
+col_bitmap_not = record {
+  loop-i = λ now. (now.i ≤ now.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_bitmap_popcount {𝓁} : col_bitmap_popcount-given {𝓁, _}
+col_bitmap_popcount = record {
+  loop-i = λ now. (now.i ≤ now.full_bytes) × (now.count ≤ now.i * 8);
+  loop-i-measure = λ now. now.full_bytes - now.i;
+}
+
+abbrev pub col_cmp_gt_i64_bitmap {𝓁} : col_cmp_gt_i64_bitmap-given {𝓁, _}
+col_cmp_gt_i64_bitmap = record {
+  loop-byte_idx = λ now. (now.byte_idx ≤ now.full_bytes) × (length now.out_bitmap.old ≡ length now.args.out_bitmap.old);
+  loop-byte_idx-measure = λ now. now.full_bytes - now.byte_idx;
+  loop-k = λ now. (now.k ≤ now.rem) × (length now.out_bitmap.old ≡ length now.args.out_bitmap.old);
+  loop-k-measure = λ now. now.rem - now.k;
+}
+
+abbrev pub col_cmp_lt_i64_bitmap {𝓁} : col_cmp_lt_i64_bitmap-given {𝓁, _}
+col_cmp_lt_i64_bitmap = record {
+  loop-byte_idx = λ now. (now.byte_idx ≤ now.full_bytes) × (length now.out_bitmap.old ≡ length now.args.out_bitmap.old);
+  loop-byte_idx-measure = λ now. now.full_bytes - now.byte_idx;
+  loop-k = λ now. (now.k ≤ now.rem) × (length now.out_bitmap.old ≡ length now.args.out_bitmap.old);
+  loop-k-measure = λ now. now.rem - now.k;
+}
+
+abbrev pub col_cmp_eq_i64_bitmap {𝓁} : col_cmp_eq_i64_bitmap-given {𝓁, _}
+col_cmp_eq_i64_bitmap = record {
+  loop-byte_idx = λ now. (now.byte_idx ≤ now.full_bytes) × (length now.out_bitmap.old ≡ length now.args.out_bitmap.old);
+  loop-byte_idx-measure = λ now. now.full_bytes - now.byte_idx;
+  loop-k = λ now. (now.k ≤ now.rem) × (length now.out_bitmap.old ≡ length now.args.out_bitmap.old);
+  loop-k-measure = λ now. now.rem - now.k;
+}
+
+abbrev pub col_mul3_add_i64 {𝓁} : col_mul3_add_i64-given {𝓁, _}
+col_mul3_add_i64 = record {
+  loop-i = λ now. (now.i ≤ now.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_filter_gt_to_sel {𝓁} : col_filter_gt_to_sel-given {𝓁, _}
+col_filter_gt_to_sel = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.written ≤ now.i) × (length now.sel_out.old ≡ length now.args.sel_out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_take_i64 {𝓁} : col_take_i64-given {𝓁, _}
+col_take_i64 = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.written ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_filter_by_bitmap_i64 {𝓁} : col_filter_by_bitmap_i64-given {𝓁, _}
+col_filter_by_bitmap_i64 = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.written ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_case_when_i64 {𝓁} : col_case_when_i64-given {𝓁, _}
+col_case_when_i64 = record {
+  loop-b = λ now. (now.b ≤ now.n_bytes) × (length now.out_valid.old ≡ length now.args.out_valid.old);
+  loop-b-measure = λ now. now.n_bytes - now.b;
+  loop-i = λ now. (now.i ≤ now.n) × (length now.out.old ≡ length now.args.out.old) × (length now.out_valid.old ≡ length now.args.out_valid.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_utf8_len_gt_count {𝓁} : col_utf8_len_gt_count-given {𝓁, _}
+col_utf8_len_gt_count = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.count ≤ now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_utf8_exact_match_count {𝓁} : col_utf8_exact_match_count-given {𝓁, _}
+col_utf8_exact_match_count = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.count ≤ now.i);
+  loop-i-measure = λ now. now.n - now.i;
+  loop-k = λ now. (now.k ≤ now.nlen);
+  loop-k-measure = λ now. now.nlen - now.k;
+}
+
+abbrev pub col_utf8_prefix_match_count {𝓁} : col_utf8_prefix_match_count-given {𝓁, _}
+col_utf8_prefix_match_count = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.count ≤ now.i);
+  loop-i-measure = λ now. now.n - now.i;
+  loop-k = λ now. (now.k ≤ now.plen);
+  loop-k-measure = λ now. now.plen - now.k;
+}
+
+abbrev pub col_utf8_byte_scan_count {𝓁} : col_utf8_byte_scan_count-given {𝓁, _}
+col_utf8_byte_scan_count = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.count ≤ now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_pack_u10 {𝓁} : col_pack_u10-given {𝓁, _}
+col_pack_u10 = record {
+  loop-g = λ now. (now.g ≤ now.groups) × (length now.out_bytes.old ≡ length now.args.out_bytes.old);
+  loop-g-measure = λ now. now.groups - now.g;
+}
+
+abbrev pub col_unpack_u10 {𝓁} : col_unpack_u10-given {𝓁, _}
+col_unpack_u10 = record {
+  loop-g = λ now. (now.g ≤ now.groups) × (length now.out_vals.old ≡ length now.args.out_vals.old);
+  loop-g-measure = λ now. now.groups - now.g;
+}
+
+abbrev pub col_dict_decode_i32_i64 {𝓁} : col_dict_decode_i32_i64-given {𝓁, _}
+col_dict_decode_i32_i64 = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.ok ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub col_rle_decode_i64 {𝓁} : col_rle_decode_i64-given {𝓁, _}
+col_rle_decode_i64 = record {
+  loop-r = λ now. (now.r ≤ now.n_runs) × (now.pos ≤ now.cap) × (length now.out.old ≡ length now.args.out.old);
+  loop-r-measure = λ now. now.n_runs - now.r;
+  loop-rem = λ now. (now.pos ≤ now.cap) × (length now.out.old ≡ length now.args.out.old);
+  loop-rem-measure = λ now. now.rem;
+}
+
+abbrev pub col_fused_filter_project_i64 {𝓁} : col_fused_filter_project_i64-given {𝓁, _}
+col_fused_filter_project_i64 = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.written ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}

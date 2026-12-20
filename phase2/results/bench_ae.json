@@ -1,0 +1,158 @@
+{
+  "128K_L3": {
+    "n": 131072,
+    "selected": 22208,
+    "selectivity": 0.1694,
+    "total_io_bytes": 3339776,
+    "A_pyarrow_unfused": {
+      "min_us": 517.44,
+      "p50_us": 546.34,
+      "p95_us": 636.76,
+      "bw_gbs": 6.11,
+      "inter_bytes": 614912,
+      "inter_bufs": 8
+    },
+    "B1_c_fused_scalar": {
+      "min_us": 127.05,
+      "p50_us": 129.07,
+      "p95_us": 149.78,
+      "bw_gbs": 25.88,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "B2_c_fused_avx512": {
+      "min_us": 83.03,
+      "p50_us": 83.6,
+      "p95_us": 96.25,
+      "bw_gbs": 39.95,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "C_rattle_unfused_so": {
+      "min_us": 271.07,
+      "p50_us": 273.86,
+      "p95_us": 302.82,
+      "bw_gbs": 12.2,
+      "inter_bytes": 2162688,
+      "inter_bufs": 6
+    },
+    "D1_rattle_fused_scalar_so": {
+      "min_us": 112.88,
+      "p50_us": 114.01,
+      "p95_us": 128.51,
+      "bw_gbs": 29.29,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "D2_rattle_verdict_scalar_compute": {
+      "min_us": 109.14,
+      "p50_us": 110.75,
+      "p95_us": 129.33,
+      "bw_gbs": 30.16,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "D2_rattle_verdict_scalar_memfd_e2e": {
+      "min_us": 572.54,
+      "p50_us": 586.45,
+      "p95_us": 627.9,
+      "bw_gbs": 5.69,
+      "inter_bytes": 4210688,
+      "inter_bufs": 5
+    },
+    "E_rattle_verdict_avx512_compute": {
+      "min_us": 84.79,
+      "p50_us": 86.09,
+      "p95_us": 89.88,
+      "bw_gbs": 38.79,
+      "inter_bytes": 256,
+      "inter_bufs": 1
+    },
+    "E_rattle_verdict_avx512_memfd_e2e": {
+      "min_us": 542.12,
+      "p50_us": 544.99,
+      "p95_us": 627.46,
+      "bw_gbs": 6.13,
+      "inter_bytes": 4210944,
+      "inter_bufs": 6
+    }
+  },
+  "8M_DRAM": {
+    "n": 8388608,
+    "selected": 1421312,
+    "selectivity": 0.1694,
+    "total_io_bytes": 213745664,
+    "A_pyarrow_unfused": {
+      "min_us": 50535.96,
+      "p50_us": 52420.68,
+      "p95_us": 63410.98,
+      "bw_gbs": 4.08,
+      "inter_bytes": 39354368,
+      "inter_bufs": 8
+    },
+    "B1_c_fused_scalar": {
+      "min_us": 20053.39,
+      "p50_us": 20177.97,
+      "p95_us": 22073.04,
+      "bw_gbs": 10.59,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "B2_c_fused_avx512": {
+      "min_us": 8240.24,
+      "p50_us": 10324.12,
+      "p95_us": 12577.07,
+      "bw_gbs": 20.7,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "C_rattle_unfused_so": {
+      "min_us": 41422.69,
+      "p50_us": 43769.92,
+      "p95_us": 50272.23,
+      "bw_gbs": 4.88,
+      "inter_bytes": 138412032,
+      "inter_bufs": 6
+    },
+    "D1_rattle_fused_scalar_so": {
+      "min_us": 16789.2,
+      "p50_us": 16894.84,
+      "p95_us": 17618.67,
+      "bw_gbs": 12.65,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "D2_rattle_verdict_scalar_compute": {
+      "min_us": 17984.87,
+      "p50_us": 18238.47,
+      "p95_us": 19338.76,
+      "bw_gbs": 11.72,
+      "inter_bytes": 0,
+      "inter_bufs": 0
+    },
+    "D2_rattle_verdict_scalar_memfd_e2e": {
+      "min_us": 94608.34,
+      "p50_us": 97277.73,
+      "p95_us": 103772.92,
+      "bw_gbs": 2.2,
+      "inter_bytes": 269484032,
+      "inter_bufs": 5
+    },
+    "E_rattle_verdict_avx512_compute": {
+      "min_us": 13108.55,
+      "p50_us": 14430.23,
+      "p95_us": 15984.88,
+      "bw_gbs": 14.81,
+      "inter_bytes": 256,
+      "inter_bufs": 1
+    },
+    "E_rattle_verdict_avx512_memfd_e2e": {
+      "min_us": 86739.6,
+      "p50_us": 87813.89,
+      "p95_us": 103042.41,
+      "bw_gbs": 2.43,
+      "inter_bytes": 269484288,
+      "inter_bufs": 6
+    }
+  }
+}

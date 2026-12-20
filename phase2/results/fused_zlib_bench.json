@@ -1,0 +1,76 @@
+{
+  "1M_rows_512pages": {
+    "n_rows": 1048576,
+    "n_pages": 512,
+    "selected": 173504,
+    "compressed_mb": 5.59,
+    "uncompressed_mb": 25.3,
+    "compression_ratio": 4.53,
+    "py_zlib_then_pyarrow": {
+      "min_us": 72787.23,
+      "p50_us": 74410.86,
+      "p95_us": 77488.5,
+      "peak_uncomp_mb": 25.3,
+      "uncomp_mbs": 340.0
+    },
+    "py_zlib_then_rattle_so": {
+      "min_us": 67785.76,
+      "p50_us": 69616.05,
+      "p95_us": 71652.32,
+      "peak_uncomp_mb": 25.3,
+      "uncomp_mbs": 363.4
+    },
+    "rattle_verdict_stream_memfd_e2e": {
+      "min_us": 19029.83,
+      "p50_us": 19192.81,
+      "p95_us": 19459.25,
+      "peak_uncomp_mb": 0.0494,
+      "memfd_transfer_mb": 6.98,
+      "uncomp_mbs": 1318.0
+    },
+    "rattle_verdict_stream_compute": {
+      "min_us": 17732.59,
+      "p50_us": 17783.73,
+      "p95_us": 18021.19,
+      "peak_uncomp_mb": 0.0494,
+      "uncomp_mbs": 1422.5
+    }
+  },
+  "4M_rows_2048pages": {
+    "n_rows": 4194304,
+    "n_pages": 2048,
+    "selected": 694016,
+    "compressed_mb": 22.36,
+    "uncompressed_mb": 101.19,
+    "compression_ratio": 4.53,
+    "py_zlib_then_pyarrow": {
+      "min_us": 278851.47,
+      "p50_us": 285319.42,
+      "p95_us": 316547.32,
+      "peak_uncomp_mb": 101.19,
+      "uncomp_mbs": 354.6
+    },
+    "py_zlib_then_rattle_so": {
+      "min_us": 262605.43,
+      "p50_us": 269618.14,
+      "p95_us": 289792.93,
+      "peak_uncomp_mb": 101.19,
+      "uncomp_mbs": 375.3
+    },
+    "rattle_verdict_stream_memfd_e2e": {
+      "min_us": 79930.8,
+      "p50_us": 80901.2,
+      "p95_us": 94259.8,
+      "peak_uncomp_mb": 0.0494,
+      "memfd_transfer_mb": 27.91,
+      "uncomp_mbs": 1250.8
+    },
+    "rattle_verdict_stream_compute": {
+      "min_us": 70661.78,
+      "p50_us": 71546.69,
+      "p95_us": 71815.83,
+      "peak_uncomp_mb": 0.0494,
+      "uncomp_mbs": 1414.3
+    }
+  }
+}

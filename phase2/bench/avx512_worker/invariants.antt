@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌, ◌<◌, ◌*◌, ◌+◌, ◌^◌
+from RattleAssembly.Wide use with_bits
+from Rattle.avx512_worker.crate.given use pred_byte_ref-given, avx512_pred_tile-given
+from Rattle.avx512_worker.specs use IsPredTile, mask_byte, lane_match, at
+from native.List use length, get_or
+from std.Path use ◌≡◌
+
+abbrev pub pred_byte_ref {𝓁} : pred_byte_ref-given {𝓁, _}
+pred_byte_ref = record {
+  loop-k = λ now.
+      (now.k ≤ 8)
+      × (now.m ≡ with_bits now.k (lane_match now.args.a.now now.args.c.now now.args.b_valid.now now.args.j))
+      × (now.bit ≡ 2 ^ now.k)
+      × (now.m < 2 ^ now.k);
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub avx512_pred_tile {𝓁} : avx512_pred_tile-given {𝓁, _}
+avx512_pred_tile = record {
+  loop-j = λ now.
+      (now.j ≤ 256)
+      × (length now.out_mask.old ≡ 256)
+      × ((i : ℕ) → i < now.j → at now.out_mask.old i ≡ mask_byte now.args.a.now now.args.c.now now.args.b_valid.now i);
+  loop-j-measure = λ now. 256 - now.j;
+}

@@ -1,0 +1,98 @@
+//! Formally verified Arrow-layout columnar kernels exported via C ABI.
+//! Zero unsafe code: Arrow buffers map directly to slices (ptr, len) across C ABI!
+#![never_panics]
+
+/// Arrow LSB-first null validity bitmap lookup.
+/// Bit i is stored at byte (i >> 3), bit position (i & 7).
+#[inline]
+#[total]
+#[never_panics]
+pub fn bitmap_is_valid(bitmap: &[u8], idx: usize) -> bool
+    requires { (idx / 8) < length bitmap.now }
+{
+    let byte = bitmap[idx >> 3];
+    ((byte >> (idx & 7)) & 1) != 0
+}
+
+/// Fused filter + project on Arrow int64 columns + Arrow validity bitmap:
+///   SELECT (a * 3 + b) AS result FROM data WHERE a > 100 AND b IS NOT NULL AND c < 500
+/// Returns number of output rows written to `out`.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn arrow_filter_project_i64(
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+) -> usize
+    requires {
+        (length a.now ≡ length b.now)
+        × (length a.now ≡ length c.now)
+        × (length a.now ≤ length out.old)
+        × (length a.now ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ length a.now)
+        × (length out.new ≡ length out.old)
+    }
+{
+    let n = a.len();
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        let ci = c[i];
+        if ai > 100 && ci < 500 {
+            let valid = ((b_valid[i >> 3] >> (i & 7)) & 1) != 0;
+            if valid {
+                out[written] = ai.wrapping_mul(3).wrapping_add(b[i]);
+                written = written + 1;
+            }
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Arrow UTF-8 string column scan: count non-empty strings whose first byte == target.
+/// Operates directly on Arrow's (offsets: &[i32], data: &[u8]) buffers with zero copy.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn arrow_utf8_count_first_byte(
+    offsets: &[i32],
+    data: &[u8],
+    target: u8,
+) -> usize
+    requires { length offsets.now ≥ 1 }
+    ensures { result ≤ length offsets.now - 1 }
+{
+    let n = offsets.len() - 1;
+    let data_len = data.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let start = offsets[i];
+        let end = offsets[i + 1];
+        if start >= 0 && end > start {
+            let s = start as usize;
+            if s < data_len && data[s] == target {
+                count = count + 1;
+            }
+        }
+        i = i + 1;
+    }
+    count
+}
+
+/// Minimal no-op C-ABI entrypoint for measuring pure FFI call overhead.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn arrow_noop(x: usize) -> usize
+    ensures { result ≡ x }
+{
+    x
+}

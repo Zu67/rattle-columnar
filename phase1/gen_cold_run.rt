@@ -1,0 +1,16 @@
+#![never_panics]
+
+#[total]
+#[never_panics]
+fn generated_kernel(a: i64, b: i64) -> i64
+    requires { (a ≥ℤ pos 100) × (a <ℤ pos 1000000) × (b ≥ℤ pos 0) × (b <ℤ pos 1000000) }
+    ensures { result ≡ a *ℤ pos 7 +ℤ b }
+{
+    a * 7 + b
+}
+
+#[never_panics]
+fn main() -> u8 {
+    let v = generated_kernel(110, 5);
+    if v == (110) * 7 + 5 { 0 } else { 1 }
+}

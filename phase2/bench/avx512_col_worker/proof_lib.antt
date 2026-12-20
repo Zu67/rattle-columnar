@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+mod PredTile
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use ℕ
+from RattleAssembly.Wide use with_bits
+from RattleAssembly.Proofs.Masks use with_bits-lt
+use Rattle.avx512_col_worker.crate.assembly as assembly
+use Rattle.avx512_col_worker.crate.needs as needs
+from native.List use get_elem?-eq-get_or, get_or-set-ne, get_or-set_same, length-set
+from std.Path use refl
+
+pub avx512_pred_tile-asm-by_hand {𝓁} : assembly.avx512_pred_tile {𝓁}
+avx512_pred_tile-asm-by_hand _ out_mask a c b_valid valid _ =
+    PredTile.implements {𝓁} out_mask.old a.now c.now b_valid.now valid
+
+pub pred_byte_ref-loop-k-init {𝓁} : needs.pred_byte_ref-loop-k-init-goal {𝓁}
+unfolding with_bits
+pred_byte_ref-loop-k-init _ = (omega, refl, refl, omega)
+
+pub pred_byte_ref-loop-k-preserved {𝓁} : needs.pred_byte_ref-loop-k-preserved-goal {𝓁}
+unfolding with_bits
+pred_byte_ref-loop-k-preserved known =
+    let (le, eq, bit_eq, m_lt) = known.loop-k.invariant in
+    (omega,
+      grind (get_elem?-eq-get_or {A = ℕ} _ 0, eq, bit_eq),
+      grind bit_eq,
+      grind (eq, bit_eq, m_lt, with_bits-lt))
+
+pub pred_byte_ref-returns {𝓁} : needs.pred_byte_ref-returns-goal {𝓁}
+pred_byte_ref-returns known =
+    let (le, eq, bit_eq, m_lt) = known.loop-k.invariant in
+    grind (eq, m_lt)
+
+pub avx512_pred_tile-loop-j-preserved {𝓁} : needs.avx512_pred_tile-loop-j-preserved-goal {𝓁}
+avx512_pred_tile-loop-j-preserved known =
+    let (le, len, done) = known.loop-j.invariant in
+    (omega, grind length-set, λ i is_done. grind (get_or-set-ne, get_or-set_same))

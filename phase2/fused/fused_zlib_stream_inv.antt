@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌, ◌*◌, ◌+◌, ◌/◌
+from Rattle.fused_zlib_stream.crate.given use
+    read_exact_fd-given, write_exact_fd-given, pread_exact-given, pwrite_exact-given,
+    filter_project_page-given, stream_decompress_and_query-given, main-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
+read_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub write_exact_fd {𝓁} : write_exact_fd-given {𝓁, _}
+write_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total); }
+
+abbrev pub pread_exact {𝓁} : pread_exact-given {𝓁, _}
+pread_exact = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub pwrite_exact {𝓁} : pwrite_exact-given {𝓁, _}
+pwrite_exact = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total); }
+
+abbrev pub filter_project_page {𝓁} : filter_project_page-given {𝓁, _}
+filter_project_page = record {
+  loop-i = λ now. (now.i ≤ 2048) × (now.args.written_start ≤ now.written) × (now.written ≤ now.args.written_start + now.i) × (length now.out_bytes.old ≡ length now.args.out_bytes.old);
+  loop-i-measure = λ now. 2048 - now.i;
+}
+
+abbrev pub stream_decompress_and_query {𝓁} : stream_decompress_and_query-given {𝓁, _}
+stream_decompress_and_query = record {
+  loop-p = λ now. (now.p ≤ now.args.n_pages) × (now.pos ≤ now.slen) × (now.written ≤ now.p * 2048) × (length now.scratch.old ≡ length now.args.scratch.old) × (length now.out_bytes.old ≡ length now.args.out_bytes.old);
+  loop-p-measure = λ now. now.args.n_pages - now.p;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-hdr = λ now. (49408 ≤ length now.scratch);
+  loop-k = λ now. (now.k ≤ now.iters) × (49408 ≤ length now.scratch) × (now.n_pages * 2048 ≤ length now.out_buf / 8);
+}

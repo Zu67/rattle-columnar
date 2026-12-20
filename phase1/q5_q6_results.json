@@ -1,0 +1,37 @@
+{
+  "q6_composition": {
+    "col_primitives": {
+      "interface_s": 0.009170833996904548,
+      "bodies_s": 0.007509795999794733,
+      "contracts_s": 0.5586100860018632,
+      "theorem_s": 0.8379227179975715,
+      "typing_s": 0.4084032960017794,
+      "total_s": 1.8216167299979134
+    },
+    "col_query": {
+      "interface_s": 0.006293706006545108,
+      "bodies_s": 0.006740360004187096,
+      "theorem_s": 1.2045625829996425,
+      "verdict_s": 1.0697789269979694,
+      "total_s": 2.287375576008344
+    }
+  },
+  "q5_programmatic": {
+    "cold_run": {
+      "interface_s": 0.006128868000814691,
+      "bodies_s": 0.00607361600123113,
+      "theorem_s": 1.0282910110036028,
+      "verdict_s": 1.1069770920003066,
+      "total_s": 2.147470587005955
+    },
+    "warm_run": {
+      "interface_s": 0.006680385005893186,
+      "bodies_s": 0.006184526995639317,
+      "theorem_s": 1.0096618850002415,
+      "verdict_s": 0.9943481549998978,
+      "total_s": 2.0168749520016718
+    },
+    "negative_test_rejected": true,
+    "negative_test_reject_s": 1.159
+  }
+}

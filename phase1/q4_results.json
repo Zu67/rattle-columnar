@@ -1,0 +1,144 @@
+{
+  "noop": {
+    "inproc_so_ctypes": {
+      "min_us": 0.334,
+      "p50_us": 0.359,
+      "p95_us": 0.636,
+      "iters": 20000
+    },
+    "persistent_worker_pipe_ping": {
+      "min_us": 7.16,
+      "p50_us": 10.461,
+      "p95_us": 11.322,
+      "iters": 5000
+    },
+    "spawn_per_call_noop": {
+      "min_us": 169.325,
+      "p50_us": 247.242,
+      "p95_us": 349.997,
+      "iters": 50
+    }
+  },
+  "sizes": {
+    "1K_rows": {
+      "n_rows": 1000,
+      "n_out": 152,
+      "total_io_bytes": 25341,
+      "inproc_so_0copy": {
+        "min_us": 3.137,
+        "p50_us": 3.335,
+        "p95_us": 3.562,
+        "iters": 2000,
+        "effective_gb_s": 7.599
+      },
+      "persistent_memfd_verdict": {
+        "min_us": 16.258,
+        "p50_us": 16.684,
+        "p95_us": 18.23,
+        "iters": 200,
+        "effective_gb_s": 1.519
+      },
+      "persistent_pipe_verdict": {
+        "min_us": 22.869,
+        "p50_us": 24.22,
+        "p95_us": 32.38,
+        "iters": 200,
+        "effective_gb_s": 1.046
+      },
+      "spawn_per_call_memfd_verdict": {
+        "min_us": 272.824,
+        "p50_us": 352.521,
+        "p95_us": 465.682,
+        "iters": 30,
+        "effective_gb_s": 0.072
+      },
+      "pyarrow_compute_ref": {
+        "min_us": 131.629,
+        "p50_us": 136.488,
+        "p95_us": 161.734,
+        "iters": 200,
+        "effective_gb_s": 0.186
+      }
+    },
+    "128K_rows": {
+      "n_rows": 128000,
+      "n_out": 20374,
+      "total_io_bytes": 3250992,
+      "inproc_so_0copy": {
+        "min_us": 119.233,
+        "p50_us": 126.385,
+        "p95_us": 170.61,
+        "iters": 300,
+        "effective_gb_s": 25.723
+      },
+      "persistent_memfd_verdict": {
+        "min_us": 445.355,
+        "p50_us": 451.98,
+        "p95_us": 525.782,
+        "iters": 50,
+        "effective_gb_s": 7.193
+      },
+      "persistent_pipe_verdict": {
+        "min_us": 1347.39,
+        "p50_us": 1425.258,
+        "p95_us": 1676.612,
+        "iters": 50,
+        "effective_gb_s": 2.281
+      },
+      "spawn_per_call_memfd_verdict": {
+        "min_us": 2118.892,
+        "p50_us": 2724.618,
+        "p95_us": 3839.217,
+        "iters": 15,
+        "effective_gb_s": 1.193
+      },
+      "pyarrow_compute_ref": {
+        "min_us": 530.963,
+        "p50_us": 584.582,
+        "p95_us": 893.029,
+        "iters": 50,
+        "effective_gb_s": 5.561
+      }
+    },
+    "8M_rows": {
+      "n_rows": 8000000,
+      "n_out": 1273432,
+      "total_io_bytes": 203187456,
+      "inproc_so_0copy": {
+        "min_us": 17580.4,
+        "p50_us": 17879.505,
+        "p95_us": 21133.662,
+        "iters": 20,
+        "effective_gb_s": 11.364
+      },
+      "persistent_memfd_verdict": {
+        "min_us": 67646.31,
+        "p50_us": 68266.613,
+        "p95_us": 75513.171,
+        "iters": 10,
+        "effective_gb_s": 2.976
+      },
+      "persistent_pipe_verdict": {
+        "min_us": 135622.646,
+        "p50_us": 142994.543,
+        "p95_us": 161292.247,
+        "iters": 10,
+        "effective_gb_s": 1.421
+      },
+      "spawn_per_call_memfd_verdict": {
+        "min_us": 185105.593,
+        "p50_us": 192906.638,
+        "p95_us": 233487.167,
+        "iters": 5,
+        "effective_gb_s": 1.053
+      },
+      "pyarrow_compute_ref": {
+        "min_us": 48251.922,
+        "p50_us": 48995.35,
+        "p95_us": 53400.326,
+        "iters": 10,
+        "effective_gb_s": 4.147
+      }
+    }
+  }
+}
