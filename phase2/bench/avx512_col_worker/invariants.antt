@@ -5,10 +5,11 @@ from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌, ◌<◌, ◌*◌, ◌+◌, ◌
 from RattleAssembly.Wide use with_bits
 from Rattle.avx512_col_worker.crate.given use
     read_exact_fd-given, write_exact_fd-given, pread_exact-given, pwrite_exact-given,
-    pred_byte_ref-given, avx512_pred_tile-given, fused_scalar_i64-given, fused_avx512_i64-given,
+    pred_byte_ref-given, avx512_pred_tile-given, compact_mask_byte-given,
+    fused_scalar_i64-given, fused_avx512_i64-given,
     bytes_to_i64-given, i64_to_bytes-given, main-given
-from Rattle.avx512_col_worker.specs use IsPredTile, mask_byte, lane_match, at
-from native.List use length, get_or
+from Rattle.avx512_col_worker.specs use IsPredTile, mask_byte, lane_match, at, fused_expected
+from native.List use length, get_or, take
 from std.Path use ◌≡◌
 
 abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
@@ -42,21 +43,50 @@ avx512_pred_tile = record {
   loop-j-measure = λ now. 256 - now.j;
 }
 
+abbrev pub compact_mask_byte {𝓁} : compact_mask_byte-given {𝓁, _}
+compact_mask_byte = record {
+  loop-k = λ now.
+      (now.k ≤ 8)
+      × (now.written ≤ now.args.row_base + now.k)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.written ≡ length (fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now (now.args.row_base + now.k)))
+      × (take now.written now.out.old ≡ fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now (now.args.row_base + now.k));
+  loop-k-measure = λ now. 8 - now.k;
+}
+
 abbrev pub fused_scalar_i64 {𝓁} : fused_scalar_i64-given {𝓁, _}
 fused_scalar_i64 = record {
-  loop-i = λ now. (now.i ≤ now.args.n) × (now.written ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i = λ now.
+      (now.i ≤ now.args.n)
+      × (now.written ≤ now.i)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.written ≡ length (fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i))
+      × (take now.written now.out.old ≡ fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i);
   loop-i-measure = λ now. now.args.n - now.i;
 }
 
 abbrev pub fused_avx512_i64 {𝓁} : fused_avx512_i64-given {𝓁, _}
 fused_avx512_i64 = record {
-  loop-t = λ now. (now.t ≤ now.full_tiles) × (now.written ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-t = λ now.
+      (now.t ≤ now.full_tiles)
+      × (now.written ≤ now.t * 2048)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.written ≡ length (fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now (now.t * 2048)))
+      × (take now.written now.out.old ≡ fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now (now.t * 2048));
   loop-t-measure = λ now. now.full_tiles - now.t;
-  loop-w = λ now. (now.w ≤ 32) × (now.written ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
-  loop-w-measure = λ now. 32 - now.w;
-  loop-bits = λ now. (now.written ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
-  loop-bits-measure = λ now. now.bits;
-  loop-i = λ now. (now.i ≤ now.args.n) × (now.written ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-j = λ now.
+      (now.j ≤ 256)
+      × (now.written ≤ now.row_base + now.j * 8)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.written ≡ length (fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now (now.row_base + now.j * 8)))
+      × (take now.written now.out.old ≡ fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now (now.row_base + now.j * 8));
+  loop-j-measure = λ now. 256 - now.j;
+  loop-i = λ now.
+      (now.i ≤ now.args.n)
+      × (now.written ≤ now.i)
+      × (length now.out.old ≡ length now.args.out.old)
+      × (now.written ≡ length (fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i))
+      × (take now.written now.out.old ≡ fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i);
   loop-i-measure = λ now. now.args.n - now.i;
 }
 

@@ -1,9 +1,9 @@
 //! Formally Verified Arrow-Compatible Columnar Execution Primitives Library (col_lib).
 //! Every primitive is proven #[total] and #[never_panics] with Level 3 memory/bounds
 //! safety and termination via AnTT (contracts + theorem + typing).
-//! Biconditional Level 5 functional correctness specs (in specs_lib.antt) are proved
-//! for bitmap_is_valid, checked_mul3_add_i64, fused_row_matches, fused_row_project,
-//! and col_fused_filter_project_i64 (which also passes Level 7 `rattle verdict -O3`
+//! Level-5 functional equality specs (in specs_lib.antt) are proved for
+//! bitmap_is_valid, checked_mul3_add_i64, fused_row_matches, fused_row_project,
+//! and col_fused_filter_project_i64 (which also passes end-to-end `rattle verdict -O3`
 //! via fused_verdict_check.rt).
 #![never_panics]
 
@@ -653,7 +653,7 @@ pub extern "C" fn col_rle_decode_i64(
 //    SELECT (a * 3 + b) AS result FROM data WHERE a > 100 AND b IS NOT NULL AND c < 500
 // ============================================================================
 
-/// Biconditional helper: true iff row i satisfies a[i] > 100 && c[i] < 500 && b_valid[i].
+/// Equality helper: true iff row i satisfies a[i] > 100 && c[i] < 500 && b_valid[i].
 #[inline]
 #[total]
 #[never_panics]

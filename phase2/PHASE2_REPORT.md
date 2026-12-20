@@ -58,10 +58,10 @@ We built, formally verified in AnTT, and benchmarked a general-purpose Arrow-com
 
 ### Tier E: Formally Verified AVX-512 `asm fn` (`avx512_col_worker`)
 - **Source:** `bench/avx512_col_worker/main.rt` + `specs_lib.antt` + `proof_pred_tile.antt` + `proof_lib.antt` + `invariants.antt`
-- **Design:** `avx512_pred_tile` is an `asm fn` operating on 2048-row L1-resident tiles using 512-bit ZMM registers (`vmovdqu64`, `vpbroadcastq`, `vpcmpltuq`, `kandq`, `kmovq`, `vzeroupper`) to compute the combined 256-byte predicate mask `(a > 100) & (c < 500) & b_valid`, followed by a `trailing_zeros()` sparse compaction loop that skips 83.1% of `b` loads.
+- **Design:** `avx512_pred_tile` is an `asm fn` operating on 2048-row L1-resident tiles using 512-bit ZMM registers (`vmovdqu64`, `vpbroadcastq`, signed `vpcmpltq`, `kandq`, `kmovq`, `vzeroupper`) to compute the combined 256-byte predicate mask `(a > 100) & (c < 500) & b_valid`, followed by `compact_mask_byte` zero-skip byte-mask compaction (proved to Level-5 equality against `specs.fused_expected`).
 - **Formal Proof:** `PredTile.antt` proves `Implements` in AnTT (including `mask_and_8_wide` bit-exact equivalence via `eq_of_test_bit-eq` and `with_bits-cong`), proving the x86-64 AVX-512 machine code produces the exact same 256-byte mask as its Rattle reference `pred_byte_ref`.
 - **Build & Verification:** End-to-end `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` succeeded in **5.86 s** (`3.57 s` theorem + `2.25 s` verdict), emitting a **121,968-byte** static-PIE ELF with zero `--unproved`, zero glibc, and zero foreign axioms. `objdump -d` confirmed all 10 AVX-512 ZMM/k-mask instructions in the final ELF.
-- **Critical Finding (`.so` vs `verdict` codegen rule):** Compiling the same `asm fn` crate to an unproved `.so` via `build_shared_object` produced **0 ZMM/`vpcmpltuq` instructions** in `objdump -d`. By design in Rattle, unproved builds run the Rattle scalar reference body; **only `rattle verdict --processor x86-64-v4+...` emits the formally proved AVX-512 machine code**.
+- **Critical Finding (`.so` vs `verdict` codegen rule):** Compiling the same `asm fn` crate to an unproved `.so` via `build_shared_object` produced **0 ZMM/`vpcmpltq` instructions** in `objdump -d`. By design in Rattle, unproved builds run the Rattle scalar reference body; **only `rattle verdict --processor x86-64-v4+...` emits the formally proved AVX-512 machine code**.
 
 ### 128K Rows (L3-Resident, N = 131,072, selected = 22,208)
 
@@ -138,7 +138,7 @@ We built, formally verified in AnTT, and benchmarked a general-purpose Arrow-com
 |---|---|---|---|
 | `col_lib` / `fused_encoded` (`.so`) | Crate-level (`contracts + theorem + typing`) | **Level 3** (`#[total]`, `#[never_panics]`, memory safety, slice bounds, count/length bounds) on all exported primitives; **Level 5 equality functional correctness** (`specs_lib.antt`, 5 negative mutations rejected including `return 0` stub; `fused_encoded` is Level 3 only) on `col_fused_filter_project_i64`, `fused_row_matches`, `fused_row_project`, `bitmap_is_valid`, and scalar `checked_mul3_add_i64` | Final `rattle link --unproved` (because `verdict` rejects exported `extern "C"` symbols); foreign Python/C caller must uphold `requires` (valid non-aliasing buffers & lengths); `libc.so.6`. |
 | `fused_verdict_check` (static-PIE ELF) | **Full end-to-end `rattle verdict -O3`** | Machine-code safety/refinement of static-PIE binary linking Level-5 `col_fused_filter_project_i64` (`main` has no functional contract); **zero `--unproved`**, **zero glibc**, **zero foreign axioms**. | AnTT proof checker, Linux kernel syscalls, x86-64 hardware. |
-| `avx512_col_worker` / `fused_zlib_stream` (static-PIE ELF) | **Full end-to-end `rattle verdict -O3`** | x86-64 machine-code equivalence of `avx512_pred_tile` ZMM predicate mask only (vs `pred_byte_ref`; outer compaction/projection loops `fused_scalar_u64`/`fused_avx512_u64` are **Level 3**), RFC 1950 `zip::decompress` spec (outer 3B query wrapper `stream_decompress_and_query` is **Level 3**), compiler backend & ELF linking; **zero `--unproved`**, **zero glibc**, **zero foreign axioms**. | AnTT proof checker, Linux kernel syscalls (`read`/`write`/`pread64`/`pwrite64`), x86-64 hardware. |
+| `avx512_col_worker` / `fused_zlib_stream` (static-PIE ELF) | **Full end-to-end `rattle verdict -O3`** | **Level-5 equality functional correctness** (`result ≡ length (fused_expected ...)` and `take result out.new ≡ fused_expected ...`, 5 negative mutations rejected by `rattle theorem`) across `avx512_pred_tile` (signed `vpcmpltq` x86-64 machine code), `compact_mask_byte`, D2 (`fused_scalar_i64`), and E (`fused_avx512_i64`, full 2048-row tiles + `< 2048` scalar tail); RFC 1950 `zip::decompress` spec in `fused_zlib_stream` (outer 3B query wrapper `stream_decompress_and_query` is **Level 3**); compiler backend & ELF linking; **zero `--unproved`**, **zero glibc**, **zero foreign axioms**. | AnTT proof checker, Linux kernel syscalls (`read`/`write`/`pread64`/`pwrite64`), x86-64 hardware. |
 
 ---
 
@@ -148,14 +148,14 @@ We built, formally verified in AnTT, and benchmarked a general-purpose Arrow-com
 1. **No `mmap` in `std::os::linux` (by design for separation logic):** A `verdict`-verified worker cannot zero-copy map shared memory; it must copy via `pread64`/`pwrite64`, which consumes **~84% of end-to-end runtime** on uncompressed DRAM-bound columns (8M rows: `14.4 ms` compute vs `87.8 ms` e2e).
 2. **`asm fn` AVX-512 codegen is `verdict`-only:** Unproved `.so` builds silently lower `asm fn` to its scalar Rattle reference body.
 3. **No `verdict` support for exported `extern "C"` shared libraries:** Because foreign callers cannot be held to `requires`, `rattle verdict` only emits standalone executables.
-4. **No `bytemuck`/`transmute` slice reinterpretation:** `&[u8]` read via `pread64` cannot be zero-copy cast to `&[u64]`, requiring an explicit `bytes_to_u64` pass before calling `&[u64; 2048]` AVX-512 kernels.
+4. **No `bytemuck`/`transmute` slice reinterpretation:** `&[u8]` read via `pread64` cannot be zero-copy cast to `&[i64]`, requiring an explicit `bytes_to_i64` pass before calling `&[i64; 2048]` AVX-512 kernels.
 
 ### Recommended Architecture for a Formally Verified Columnar Execution Engine
 1. **For Compressed / Storage-Scan Workloads (Parquet/ORC/Arrow IPC -> Filter + Project + Aggregate) — USE `rattle verdict -O3` PERSISTENT WORKER:**
    Experiment 3B proves the killer architectural insight: **pushing decompression + decoding + filtering + projection into a `verdict`-verified persistent worker flips the `memfd` bottleneck into a win**. Transferring compressed pages (~4.5x smaller) and returning only post-filter/post-aggregate results cuts `memfd` I/O to ~11% of runtime, achieving **3.5x–4.0x end-to-end speedup over Python/PyArrow**, **2,048x lower peak RAM**, **100% end-to-end `verdict` proof** (zero `--unproved`), and full access to **proved AVX-512 `asm fn` kernels**.
 2. **For In-Memory Uncompressed Arrow Execution (Python/Rust/JVM host) — USE CRATE-VERIFIED ZERO-COPY `.so`:**
    When columns are already uncompressed in host Arrow buffers, crate-verified `.so` kernels (compiled in 88–182 ms, verified in 2–3.5 s) eliminate 100% of copy overhead and deliver **3.1x–20.1x speedups** over PyArrow with a tiny, auditable FFI boundary (a thin host wrapper validating slice lengths/alignment against `requires`).
-3. **High-Leverage Rattle Toolchain Improvements:** Adding (a) a verified `&[u8]` -> `&[u64]` aligned-chunk view in `core::slice`, (b) `--processor` support for `rattle object` when a crate's `.theorem` is supplied, and (c) an explicit `verdict --shared-library` mode with runtime-checked `requires` guards at `extern "C"` entrypoints would unify zero-copy Arrow FFI with 100% end-to-end verified AVX-512 machine code.
+3. **High-Leverage Rattle Toolchain Improvements:** Adding (a) a verified `&[u8]` -> `&[i64]` aligned-chunk view in `core::slice`, (b) `--processor` support for `rattle object` when a crate's `.theorem` is supplied, and (c) an explicit `verdict --shared-library` mode with runtime-checked `requires` guards at `extern "C"` entrypoints would unify zero-copy Arrow FFI with 100% end-to-end verified AVX-512 machine code.
 
 ---
 
@@ -163,7 +163,9 @@ We built, formally verified in AnTT, and benchmarked a general-purpose Arrow-com
 
 ### 6.1 F-010: Signed `int64` Comparisons Across All D2 & E Worker Paths
 - Converted `avx512_col_worker` and `avx512_worker` from `u64` + `vpcmpltuq` to signed `i64` + `vpcmpltq` (`specs_lib.antt`, `proof_pred_tile.antt`, `proof_lib.antt`, `invariants.antt`, `main.rt`), and made `col_c.c` wrapping 64-bit arithmetic UB-free.
-- `avx512_col_worker` passed `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` in **6.91 s** (`objdump -d` confirms `vpcmpltq` present and `vpcmpltuq` absent); `avx512_worker` passed in **4.62 s**.
+- Extended Level-5 equality functional specs (`result ≡ length (specs.fused_expected ...)` and `take result out.new ≡ specs.fused_expected ...`) across BOTH D2 (`fused_scalar_i64`) AND E (`fused_avx512_i64` compaction + `< 2048` scalar tail loops, connecting `avx512_pred_tile`'s proved `IsPredTile` mask directly to `compact_mask_byte` and `fused_expected`).
+- `avx512_col_worker` passed `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` in **3.61–5.67 s** (`objdump -d` confirms `vpcmpltq` present and `vpcmpltuq` absent); `avx512_worker` passed in **3.07 s**.
+- `phase2/bench/test_f010_mutations.py` confirms `rattle theorem` rejects all 5 negative mutants across D2 and E (`a >= 100`, projection `+ 1`, skipped output write in `compact_mask_byte`, `return 0` stub on D2, `return 0` stub on E).
 - `phase2/bench/test_f010_signed_regression.py` verified 12 signed edge-case and partial-tile suites (`(-5, 0) -> drop`, `(101, -1) -> keep (304)`, `INT64_MIN`/`INT64_MAX`, thresholds `100/101/499/500`, nulls, lengths `1, 7, 8, 9, 63, 64, 65, 2047, 2048, 2049, 4097`) identically across Python Ref, B1, B2, D1, D2, and E.
 
 ### 6.2 F-011: Non-Periodic Random Signed Data Multi-Selectivity Benchmark (`results/bench_f011_nonperiodic.json`)
@@ -182,17 +184,17 @@ Symmetric pre-allocated buffers for B1/B2/D1; warmup=2, iters=9 (128K) / 7 (8M),
 | 8M | `rand_50pct` | 49.85% | 115,967.4 | 44,974.4 | 15,844.0 | 46,772.3 | 48,776.4 | 21,808.6 | 115,941.2 |
 | 8M | `rand_90pct` | 89.37% | 96,224.6 | 24,206.8 | 17,660.8 | 22,664.3 | 24,248.7 | 24,339.0 | 132,394.6 |
 
-*Scoped takeaway:* "beats gcc -O3 scalar" holds on tiled/predictable-branch data (1%, 90%, tiled) but **reverses on non-periodic mid-selectivity random data** (16%, 50%), where B1 C scalar beats D1 Rattle `.so`. Proved signed AVX-512 Tier E compute eliminates branch misprediction and beats C scalar and PyArrow across all random selectivities, while remaining 4–23% behind C AVX-512 (B2) at 16% selectivity.
+*Scoped takeaway:* "beats gcc -O3 scalar" holds on tiled/predictable-branch data (1%, 90%, tiled) but **reverses on non-periodic mid-selectivity random data** (16%, 50%), where B1 C scalar beats D1 Rattle `.so`. Level-5 equality-proved and `verdict -O3` verified signed AVX-512 Tier E compute eliminates branch misprediction, beats C scalar and PyArrow across all random selectivities, and tracks C AVX-512 (B2) closely (within ~1x–1.3x depending on scale and host noise).
 
 ### 6.3 F-012: 3B Native Streaming C Baselines on Non-Periodic Signed Data (`results/fused_zlib_streaming_c_bench.json`)
-All streaming pipelines use a 49.4 KB fixed page scratch buffer; warmup=2, iters=7, p50 in ms:
+All streaming pipelines use a 49.4 KB fixed page scratch buffer; warmup=2, iters=7, p50 in ms. Peak RSS is measured like-for-like via `/proc/<pid>/status` `VmHWM` for both standalone C (`/proc/self/status`) and the Rattle worker (reproduced via `/workspace/rattle-eval/.venv/bin/python phase2/fused/bench_3b_streaming_c.py`):
 
-| Scale | Python `zlib`→PyArrow | C stream `zlib` (decomp / filter) | C stream `libdeflate` (decomp / filter) | Rattle `verdict` e2e | Rattle `verdict` compute (worker VmHWM) |
+| Scale | Python `zlib`→PyArrow | C stream `zlib` (decomp / filter, VmHWM) | C stream `libdeflate` (decomp / filter, VmHWM) | Rattle `verdict` e2e | Rattle `verdict` compute (worker VmHWM) |
 |---|---:|---:|---:|---:|---:|
-| 1M (7.60 MB comp, 15.98% sel) | 95.46 ms | 76.52 ms (70.71 / 5.76) | 32.55 ms (26.80 / 5.73) | 23.93 ms | **22.84 ms** (15.9 MB) |
-| 4M (30.41 MB comp, 15.99% sel) | 361.14 ms | 306.69 ms (283.47 / 23.04) | 130.72 ms (107.56 / 22.99) | 102.94 ms | **93.28 ms** (62.8 MB) |
+| 1M (7.60 MB comp, 15.98% sel) | 96.00 ms | 77.05 ms (71.17 / 5.78, **10.7 MB**) | 32.61 ms (26.82 / 5.76, **10.7 MB**) | 23.89 ms | **22.75 ms** (**15.9 MB**) |
+| 4M (30.41 MB comp, 15.99% sel) | 369.26 ms | 320.82 ms (297.48 / 23.26, **37.0 MB**) | 131.70 ms (107.59 / 22.92, **36.9 MB**) | 99.29 ms | **94.87 ms** (**62.8 MB**) |
 
-*Note:* The peak uncompressed RAM reduction (101.2 MB → 49.4 KB scratch) is a streaming-architecture benefit shared equally by native streaming C and Rattle.
+*Note:* The uncompressed page-scratch reduction (49.4 KB scratch vs full column materialization) is a streaming-architecture benefit shared by native streaming C and Rattle. Standalone C uses ~1.5–1.7× lower `VmHWM` than the Rattle worker (10.7 MB vs 15.9 MB at 1M; 36.9–37.0 MB vs 62.8 MB at 4M) because C's `malloc` only faults written output pages (~16% selectivity), whereas Rattle's `Vec::resize(n, 0)` zero-initializes the full `n * 8` output buffer upfront.
 
 ### 6.4 EXP-001: Matched C CLI (`libdeflate` / `zlib`) vs Rattle CLI vs `/bin/cat` (`results/exp001_matched_cli.json`)
 25 MB raw inputs, warmup=2, iters=9, wall p50 ms (compute p50 ms in parentheses):

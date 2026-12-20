@@ -2,33 +2,78 @@
 """Experiment 3B (F-012) Benchmark: Non-periodic signed int64 pages comparing
 Python zlib->PyArrow vs Native Streaming C (zlib & libdeflate, 49.4 KB scratch)
 vs Verified Rattle fused_zlib_stream (verdict -O3, 49.4 KB scratch),
-with min/p50/p95/stdev, transport vs compute split, and peak RSS."""
+with min/p50/p95/stdev, transport vs compute split, and like-for-like VmHWM."""
+import argparse
+import array
 import json
 import os
 import statistics
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import zlib
 from pathlib import Path
-import array
-import random
 import pyarrow as pa
 import pyarrow.compute as pc
 
 HERE = Path(__file__).resolve().parent
 PHASE2 = HERE.parent
 RESULTS = PHASE2 / "results"
-ZLIB_WORKER = Path(os.environ.get(
-    "RATTLE_ZLIB_WORKER",
-    "/workspace/rattle-columnar/phase2/work/fused_zlib_stream/fused_zlib_stream",
-))
+DEFAULT_WORKER = PHASE2 / "work" / "fused_zlib_stream" / "fused_zlib_stream"
 
 PAGE_ROWS = 2048
 COL_BYTES = PAGE_ROWS * 8
 BM_BYTES = PAGE_ROWS // 8
 PAGE_BYTES = COL_BYTES * 3 + BM_BYTES  # 49,408 bytes
+
+
+def resolve_zlib_worker(cli_worker: str | None) -> Path:
+    """Resolve fused_zlib_stream binary relative to this repo, auto-building if absent."""
+    cand = cli_worker or os.environ.get("RATTLE_ZLIB_WORKER")
+    worker = Path(cand) if cand else DEFAULT_WORKER
+    if worker.exists():
+        return worker
+    sys.path.insert(0, str(PHASE2))
+    import rattle_driver as d  # noqa: E402
+
+    def _crate_dep(sub: str, name: str) -> dict:
+        base = d.BAZEL_BIN / sub / name
+        return {
+            "rti": str(base.with_suffix(".rti")),
+            "rtc": str(base.with_suffix(".rtc")),
+            "rtb": str(base.with_suffix(".rtb")),
+            "contracts": str(base.with_suffix(".contracts")),
+            "theorem": str(base.with_suffix(".theorem")),
+        }
+
+    deps = [
+        _crate_dep("examples/zlib/format", "format"),
+        _crate_dep("examples/zlib/lemmas", "lemmas"),
+        _crate_dep("examples/zlib/bytes", "bytes"),
+        _crate_dep("examples/zlib/common", "common"),
+        _crate_dep("examples/zlib/blocks", "blocks"),
+        _crate_dep("examples/zlib/inflate", "inflate"),
+        _crate_dep("examples/zlib/deflate", "deflate"),
+        _crate_dep("examples/zlib/variants/assembly", "codec"),
+        _crate_dep("third_party/adler2/checksum", "checksum"),
+        _crate_dep("examples/zlib/zip", "zip"),
+    ]
+    res = d.verify_and_build_binary(
+        "fused_zlib_stream",
+        str(HERE / "fused_zlib_stream.rt"),
+        str(worker.parent),
+        deps=deps,
+        proofs=[
+            ("Invariants.antt", str(HERE / "fused_zlib_stream_inv.antt")),
+            ("Lib.antt", str(HERE / "fused_zlib_stream_proof.antt")),
+        ],
+        processor="x86-64-v4+vbmi2+vnni+vpopcntdq",
+        o3=True,
+    )
+    print("Built fused_zlib_stream (verdict -O3):", json.dumps(res["timings"]))
+    return Path(res["binary"])
 
 
 def summarize_ms(us_list):
@@ -52,7 +97,7 @@ def make_nonperiodic_pages(n_pages: int, seed: int = 42):
     s3 = (seed * 0x94D049BB133111EB + 5) & 0xFFFFFFFFFFFFFFFF
     s4 = (seed * 0xD6E8FEB86659FD93 + 7) & 0xFFFFFFFFFFFFFFFF
     M = 0xFFFFFFFFFFFFFFFF
-    for p in range(n_pages):
+    for _ in range(n_pages):
         aa = array.array("q")
         bb = array.array("q")
         cc = array.array("q")
@@ -94,7 +139,7 @@ def read_vmhwm_kb(pid: int) -> int:
     return -1
 
 
-def run_scale(c_bin: Path, n_pages: int, warmup: int = 2, iters: int = 7):
+def run_scale(c_bin: Path, zlib_worker: Path, n_pages: int, warmup: int = 2, iters: int = 7):
     n = n_pages * PAGE_ROWS
     uncomp_total = n_pages * PAGE_BYTES
     stream, pages_comp = make_nonperiodic_pages(n_pages, seed=42 + n_pages)
@@ -126,7 +171,7 @@ def run_scale(c_bin: Path, n_pages: int, warmup: int = 2, iters: int = 7):
     ref_len = len(ref_arr)
     ref_bytes = bytes(ref_arr.buffers()[1])[:ref_len * 8]
 
-    # 2 & 3. Native Streaming C (zlib and libdeflate)
+    # 2 & 3. Native Streaming C (zlib and libdeflate) — standalone VmHWM from /proc/self/status
     c_results = {}
     with tempfile.TemporaryDirectory(prefix="stream3b_") as td:
         sp = Path(td) / "stream.bin"
@@ -145,13 +190,14 @@ def run_scale(c_bin: Path, n_pages: int, warmup: int = 2, iters: int = 7):
                 "decomp": summarize_ms([r["decomp_us"] for r in data["runs"]]),
                 "filter_project": summarize_ms([r["filter_us"] for r in data["runs"]]),
                 "peak_rss_kb": data["peak_rss_kb"],
+                "peak_rss_metric": data.get("peak_rss_metric", "VmHWM"),
             }
 
-    # 4. Verified Rattle fused_zlib_stream (verdict -O3)
+    # 4. Verified Rattle fused_zlib_stream (verdict -O3) — standalone VmHWM from /proc/<pid>/status
     memfd = os.memfd_create("rattle_zlib_f012")
     os.ftruncate(memfd, comp_total + n * 8)
     os.pwrite(memfd, stream, 0)
-    proc = subprocess.Popen([str(ZLIB_WORKER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=(memfd,))
+    proc = subprocess.Popen([str(zlib_worker)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=(memfd,))
 
     def wcall(op: int, arg2: int):
         proc.stdin.write(struct.pack("<QQQ", (arg2 << 32) | op, comp_total, n_pages))
@@ -196,26 +242,32 @@ def run_scale(c_bin: Path, n_pages: int, warmup: int = 2, iters: int = 7):
         "rattle_verdict_e2e": summarize_ms(e2e_us),
         "rattle_verdict_compute": summarize_ms(comp_us),
         "rattle_worker_peak_rss_kb": worker_rss_kb,
+        "rattle_worker_peak_rss_metric": "VmHWM",
     }
 
 
 def main():
-    c_bin = Path("/tmp/rattle-3b-c/stream_c_baseline")
-    c_bin.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["gcc", "-O3", "-march=native", str(HERE / "stream_c_baseline.c"), "-ldeflate", "-lz", "-o", str(c_bin)],
-        check=True,
-    )
-    out = {"non_periodic_signed": True, "scales": {}}
-    for label, n_pages in [("1M", 512), ("4M", 2048)]:
-        res = run_scale(c_bin, n_pages)
-        out["scales"][label] = res
-        print(f"=== 3B Non-Periodic {label} ({res['rows']} rows, sel={res['selectivity_pct']}%, comp={res['comp_bytes']/1e6:.2f}MB) ===")
-        print(f"  Python zlib -> PyArrow : p50={res['py_zlib_pyarrow']['p50_ms']:7.2f} ms (sd={res['py_zlib_pyarrow']['stdev_ms']:.2f})")
-        print(f"  C stream zlib          : p50={res['c_stream_zlib']['total']['p50_ms']:7.2f} ms (decomp={res['c_stream_zlib']['decomp']['p50_ms']:.2f}, filter={res['c_stream_zlib']['filter_project']['p50_ms']:.2f}, RSS={res['c_stream_zlib']['peak_rss_kb']} KB)")
-        print(f"  C stream libdeflate    : p50={res['c_stream_libdeflate']['total']['p50_ms']:7.2f} ms (decomp={res['c_stream_libdeflate']['decomp']['p50_ms']:.2f}, filter={res['c_stream_libdeflate']['filter_project']['p50_ms']:.2f}, RSS={res['c_stream_libdeflate']['peak_rss_kb']} KB)")
-        print(f"  Rattle verdict e2e     : p50={res['rattle_verdict_e2e']['p50_ms']:7.2f} ms (sd={res['rattle_verdict_e2e']['stdev_ms']:.2f})")
-        print(f"  Rattle verdict compute : p50={res['rattle_verdict_compute']['p50_ms']:7.2f} ms (sd={res['rattle_verdict_compute']['stdev_ms']:.2f}, worker RSS={res['rattle_worker_peak_rss_kb']} KB)")
+    ap = argparse.ArgumentParser(description="Experiment 3B streaming C vs Rattle benchmark (like-for-like VmHWM)")
+    ap.add_argument("--zlib-worker", default=None, help="Path to fused_zlib_stream binary (defaults to phase2/work/fused_zlib_stream/fused_zlib_stream, auto-built if missing)")
+    args = ap.parse_args()
+
+    zlib_worker = resolve_zlib_worker(args.zlib_worker)
+    with tempfile.TemporaryDirectory(prefix="rattle_3b_c_") as td:
+        c_bin = Path(td) / "stream_c_baseline"
+        subprocess.run(
+            ["gcc", "-O3", "-march=native", str(HERE / "stream_c_baseline.c"), "-ldeflate", "-lz", "-o", str(c_bin)],
+            check=True,
+        )
+        out = {"non_periodic_signed": True, "rss_metric": "proc_status_VmHWM", "scales": {}}
+        for label, n_pages in [("1M", 512), ("4M", 2048)]:
+            res = run_scale(c_bin, zlib_worker, n_pages)
+            out["scales"][label] = res
+            print(f"=== 3B Non-Periodic {label} ({res['rows']} rows, sel={res['selectivity_pct']}%, comp={res['comp_bytes']/1e6:.2f}MB) ===")
+            print(f"  Python zlib -> PyArrow : p50={res['py_zlib_pyarrow']['p50_ms']:7.2f} ms (sd={res['py_zlib_pyarrow']['stdev_ms']:.2f})")
+            print(f"  C stream zlib          : p50={res['c_stream_zlib']['total']['p50_ms']:7.2f} ms (decomp={res['c_stream_zlib']['decomp']['p50_ms']:.2f}, filter={res['c_stream_zlib']['filter_project']['p50_ms']:.2f}, VmHWM={res['c_stream_zlib']['peak_rss_kb']} KB)")
+            print(f"  C stream libdeflate    : p50={res['c_stream_libdeflate']['total']['p50_ms']:7.2f} ms (decomp={res['c_stream_libdeflate']['decomp']['p50_ms']:.2f}, filter={res['c_stream_libdeflate']['filter_project']['p50_ms']:.2f}, VmHWM={res['c_stream_libdeflate']['peak_rss_kb']} KB)")
+            print(f"  Rattle verdict e2e     : p50={res['rattle_verdict_e2e']['p50_ms']:7.2f} ms (sd={res['rattle_verdict_e2e']['stdev_ms']:.2f})")
+            print(f"  Rattle verdict compute : p50={res['rattle_verdict_compute']['p50_ms']:7.2f} ms (sd={res['rattle_verdict_compute']['stdev_ms']:.2f}, worker VmHWM={res['rattle_worker_peak_rss_kb']} KB)")
 
     out_path = RESULTS / "fused_zlib_streaming_c_bench.json"
     out_path.write_text(json.dumps(out, indent=2) + "\n")

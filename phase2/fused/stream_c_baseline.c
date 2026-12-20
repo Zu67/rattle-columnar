@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -18,6 +17,25 @@ static double now_us(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1e6 + t.tv_nsec * 1e-3;
+}
+
+/* Read standalone process peak RSS (VmHWM in KiB) from /proc/self/status.
+ * Unlike getrusage(RUSAGE_SELF).ru_maxrss, VmHWM does NOT inherit the parent
+ * process's peak RSS across fork+exec, giving a like-for-like measurement
+ * matching the Rattle worker's /proc/<pid>/status VmHWM. */
+static long read_self_vmhwm_kb(void) {
+    FILE *f = fopen("/proc/self/status", "r");
+    if (!f) return -1;
+    char line[256];
+    long kb = -1;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "VmHWM:", 6) == 0) {
+            kb = strtol(line + 6, NULL, 10);
+            break;
+        }
+    }
+    fclose(f);
+    return kb;
 }
 
 static size_t filter_project_page(const uint8_t *page, int64_t *out) {
@@ -102,9 +120,8 @@ int main(int argc, char **argv) {
                    t_all1 - t_all0, decomp_us, compute_us, total_written);
         }
     }
-    struct rusage ru;
-    getrusage(RUSAGE_SELF, &ru);
-    printf("],\"written\":%zu,\"peak_rss_kb\":%ld}\n", last_written, ru.ru_maxrss);
+    long vmhwm_kb = read_self_vmhwm_kb();
+    printf("],\"written\":%zu,\"peak_rss_kb\":%ld,\"peak_rss_metric\":\"VmHWM\"}\n", last_written, vmhwm_kb);
 
     if (strcmp(out_path, "-") != 0) {
         FILE *of = fopen(out_path, "wb");
@@ -112,7 +129,6 @@ int main(int argc, char **argv) {
         fwrite(out_buf, sizeof(int64_t), last_written, of);
         fclose(of);
     }
-
     if (ld) libdeflate_free_decompressor(ld);
     free(out_buf);
     free(stream);

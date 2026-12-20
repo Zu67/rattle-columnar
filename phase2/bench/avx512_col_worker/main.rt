@@ -10,6 +10,8 @@ const STDIN: u32 = 0;
 const STDOUT: u32 = 1;
 
 ghost { from Rattle.avx512_col_worker.specs use turn };
+ghost { from native.List use take };
+ghost { from RattleAssembly.Wide use has_bit };
 ghost {
   from RattleAssembly.Mnemonics use
     add, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code, mov, movzx,
@@ -177,7 +179,80 @@ asm fn avx512_pred_tile(
     }
 }
 
-/// D2: Verified fused scalar kernel over &[u64] columns.
+/// Equality helper: true iff row i satisfies a[i] > 100 && c[i] < 500 && b_valid[i].
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        let byte = b_valid[i >> 3];
+        ((byte >> (i % 8)) % 2) == 1
+    } else {
+        false
+    }
+}
+
+/// Functional helper: exact wrapping 64-bit projection 3 * a[i] + b[i].
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
+/// Compact 8 rows governed by one proved predicate mask byte.
+#[inline]
+#[total]
+#[never_panics]
+fn compact_mask_byte(
+    mask_byte: u8,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    row_base: usize,
+    written_in: usize,
+) -> usize
+    requires {
+        (row_base + 8 ≤ length a.now)
+        × (row_base + 8 ≤ length b.now)
+        × (row_base + 8 ≤ length c.now)
+        × (row_base + 8 ≤ length out.old)
+        × (row_base + 8 ≤ length b_valid.now * 8)
+        × (written_in ≤ row_base)
+        × (written_in ≡ length (specs.fused_expected a.now b.now c.now b_valid.now row_base))
+        × (take written_in out.old ≡ specs.fused_expected a.now b.now c.now b_valid.now row_base)
+        × ((k : ℕ) → k < 8 → has_bit mask_byte k ≡ specs.row_matches a.now c.now b_valid.now (row_base + k))
+    }
+    ensures {
+        (result ≤ row_base + 8)
+        × (length out.new ≡ length out.old)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8)))
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8))
+    }
+{
+    if mask_byte == 0 {
+        return written_in;
+    }
+    let mut written = written_in;
+    let mut k: usize = 0;
+    while k < 8 {
+        if ((mask_byte >> k) % 2) == 1 {
+            out[written] = fused_row_project(a[row_base + k], b[row_base + k]);
+            written = written + 1;
+        }
+        k = k + 1;
+    }
+    written
+}
+
+/// D2: Verified fused scalar kernel over &[i64] columns (Level-5 equality spec).
 #[total]
 #[never_panics]
 fn fused_scalar_i64(
@@ -197,7 +272,9 @@ fn fused_scalar_i64(
     }
     ensures {
         (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
         × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
     }
 {
     let mut written: usize = 0;
@@ -205,20 +282,17 @@ fn fused_scalar_i64(
     while i < n {
         let ai = a[i];
         let ci = c[i];
-        if ai > 100 && ci < 500 {
-            let valid = ((b_valid[i >> 3] >> (i & 7)) & 1) != 0;
-            if valid {
-                out[written] = ai.wrapping_mul(3).wrapping_add(b[i]);
-                written = written + 1;
-            }
+        if fused_row_matches(ai, ci, b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
         }
         i = i + 1;
     }
     written
 }
 
-/// E: Verified AVX-512 tiled fused kernel (2048-row L1-resident tiles, zero heap allocs).
-/// Uses proved AVX-512 asm fn avx512_pred_tile + tzcnt-accelerated sparse compaction.
+/// E: Verified AVX-512 tiled fused kernel over &[i64] columns (Level-5 equality spec
+/// covering AVX-512 predicate tile, byte-mask compaction, and scalar tail).
 #[total]
 #[never_panics]
 fn fused_avx512_i64(
@@ -238,7 +312,9 @@ fn fused_avx512_i64(
     }
     ensures {
         (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
         × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
     }
 {
     let mut mask_tile = [0u8; 256];
@@ -255,29 +331,22 @@ fn fused_avx512_i64(
         ) {
             (Some(a_tile), Some(c_tile), Some(bv_tile)) => {
                 avx512_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+                let mut j: usize = 0;
+                while j < 256 {
+                    written = compact_mask_byte(
+                        mask_tile[j],
+                        a,
+                        b,
+                        c,
+                        b_valid,
+                        out,
+                        row_base + j * 8,
+                        written,
+                    );
+                    j = j + 1;
+                }
             }
             _ => {}
-        }
-
-        // Compact 64 rows per u64 mask word using trailing_zeros (branchless skip on 0)
-        let mut w: usize = 0;
-        while w < 32 {
-            let mb = w * 8;
-            let mut bits = u64::from_le_bytes([
-                mask_tile[mb], mask_tile[mb + 1], mask_tile[mb + 2], mask_tile[mb + 3],
-                mask_tile[mb + 4], mask_tile[mb + 5], mask_tile[mb + 6], mask_tile[mb + 7],
-            ]);
-            let word_row = row_base + w * 64;
-            while bits != 0 {
-                let tz = bits.trailing_zeros() as usize;
-                let idx = word_row + tz;
-                if written < n {
-                    out[written] = a[idx].wrapping_mul(3).wrapping_add(b[idx]);
-                    written = written + 1;
-                }
-                bits = bits & (bits - 1);
-            }
-            w = w + 1;
         }
         t = t + 1;
     }
@@ -285,14 +354,9 @@ fn fused_avx512_i64(
     while i < n {
         let ai = a[i];
         let ci = c[i];
-        if ai > 100 && ci < 500 {
-            let valid = ((b_valid[i >> 3] >> (i & 7)) & 1) != 0;
-            if valid {
-                if written < n {
-                    out[written] = ai.wrapping_mul(3).wrapping_add(b[i]);
-                    written = written + 1;
-                }
-            }
+        if fused_row_matches(ai, ci, b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
         }
         i = i + 1;
     }
