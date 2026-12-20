@@ -1,0 +1,55 @@
+/// Architecture B Verified Pure Signed AVX2 Predicate Tile Template
+/// Target: x86-64-v3 | Width: 4x i64 (YMM, 2x4-lane passes per byte) | Tile: 2048 rows -> 256-byte mask
+/// Predicate: (a[i] > 100) && (c[i] < 500) && b_valid[i]
+#[total]
+#[never_panics]
+asm fn avx2_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v3" {
+        machine_code [
+            mov rax (imm 100),
+            vmovq xmm6 rax,
+            vpbroadcastq ymm6 xmm6,
+            mov rax (imm 500),
+            vmovq xmm7 rax,
+            vpbroadcastq ymm7 xmm7,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn2,
+            vmovdqu64 ymm0 (indexed rsi r8 8 0),
+            vmovdqu64 ymm1 (indexed rdx r8 8 0),
+            vpcmpgtq ymm0 ymm0 ymm6,
+            vpcmpgtq ymm1 ymm7 ymm1,
+            vpandq ymm0 ymm0 ymm1,
+            vmovmskpd r9d ymm0,
+            vmovdqu64 ymm2 (indexed rsi r8 8 32),
+            vmovdqu64 ymm3 (indexed rdx r8 8 32),
+            vpcmpgtq ymm2 ymm2 ymm6,
+            vpcmpgtq ymm3 ymm7 ymm3,
+            vpandq ymm2 ymm2 ymm3,
+            vmovmskpd r10d ymm2,
+            shl r10 4,
+            or r9 r10,
+            movzx r10d (byte (indexed rcx rax 1 0)),
+            and r9 r10,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn2,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}

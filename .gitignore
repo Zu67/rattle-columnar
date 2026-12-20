@@ -26,3 +26,6 @@ __pycache__/
 *.pem
 *.key
 .DS_Store
+phase3/work/
+__pycache__/
+*.pyc

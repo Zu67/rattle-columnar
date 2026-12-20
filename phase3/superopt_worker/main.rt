@@ -1,0 +1,979 @@
+//! Pass 2A Superoptimization & Architecture B Multi-Variant Verified Columnar Worker.
+//! Every single kernel in this crate proves FULL Level-5 functional equality AND passes
+//! end-to-end `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq`:
+//!   - Architecture B: Signed AVX-512 (vpcmpltq, 8x i64) + Signed AVX2 (vpcmpgtq, 4x i64) tile templates
+//!   - Pillar 3: Verified multi-variant dispatcher (Scalar / AVX2 / AVX-512) proving identical fused_expected
+//!   - Pillar 1 & 2: Direct Dictionary-encoded execution (dict_filter_project_i64) without decoding a
+//!   - Pillar 1 & 2: Direct RLE-encoded execution (rle_filter_project_i64) with O(1) failing-run skip
+#![never_panics]
+
+use std::io;
+use std::os::linux;
+
+ghost { from native.List use get_elem?, get_or, length, take };
+ghost { from std.Path use ◌≡◌ };
+ghost { from RattleAssembly.Wide use has_bit, with_bits };
+ghost { from Rattle.superopt_worker.specs use turn, turn2 };
+ghost {
+  from RattleAssembly.Mnemonics use
+    add, and, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code,
+    mov, movzx, or, r10, r10d, r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, shl,
+    vmovdqu64, vmovmskpd, vmovq, vpandq, vpbroadcastq, vpcmpgtq, vpcmpltq, vzeroupper,
+    xmm6, xmm7, ymm0, ymm1, ymm2, ymm3, ymm6, ymm7, zmm0, zmm1, zmm20, zmm21
+};
+
+const STDIN: u32 = 0;
+const STDOUT: u32 = 1;
+
+// ============================================================================
+// 1. ARCHITECTURE B: SIGNED AVX-512 & AVX2 PREDICATE TILE TEMPLATES
+// ============================================================================
+
+#[total]
+#[never_panics]
+fn pred_byte_ref(a: &[i64; 2048], c: &[i64; 2048], b_valid: &[u8; 256], j: usize) -> u8
+    requires { j < 256 }
+    ensures { result ≡ specs.mask_byte a.now c.now b_valid.now j }
+{
+    let base = j * 8;
+    let bv = b_valid[j];
+    let mut m: u32 = 0;
+    let mut k: usize = 0;
+    let mut bit: u32 = 1;
+    while k < 8 {
+        if a[base + k] > 100 && c[base + k] < 500 && (((bv >> k) % 2) == 1) {
+            m = m + bit;
+        }
+        bit = bit * 2;
+        k = k + 1;
+    }
+    m as u8
+}
+
+/// Template 1: Signed AVX-512 predicate tile (vpcmpltq, 8x i64 ZMM lanes, 2048 rows -> 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx512_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            mov rax (imm 100),
+            vpbroadcastq zmm20 rax,
+            mov rax (imm 500),
+            vpbroadcastq zmm21 rax,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn,
+            vmovdqu64 zmm0 (indexed rsi r8 8 0),
+            vmovdqu64 zmm1 (indexed rdx r8 8 0),
+            vpcmpltq k1 zmm20 zmm0,
+            vpcmpltq k2 zmm1 zmm21,
+            kandq k1 k1 k2,
+            movzx r9d (byte (indexed rcx rax 1 0)),
+            kmovq k2 r9,
+            kandq k1 k1 k2,
+            kmovq r9 k1,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+/// Template 2: Pure Signed AVX2 predicate tile (vpcmpgtq + vpandq + vmovmskpd, 4x i64 YMM lanes, 2048 rows -> 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx2_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v3" {
+        machine_code [
+            mov rax (imm 100),
+            vmovq xmm6 rax,
+            vpbroadcastq ymm6 xmm6,
+            mov rax (imm 500),
+            vmovq xmm7 rax,
+            vpbroadcastq ymm7 xmm7,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn2,
+            vmovdqu64 ymm0 (indexed rsi r8 8 0),
+            vmovdqu64 ymm1 (indexed rdx r8 8 0),
+            vpcmpgtq ymm0 ymm0 ymm6,
+            vpcmpgtq ymm1 ymm7 ymm1,
+            vpandq ymm0 ymm0 ymm1,
+            vmovmskpd r9d ymm0,
+            vmovdqu64 ymm2 (indexed rsi r8 8 32),
+            vmovdqu64 ymm3 (indexed rdx r8 8 32),
+            vpcmpgtq ymm2 ymm2 ymm6,
+            vpcmpgtq ymm3 ymm7 ymm3,
+            vpandq ymm2 ymm2 ymm3,
+            vmovmskpd r10d ymm2,
+            shl r10 4,
+            or r9 r10,
+            movzx r10d (byte (indexed rcx rax 1 0)),
+            and r9 r10,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn2,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+// ============================================================================
+// 2. SHARED LEVEL-5 HELPERS & COMPACTION
+// ============================================================================
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        let byte = b_valid[i >> 3];
+        ((byte >> (i % 8)) % 2) == 1
+    } else {
+        false
+    }
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn compact_mask_byte(
+    mask_byte: u8,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    row_base: usize,
+    written_in: usize,
+) -> usize
+    requires {
+        (row_base + 8 ≤ length a.now)
+        × (row_base + 8 ≤ length b.now)
+        × (row_base + 8 ≤ length c.now)
+        × ((row_base / 8) < length b_valid.now)
+        × (row_base % 8 ≡ 0)
+        × (row_base + 8 ≤ length out.old)
+        × (written_in ≤ row_base)
+        × (written_in ≡ length (specs.fused_expected a.now b.now c.now b_valid.now row_base))
+        × (take written_in out.old ≡ specs.fused_expected a.now b.now c.now b_valid.now row_base)
+        × ((k : ℕ) → k < 8 → has_bit mask_byte k ≡ specs.row_matches a.now c.now b_valid.now (row_base + k))
+    }
+    ensures {
+        (result ≤ row_base + 8)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8)))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8))
+    }
+{
+    if mask_byte == 0 {
+        return written_in;
+    }
+    let mut written: usize = written_in;
+    let mut k: usize = 0;
+    while k < 8 {
+        if ((mask_byte >> k) % 2) == 1 {
+            out[written] = fused_row_project(a[row_base + k], b[row_base + k]);
+            written = written + 1;
+        }
+        k = k + 1;
+    }
+    written
+}
+
+// ============================================================================
+// 3. PILLAR 3: VERIFIED MULTI-VARIANT EXECUTION (Scalar / AVX2 / AVX-512 / Dispatch)
+// ============================================================================
+
+/// Variant 1 (Scalar): Proof-justified unchecked inner loop, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_scalar_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Variant 2 (Signed AVX2): 2048-row vpcmpgtq tiles + compaction + scalar tail, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_avx2_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return written };
+        avx2_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+
+        let mut j: usize = 0;
+        while j < 256 {
+            written = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written);
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Variant 3 (Signed AVX-512): 2048-row vpcmpltq tiles + compaction + scalar tail, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_avx512_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return written };
+        avx512_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+
+        let mut j: usize = 0;
+        while j < 256 {
+            written = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written);
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Pillar 3: Verified multi-variant dispatcher (0=auto, 1=scalar, 2=AVX2, 3=AVX-512).
+/// Proves the EXACT SAME Level-5 equality spec regardless of variant chosen!
+#[total]
+#[never_panics]
+fn fused_dispatch_i64(
+    variant: u32,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    n: usize,
+) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    if variant == 1 || n < 2048 {
+        fused_scalar_i64(a, b, c, b_valid, out, n)
+    } else if variant == 2 {
+        fused_avx2_i64(a, b, c, b_valid, out, n)
+    } else {
+        fused_avx512_i64(a, b, c, b_valid, out, n)
+    }
+}
+
+// ============================================================================
+// 4. PILLAR 1 & 2: DIRECT DICTIONARY-ENCODED FILTER + PROJECT (NO DECODED A)
+// ============================================================================
+
+/// Pre-evaluate dictionary predicate once: dict_pass[d] = 1 iff dict_a[d] > 100.
+#[total]
+#[never_panics]
+fn build_dict_pass(dict_a: &[i64], dict_pass: &mut [u8], dlen: usize)
+    requires { (dlen ≤ length dict_a.now) × (dlen ≤ length dict_pass.old) }
+    ensures {
+        (length dict_pass.new ≡ length dict_pass.old)
+        × specs.IsDictPass dict_a.now dict_pass.new dlen
+    }
+{
+    let mut d: usize = 0;
+    while d < dlen {
+        dict_pass[d] = if dict_a[d] > 100 { 1 } else { 0 };
+        d = d + 1;
+    }
+}
+
+/// Runtime validator establishing AllCodesInBounds so the hot loop needs ZERO bounds checks on dict_a!
+#[total]
+#[never_panics]
+fn validate_dict_codes(codes_a: &[u32], dlen: usize, n: usize) -> bool
+    requires { n ≤ length codes_a.now }
+    ensures { elim result [ true ↦ specs.AllCodesInBounds codes_a.now dlen n | false ↦ ⊤ ] }
+{
+    let mut i: usize = 0;
+    while i < n {
+        if (codes_a[i] as usize) >= dlen {
+            return false;
+        }
+        i = i + 1;
+    }
+    true
+}
+
+/// Pillar 2: Direct dictionary-encoded filter+project without materializing decoded column a.
+/// Proves Level-5 equality against decoded semantics specs.dict_fused_expected!
+#[total]
+#[never_panics]
+fn dict_filter_project_i64(
+    dict_a: &[i64],
+    dlen: usize,
+    dict_pass: &mut [u8],
+    codes_a: &[u32],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    n: usize,
+) -> usize
+    requires {
+        (dlen ≤ length dict_a.now)
+        × (dlen ≤ length dict_pass.old)
+        × (n ≤ length codes_a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+        × specs.AllCodesInBounds codes_a.now dlen n
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.dict_fused_expected dict_a.now codes_a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.dict_fused_expected dict_a.now codes_a.now b.now c.now b_valid.now n)
+    }
+{
+    build_dict_pass(dict_a, dict_pass, dlen);
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let code = codes_a[i] as usize;
+        if dict_pass[code] != 0 && c[i] < 500 {
+            let byte = b_valid[i >> 3];
+            if ((byte >> (i % 8)) % 2) == 1 {
+                out[written] = fused_row_project(dict_a[code], b[i]);
+                written = written + 1;
+            }
+        }
+        i = i + 1;
+    }
+    written
+}
+
+// ============================================================================
+// 5. PILLAR 1 & 2: DIRECT RLE-ENCODED FILTER + PROJECT (O(1) FAILING-RUN SKIP)
+// ============================================================================
+
+/// Runtime validator establishing rle_total_len run_lens n_runs == n (no overflow).
+#[total]
+#[never_panics]
+fn validate_rle_lengths(run_lens: &[u32], n_runs: usize, n: usize) -> bool
+    requires { n_runs ≤ length run_lens.now }
+    ensures { elim result [ true ↦ specs.rle_total_len run_lens.now n_runs ≡ n | false ↦ ⊤ ] }
+{
+    let mut acc: usize = 0;
+    let mut r: usize = 0;
+    while r < n_runs {
+        let rl = run_lens[r] as usize;
+        if rl > n - acc {
+            return false;
+        }
+        acc = acc + rl;
+        r = r + 1;
+    }
+    acc == n
+}
+
+/// Pillar 2: Direct RLE-encoded filter+project:
+///   - Skips failing runs (val <= 100) in O(1) without touching b, c, or b_valid
+///   - Hoists val * 3 ONCE per passing run out of the inner loop
+///   - Proves Level-5 equality against decoded semantics specs.rle_fused_expected!
+#[total]
+#[never_panics]
+fn rle_filter_project_i64(
+    run_vals: &[i64],
+    run_lens: &[u32],
+    n_runs: usize,
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    n: usize,
+) -> usize
+    requires {
+        (n_runs ≤ length run_vals.now)
+        × (n_runs ≤ length run_lens.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+        × (specs.rle_total_len run_lens.now n_runs ≡ n)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.rle_fused_expected run_vals.now run_lens.now b.now c.now b_valid.now n_runs))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.rle_fused_expected run_vals.now run_lens.now b.now c.now b_valid.now n_runs)
+    }
+{
+    let mut written: usize = 0;
+    let mut row: usize = 0;
+    let mut r: usize = 0;
+    while r < n_runs {
+        let val = run_vals[r];
+        let rlen = run_lens[r] as usize;
+        if val > 100 {
+            let val3 = val.wrapping_mul(3);
+            let mut k: usize = 0;
+            while k < rlen {
+                let idx = row + k;
+                if c[idx] < 500 {
+                    let byte = b_valid[idx >> 3];
+                    if ((byte >> (idx % 8)) % 2) == 1 {
+                        out[written] = val3.wrapping_add(b[idx]);
+                        written = written + 1;
+                    }
+                }
+                k = k + 1;
+            }
+        }
+        row = row + rlen;
+        r = r + 1;
+    }
+    written
+}
+
+// ============================================================================
+// 6. PERSISTENT MEMFD WORKER PROTOCOL (ops 1..6)
+// ============================================================================
+
+#[unconfined]
+fn read_exact_fd(fd: u32, buf: &mut [u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::read(fd, buf.split_at_mut(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn write_exact_fd(fd: u32, buf: &[u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::write(fd, buf.split_at(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn pread_all(fd: u32, buf: &mut [u8], base_off: u64) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let cur_off = match base_off.checked_add(off as u64) {
+            Some(v) => if v <= 1_073_741_824 { v as usize } else { return false },
+            None => return false,
+        };
+        let got = linux::pread64(fd, buf.split_at_mut(off).1, cur_off);
+        if got <= 0 { return false; }
+        let g = got as usize;
+        if g > total - off { return false; }
+        off = off + g;
+    }
+    true
+}
+
+#[unconfined]
+fn pwrite_all(fd: u32, buf: &[u8], base_off: u64) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let cur_off = match base_off.checked_add(off as u64) {
+            Some(v) => if v <= 1_073_741_824 { v as usize } else { return false },
+            None => return false,
+        };
+        let got = linux::pwrite64(fd, buf.split_at(off).1, cur_off);
+        if got <= 0 { return false; }
+        let g = got as usize;
+        if g > total - off { return false; }
+        off = off + g;
+    }
+    true
+}
+
+#[total]
+#[never_panics]
+fn bytes_to_i64(src: &[u8], dst: &mut [i64], n: usize)
+    requires { (n * 8 ≤ length src.now) × (n ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let o = i * 8;
+        dst[i] = i64::from_le_bytes([
+            src[o], src[o + 1], src[o + 2], src[o + 3],
+            src[o + 4], src[o + 5], src[o + 6], src[o + 7],
+        ]);
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn bytes_to_u32(src: &[u8], dst: &mut [u32], n: usize)
+    requires { (n * 4 ≤ length src.now) × (n ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let o = i * 4;
+        dst[i] = u32::from_le_bytes([src[o], src[o + 1], src[o + 2], src[o + 3]]);
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn i64_to_bytes(src: &[i64], dst: &mut [u8], n: usize)
+    requires { (n ≤ length src.now) × (n * 8 ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let bs = src[i].to_le_bytes();
+        let o = i * 8;
+        dst[o] = bs[0]; dst[o + 1] = bs[1]; dst[o + 2] = bs[2]; dst[o + 3] = bs[3];
+        dst[o + 4] = bs[4]; dst[o + 5] = bs[5]; dst[o + 6] = bs[6]; dst[o + 7] = bs[7];
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn ensure_u8(v: &mut Vec<u8>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0u8);
+    }
+    true
+}
+
+#[total]
+#[never_panics]
+fn ensure_u32(v: &mut Vec<u32>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0u32);
+    }
+    true
+}
+
+#[total]
+#[never_panics]
+fn ensure_i64(v: &mut Vec<i64>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0i64);
+    }
+    true
+}
+
+/// Request protocol (24 bytes on stdin):
+///   op_fd: u64 = (fd << 32) | op
+///   n:     u64 = row count
+///   aux:   u64 = dlen (for op 5 dict) or n_runs (for op 6 RLE) or variant (for op 4 dispatch)
+/// Ops:
+///   1: Scalar (D2)        2: AVX2           3: AVX-512 (E)
+///   4: Dispatch (aux=var) 5: Direct Dict    6: Direct RLE
+///  11..16: Compute-only repeats on cached buffers (aux=iters for 11..13)
+#[unconfined]
+fn main() {
+    let mut raw_a: Vec<u8> = Vec::new();
+    let mut raw_b: Vec<u8> = Vec::new();
+    let mut raw_c: Vec<u8> = Vec::new();
+    let mut raw_aux: Vec<u8> = Vec::new();
+    let mut raw_out: Vec<u8> = Vec::new();
+    let mut bv: Vec<u8> = Vec::new();
+    let mut dict_pass: Vec<u8> = Vec::new();
+
+    let mut a: Vec<i64> = Vec::new();
+    let mut b: Vec<i64> = Vec::new();
+    let mut c: Vec<i64> = Vec::new();
+    let mut out: Vec<i64> = Vec::new();
+    let mut codes: Vec<u32> = Vec::new();
+
+    let mut cached_n: usize = 0;
+    let mut cached_aux: usize = 0;
+    let mut hdr = [0u8; 24];
+
+    while read_exact_fd(STDIN, &mut hdr) {
+        let op_fd = u64::from_le_bytes([
+            hdr[0], hdr[1], hdr[2], hdr[3], hdr[4], hdr[5], hdr[6], hdr[7],
+        ]);
+        let n_u64 = u64::from_le_bytes([
+            hdr[8], hdr[9], hdr[10], hdr[11], hdr[12], hdr[13], hdr[14], hdr[15],
+        ]);
+        let aux_u64 = u64::from_le_bytes([
+            hdr[16], hdr[17], hdr[18], hdr[19], hdr[20], hdr[21], hdr[22], hdr[23],
+        ]);
+        let op = (op_fd & 0xFFFF_FFFF) as u32;
+        let fd = (op_fd >> 32) as u32;
+        if n_u64 > 33_554_432 || aux_u64 > 33_554_432 {
+            let err_bytes = (0xFFFF_FFFF_FFFF_FFFFu64).to_le_bytes();
+            if !write_exact_fd(STDOUT, &err_bytes) { break; }
+            continue;
+        }
+        let n = n_u64 as usize;
+        let aux = aux_u64 as usize;
+
+        let mut resp: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+
+        if op >= 1 && op <= 4 {
+            // Standard uncompressed layout: a(n*8) | b(n*8) | c(n*8) | bv((n+7)/8) | out(n*8)
+            if n <= 33_554_432 {
+                let col_bytes = n * 8;
+                let bm_bytes = (n + 7) / 8;
+                if ensure_u8(&mut raw_a, col_bytes)
+                    && ensure_u8(&mut raw_b, col_bytes)
+                    && ensure_u8(&mut raw_c, col_bytes)
+                    && ensure_u8(&mut bv, bm_bytes)
+                    && ensure_u8(&mut raw_out, col_bytes)
+                    && ensure_i64(&mut a, n)
+                    && ensure_i64(&mut b, n)
+                    && ensure_i64(&mut c, n)
+                    && ensure_i64(&mut out, n)
+                {
+                    let cb64 = col_bytes as u64;
+                    if pread_all(fd, raw_a.as_mut_slice().split_at_mut(col_bytes).0, 0)
+                        && pread_all(fd, raw_b.as_mut_slice().split_at_mut(col_bytes).0, cb64)
+                        && pread_all(fd, raw_c.as_mut_slice().split_at_mut(col_bytes).0, cb64 * 2)
+                        && pread_all(fd, bv.as_mut_slice().split_at_mut(bm_bytes).0, cb64 * 3)
+                    {
+                        bytes_to_i64(raw_a.as_slice(), a.as_mut_slice(), n);
+                        bytes_to_i64(raw_b.as_slice(), b.as_mut_slice(), n);
+                        bytes_to_i64(raw_c.as_slice(), c.as_mut_slice(), n);
+                        cached_n = n;
+                        let written = if op == 1 {
+                            fused_scalar_i64(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), n)
+                        } else if op == 2 {
+                            fused_avx2_i64(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), n)
+                        } else if op == 3 {
+                            fused_avx512_i64(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), n)
+                        } else {
+                            fused_dispatch_i64(aux as u32, a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), n)
+                        };
+                        i64_to_bytes(out.as_slice(), raw_out.as_mut_slice(), written);
+                        let out_off = cb64 * 3 + (bm_bytes as u64);
+                        if written == 0 || pwrite_all(fd, raw_out.as_slice().split_at(written * 8).0, out_off) {
+                            resp = written as u64;
+                        }
+                    }
+                }
+            }
+        } else if op == 5 {
+            // Direct Dictionary layout: dict_a(dlen*8) | codes_a(n*4) | b(n*8) | c(n*8) | bv((n+7)/8) | out(n*8)
+            let dlen = aux;
+            if n <= 33_554_432 && dlen <= 4_194_304 {
+                let d_bytes = dlen * 8;
+                let code_bytes = n * 4;
+                let col_bytes = n * 8;
+                let bm_bytes = (n + 7) / 8;
+                if ensure_u8(&mut raw_a, d_bytes)
+                    && ensure_u8(&mut raw_aux, code_bytes)
+                    && ensure_u8(&mut raw_b, col_bytes)
+                    && ensure_u8(&mut raw_c, col_bytes)
+                    && ensure_u8(&mut bv, bm_bytes)
+                    && ensure_u8(&mut raw_out, col_bytes)
+                    && ensure_u8(&mut dict_pass, dlen)
+                    && ensure_i64(&mut a, dlen)
+                    && ensure_u32(&mut codes, n)
+                    && ensure_i64(&mut b, n)
+                    && ensure_i64(&mut c, n)
+                    && ensure_i64(&mut out, n)
+                {
+                    let off_codes = d_bytes as u64;
+                    let off_b = off_codes + (code_bytes as u64);
+                    let off_c = off_b + (col_bytes as u64);
+                    let off_bv = off_c + (col_bytes as u64);
+                    let off_out = off_bv + (bm_bytes as u64);
+                    if pread_all(fd, raw_a.as_mut_slice().split_at_mut(d_bytes).0, 0)
+                        && pread_all(fd, raw_aux.as_mut_slice().split_at_mut(code_bytes).0, off_codes)
+                        && pread_all(fd, raw_b.as_mut_slice().split_at_mut(col_bytes).0, off_b)
+                        && pread_all(fd, raw_c.as_mut_slice().split_at_mut(col_bytes).0, off_c)
+                        && pread_all(fd, bv.as_mut_slice().split_at_mut(bm_bytes).0, off_bv)
+                    {
+                        bytes_to_i64(raw_a.as_slice(), a.as_mut_slice(), dlen);
+                        bytes_to_u32(raw_aux.as_slice(), codes.as_mut_slice(), n);
+                        bytes_to_i64(raw_b.as_slice(), b.as_mut_slice(), n);
+                        bytes_to_i64(raw_c.as_slice(), c.as_mut_slice(), n);
+                        if validate_dict_codes(codes.as_slice(), dlen, n) {
+                            cached_n = n;
+                            cached_aux = dlen;
+                            let written = dict_filter_project_i64(
+                                a.as_slice(), dlen, dict_pass.as_mut_slice(),
+                                codes.as_slice(), b.as_slice(), c.as_slice(),
+                                bv.as_slice(), out.as_mut_slice(), n,
+                            );
+                            i64_to_bytes(out.as_slice(), raw_out.as_mut_slice(), written);
+                            if written == 0 || pwrite_all(fd, raw_out.as_slice().split_at(written * 8).0, off_out) {
+                                resp = written as u64;
+                            }
+                        }
+                    }
+                }
+            }
+        } else if op == 6 {
+            // Direct RLE layout: run_vals(n_runs*8) | run_lens(n_runs*4) | b(n*8) | c(n*8) | bv((n+7)/8) | out(n*8)
+            let n_runs = aux;
+            if n <= 33_554_432 && n_runs <= 33_554_432 {
+                let rv_bytes = n_runs * 8;
+                let rl_bytes = n_runs * 4;
+                let col_bytes = n * 8;
+                let bm_bytes = (n + 7) / 8;
+                if ensure_u8(&mut raw_a, rv_bytes)
+                    && ensure_u8(&mut raw_aux, rl_bytes)
+                    && ensure_u8(&mut raw_b, col_bytes)
+                    && ensure_u8(&mut raw_c, col_bytes)
+                    && ensure_u8(&mut bv, bm_bytes)
+                    && ensure_u8(&mut raw_out, col_bytes)
+                    && ensure_i64(&mut a, n_runs)
+                    && ensure_u32(&mut codes, n_runs)
+                    && ensure_i64(&mut b, n)
+                    && ensure_i64(&mut c, n)
+                    && ensure_i64(&mut out, n)
+                {
+                    let off_rl = rv_bytes as u64;
+                    let off_b = off_rl + (rl_bytes as u64);
+                    let off_c = off_b + (col_bytes as u64);
+                    let off_bv = off_c + (col_bytes as u64);
+                    let off_out = off_bv + (bm_bytes as u64);
+                    if pread_all(fd, raw_a.as_mut_slice().split_at_mut(rv_bytes).0, 0)
+                        && pread_all(fd, raw_aux.as_mut_slice().split_at_mut(rl_bytes).0, off_rl)
+                        && pread_all(fd, raw_b.as_mut_slice().split_at_mut(col_bytes).0, off_b)
+                        && pread_all(fd, raw_c.as_mut_slice().split_at_mut(col_bytes).0, off_c)
+                        && pread_all(fd, bv.as_mut_slice().split_at_mut(bm_bytes).0, off_bv)
+                    {
+                        bytes_to_i64(raw_a.as_slice(), a.as_mut_slice(), n_runs);
+                        bytes_to_u32(raw_aux.as_slice(), codes.as_mut_slice(), n_runs);
+                        bytes_to_i64(raw_b.as_slice(), b.as_mut_slice(), n);
+                        bytes_to_i64(raw_c.as_slice(), c.as_mut_slice(), n);
+                        if validate_rle_lengths(codes.as_slice(), n_runs, n) {
+                            cached_n = n;
+                            cached_aux = n_runs;
+                            let written = rle_filter_project_i64(
+                                a.as_slice(), codes.as_slice(), n_runs,
+                                b.as_slice(), c.as_slice(), bv.as_slice(),
+                                out.as_mut_slice(), n,
+                            );
+                            i64_to_bytes(out.as_slice(), raw_out.as_mut_slice(), written);
+                            if written == 0 || pwrite_all(fd, raw_out.as_slice().split_at(written * 8).0, off_out) {
+                                resp = written as u64;
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (op == 11 || op == 12 || op == 13) && cached_n > 0 {
+            let cn = cached_n;
+            if cn <= a.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
+                let iters = if aux > 0 { aux } else { 1 };
+                let mut w: usize = 0;
+                let mut r: usize = 0;
+                while r < iters {
+                    w = if op == 11 {
+                        fused_scalar_i64(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn)
+                    } else if op == 12 {
+                        fused_avx2_i64(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn)
+                    } else {
+                        fused_avx512_i64(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn)
+                    };
+                    r = r + 1;
+                }
+                resp = w as u64;
+            }
+        } else if op == 15 && cached_n > 0 {
+            let cn = cached_n;
+            let dlen = cached_aux;
+            if dlen <= a.len() && dlen <= dict_pass.len() && cn <= codes.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
+                if validate_dict_codes(codes.as_slice(), dlen, cn) {
+                    let iters = if aux > 0 { aux } else { 1 };
+                    let mut w: usize = 0;
+                    let mut r: usize = 0;
+                    while r < iters {
+                        w = dict_filter_project_i64(a.as_slice(), dlen, dict_pass.as_mut_slice(), codes.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn);
+                        r = r + 1;
+                    }
+                    resp = w as u64;
+                }
+            }
+        } else if op == 16 && cached_n > 0 {
+            let cn = cached_n;
+            let n_runs = cached_aux;
+            if n_runs <= a.len() && n_runs <= codes.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
+                if validate_rle_lengths(codes.as_slice(), n_runs, cn) {
+                    let iters = if aux > 0 { aux } else { 1 };
+                    let mut w: usize = 0;
+                    let mut r: usize = 0;
+                    while r < iters {
+                        w = rle_filter_project_i64(a.as_slice(), codes.as_slice(), n_runs, b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn);
+                        r = r + 1;
+                    }
+                    resp = w as u64;
+                }
+            }
+        }
+
+        let resp_bytes = resp.to_le_bytes();
+        if !write_exact_fd(STDOUT, &resp_bytes) {
+            break;
+        }
+    }
+}

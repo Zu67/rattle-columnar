@@ -40,7 +40,7 @@ def main():
 
     m3_rt = rt_orig.replace(
         "out[written] = fused_row_project(a[row_base + k], b[row_base + k]);",
-        "let _ = fused_row_project(a[row_base + k], b[row_base + k]);",
+        "out[written] = 0;",
         1,
     )
     assert m3_rt != rt_orig
@@ -99,8 +99,9 @@ def main():
                     o3=True,
                 )
                 raise AssertionError(f"Mutation {name} UNEXPECTEDLY PASSED!")
-            except RuntimeError:
-                print(f"PASS (rejected): {name:26s} ({time.time() - t0:.2f}s)")
+            except RuntimeError as e:
+                assert "theorem" in str(e), f"Expected rattle theorem rejection for {name}, got: {e}"
+                print(f"PASS (rejected by rattle theorem): {name:26s} ({time.time() - t0:.2f}s)")
     print("ALL 5 F-010 Level-5 negative mutations REJECTED by rattle theorem!")
 
 
