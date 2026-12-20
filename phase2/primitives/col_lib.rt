@@ -1,9 +1,13 @@
 //! Formally Verified Arrow-Compatible Columnar Execution Primitives Library (col_lib).
-//! Every primitive is proven #[total] and #[never_panics] with memory safety and
-//! functional postconditions via AnTT (contracts + theorem + typing).
+//! Every primitive is proven #[total] and #[never_panics] with Level 3 memory/bounds
+//! safety and termination via AnTT (contracts + theorem + typing).
+//! Biconditional Level 5 functional correctness specs (in specs_lib.antt) are proved
+//! for bitmap_is_valid, checked_mul3_add_i64, fused_row_matches, fused_row_project,
+//! and col_fused_filter_project_i64 (which also passes Level 7 `rattle verdict -O3`
+//! via fused_verdict_check.rt).
 #![never_panics]
 
-ghost { from native.List use get_elem? };
+ghost { from native.List use get_elem?, take };
 
 // ============================================================================
 // 1. NULL BITMAP OPERATIONS (Arrow LSB-first validity bitmaps)
@@ -649,6 +653,31 @@ pub extern "C" fn col_rle_decode_i64(
 //    SELECT (a * 3 + b) AS result FROM data WHERE a > 100 AND b IS NOT NULL AND c < 500
 // ============================================================================
 
+/// Biconditional helper: true iff row i satisfies a[i] > 100 && c[i] < 500 && b_valid[i].
+#[inline]
+#[total]
+#[never_panics]
+pub fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        bitmap_is_valid(b_valid, i)
+    } else {
+        false
+    }
+}
+
+/// Functional helper: exact wrapping 64-bit projection 3 * a[i] + b[i].
+#[inline]
+#[total]
+#[never_panics]
+pub fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
 #[unsafe(no_mangle)]
 #[total]
 #[never_panics]
@@ -666,8 +695,9 @@ pub extern "C" fn col_fused_filter_project_i64(
         × (length a.now ≤ length b_valid.now * 8)
     }
     ensures {
-        (result ≤ length a.now)
+        (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now (length a.now)))
         × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now (length a.now))
     }
 {
     let n = a.len();
@@ -676,12 +706,9 @@ pub extern "C" fn col_fused_filter_project_i64(
     while i < n {
         let ai = a[i];
         let ci = c[i];
-        if ai > 100 && ci < 500 {
-            let valid = ((b_valid[i >> 3] >> (i & 7)) & 1) != 0;
-            if valid {
-                out[written] = ai.wrapping_mul(3).wrapping_add(b[i]);
-                written = written + 1;
-            }
+        if fused_row_matches(ai, ci, b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
         }
         i = i + 1;
     }

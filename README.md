@@ -79,7 +79,7 @@ Full report: [\`phase2/PHASE2_REPORT.md\`](phase2/PHASE2_REPORT.md). Source: [\`
 
 \`col_lib\` has **21 primitives across 9 families**: Arrow LSB-first null bitmaps, vectorized filtering/selection, \`i64\`/\`i32\` comparisons and arithmetic, \`CASE WHEN\` with null propagation, zero-copy Arrow UTF-8 string scans, 10-bit bit packing/unpacking, dictionary decoding, RLE decoding, and fused filter + project.
 
-- **Verification:** full crate AnTT proof (\`contracts + theorem + typing\`) in **3.44 s**. Every function is \`#[total]\` and \`#[never_panics]\`, and the proofs cover memory/bounds safety and functional \`ensures\` postconditions.
+- **Verification:** full crate AnTT proof (`contracts + theorem + typing`) in **3.80 s**. Every function is `#[total]` and `#[never_panics]` with **Level 3** memory/bounds safety and termination. **Level 5 biconditional functional correctness** (against pure AnTT specs in `phase2/primitives/specs_lib.antt`, with 5 negative mutations rejected including a `return 0` stub) is proved for `col_fused_filter_project_i64` (via `fused_row_matches` + `fused_row_project`), `bitmap_is_valid`, and scalar `checked_mul3_add_i64`; the remaining exported primitives currently prove Level 3 count/length bounds only. `col_fused_filter_project_i64` also passes **Level 7 (`rattle verdict -O3`)** end-to-end machine-code verification via `phase2/primitives/fused_verdict_check.rt` (3.49 s).
 - **Build:** zero-copy C-ABI \`libcol_lib.so\` (151 KB) in **182 ms**.
 
 N = 1,000,000 rows (UTF-8 tests: 500,000 strings / 7.3 MB). p50 latency.
@@ -107,7 +107,7 @@ Rattle beat PyArrow on every primitive that has a PyArrow equivalent (1.10x–4.
 
 Query: \`SELECT (a * 3 + b) AS result FROM data WHERE a > 100 AND b IS NOT NULL AND c < 500\`, with 20% nulls in \`b\` and 16.9% selectivity. Raw data: [\`phase2/results/bench_ae.json\`](phase2/results/bench_ae.json).
 
-**Tier E (proved AVX-512 \`asm fn\`).** \`avx512_pred_tile\` runs on 2048-row tiles. It uses ZMM registers and k-masks to build the combined predicate mask, then compacts sparsely with \`trailing_zeros()\`. AnTT proves that the AVX-512 machine code produces exactly the same mask as the Rattle scalar reference (\`pred_byte_ref\`). The build used \`rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq\` and took **5.86 s** (3.57 s theorem + 2.25 s verdict). It produced a 121,968-byte static-PIE ELF with zero \`--unproved\`, zero glibc, and zero foreign axioms, and \`objdump -d\` confirmed the AVX-512 instructions.
+**Tier E (proved AVX-512 \`asm fn\`).** \`avx512_pred_tile\` runs on 2048-row tiles. It uses ZMM registers and k-masks to build the combined predicate mask, then compacts sparsely with \`trailing_zeros()\`. AnTT proves functional machine-code equivalence for the 256-byte predicate mask tile (`avx512_pred_tile` vs `pred_byte_ref`); the surrounding compaction/projection loops (`fused_scalar_u64` / `fused_avx512_u64`) currently prove Level 3 bounds (`result <= n`) and memory safety only. The build used \`rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq\` and took **5.86 s** (3.57 s theorem + 2.25 s verdict). It produced a 121,968-byte static-PIE ELF with zero \`--unproved\`, zero glibc, and zero foreign axioms, and \`objdump -d\` confirmed the AVX-512 instructions.
 
 ### 128K rows (L3-resident, 3.34 MB effective I/O)
 
@@ -179,8 +179,8 @@ At 4M rows, peak uncompressed column memory drops by **2,048x** (101.19 MB → 4
 
 | Artifact | Level | Proved by AnTT | Trusted computing base |
 |---|---|---|---|
-| \`col_lib\`, \`fused_encoded\`, \`arrow_kernel\` (\`.so\`) | Crate-level (\`contracts + theorem + typing\`) | \`#[total]\`, \`#[never_panics]\`, memory safety, slice bounds, functional \`ensures\` for all Rattle code | The final \`rattle link --unproved\`, the foreign Python/C caller (which must uphold \`requires\`: valid, non-aliasing buffers and lengths), and \`libc.so.6\` |
-| \`verified_worker\`, \`avx512_col_worker\`, \`fused_zlib_stream\` (static-PIE ELF) | **Full end-to-end \`rattle verdict -O3\`** | Everything above, **plus** x86-64 machine-code equivalence (including the AVX-512 ZMM assembly in \`avx512_pred_tile\`), the RFC 1950 \`zip::decompress\` specification, the compiler backend, and ELF linking | The AnTT proof checker, Linux syscalls, and x86-64 hardware |
+| `col_lib`, `fused_encoded`, `arrow_kernel` (`.so`) | Crate-level (`contracts + theorem + typing`) | **Level 3** (`#[total]`, `#[never_panics]`, memory safety, slice bounds, count/length bounds) across all exported primitives; **Level 5 biconditional functional correctness** (`specs_lib.antt`, 5 negative mutations rejected including `return 0` stub) for `col_fused_filter_project_i64`, `fused_row_matches`, `fused_row_project`, `bitmap_is_valid`, and scalar `checked_mul3_add_i64` | The final `rattle link --unproved`, the foreign Python/C caller (which must uphold `requires`: valid, non-aliasing buffers and lengths), and `libc.so.6` |
+| `fused_verdict_check`, `verified_worker`, `avx512_col_worker`, `fused_zlib_stream` (static-PIE ELF) | **Full end-to-end `rattle verdict -O3`** | x86-64 machine-code equivalence, compiler backend, and ELF linking: **Level 7 biconditional functional correctness** for `col_fused_filter_project_i64` (`fused_verdict_check`), proved AVX-512 ZMM predicate-mask equivalence (`avx512_pred_tile` only; outer worker loops are Level 3), and RFC 1950 `zip::decompress` (outer 3B query wrapper is Level 3) | The AnTT proof checker, Linux syscalls, and x86-64 hardware |
 
 **Negative findings and limitations (kept as measured):**
 

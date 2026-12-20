@@ -1,3 +1,5 @@
+from native.List use take
+from Rattle.col_lib.specs use fused_expected
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
@@ -151,6 +153,11 @@ col_rle_decode_i64 = record {
 
 abbrev pub col_fused_filter_project_i64 {𝓁} : col_fused_filter_project_i64-given {𝓁, _}
 col_fused_filter_project_i64 = record {
-  loop-i = λ now. (now.i ≤ now.n) × (now.written ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i = λ now.
+    (now.i ≤ now.n)
+    × (now.written ≤ now.i)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (now.written ≡ length (fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i))
+    × (take now.written now.out.old ≡ fused_expected now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i);
   loop-i-measure = λ now. now.n - now.i;
 }

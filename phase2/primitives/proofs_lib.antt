@@ -1,1 +1,69 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use pos, ℤ
+from native.Nat use le_of_suc-le-suc, not-suc-le-zero
+from native.List use get_elem?, get_or, length, length-append, length-set, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌≡◌
+from Rattle.col_lib.specs use bit_valid_at, fused_expected, row_matches, row_matches_val, row_proj, row_proj_val
+from Rattle.col_lib.crate.needs use
+    fused_row_matches-returns-goal,
+    col_fused_filter_project_i64-loop-i-preserved-goal
+
+get_or_of_some {ℓ} : {A : Type ℓ} → (l : List A) → (i : ℕ) → (x d : A)
+    → get_elem? l i ≡ some x
+    → get_or l i d ≡ x
+get_or_of_some [] i x d h = grind only (h)
+get_or_of_some (a ∷ xs) zero x d h = grind only (h)
+get_or_of_some (a ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+take_set_snoc {ℓ} : {A : Type ℓ} → (l : List A) → (w : ℕ) → (v : A)
+    → w < length l
+    → take (suc w) (set l w v) ≡ take w l ++ (v ∷ [])
+take_set_snoc [] w v h = absurd (not-suc-le-zero h)
+take_set_snoc (x ∷ xs) zero v h = refl
+take_set_snoc (x ∷ xs) (suc w) v h =
+    ap (λ r. x ∷ r) (take_set_snoc xs w v (le_of_suc-le-suc h))
+
+pub fused_row_matches-returns {𝓁} : fused_row_matches-returns-goal {𝓁}
+fused_row_matches-returns known =
+    grind (with_elements, get_or_of_some)
+
+pub col_fused_filter_project_i64-loop-i-preserved {𝓁} : col_fused_filter_project_i64-loop-i-preserved-goal {𝓁}
+col_fused_filter_project_i64-loop-i-preserved known =
+    let ai_eq : get_or known.args.a.now known.loop-i.i (pos 0) ≡ known.element-a.value =
+      get_or_of_some known.args.a.now known.loop-i.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq : get_or known.args.c.now known.loop-i.i (pos 0) ≡ known.element-c.value =
+      get_or_of_some known.args.c.now known.loop-i.i known.element-c.value (pos 0) known.element-c.is in
+    let next_i : known.i.result ≡ suc known.loop-i.i =
+      grind only (known.i.is) in
+    elim known.if-fused_row_matches.branch [
+      inl way ↦
+        let bi_eq : get_or known.args.b.now known.loop-i.i (pos 0) ≡ way.element-b.value =
+          get_or_of_some known.args.b.now known.loop-i.i way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-i.written < length known.loop-i.out =
+          grind only (known.loop-i.invariant, known.loop-i-test.is, known.len-n.ensures.value, known.requires) in
+        let take_step : take (suc known.loop-i.written) (set known.loop-i.out known.loop-i.written way.fused_row_project-out.result)
+            ≡ take known.loop-i.written known.loop-i.out ++ (way.fused_row_project-out.result ∷ []) =
+          take_set_snoc known.loop-i.out known.loop-i.written way.fused_row_project-out.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set,
+          known.loop-i.invariant, known.loop-i-test.is, known.len-n.ensures.value,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.fused_row_project-out.ensures.value,
+          way.written.is, way.out-is, way.written-is
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.out-is, way.written-is
+        )
+    ]
