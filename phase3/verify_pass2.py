@@ -93,7 +93,7 @@ class SuperoptClient:
         raw_out = os.pread(self.fd, written * 8, col_bytes * 3 + bm_bytes)
         return list(struct.unpack(f"<{written}q", raw_out))
 
-    def run_dict(self, dict_a, codes_a, b, c, bm, expect_err: bool = False):
+    def run_dict(self, dict_a, codes_a, b, c, bm, expect_err: bool = False, op: int = 5):
         n = len(codes_a)
         dlen = len(dict_a)
         col_bytes = n * 8
@@ -108,7 +108,7 @@ class SuperoptClient:
         out_off = len(payload)
         os.ftruncate(self.fd, out_off + col_bytes)
         os.pwrite(self.fd, payload, 0)
-        written = self._call(5, n, dlen)
+        written = self._call(op, n, dlen)
         if expect_err:
             assert written == ERR_RESP, f"Expected error for invalid dict codes, got {written}"
             return None
@@ -118,7 +118,7 @@ class SuperoptClient:
         raw_out = os.pread(self.fd, written * 8, out_off)
         return list(struct.unpack(f"<{written}q", raw_out))
 
-    def run_rle(self, run_vals, run_lens, b, c, bm, n_override=None, expect_err: bool = False):
+    def run_rle(self, run_vals, run_lens, b, c, bm, n_override=None, expect_err: bool = False, op: int = 6):
         n_runs = len(run_vals)
         n = sum(run_lens) if n_override is None else n_override
         col_bytes = n * 8
@@ -133,7 +133,7 @@ class SuperoptClient:
         out_off = len(payload)
         os.ftruncate(self.fd, out_off + col_bytes)
         os.pwrite(self.fd, payload, 0)
-        written = self._call(6, n, n_runs)
+        written = self._call(op, n, n_runs)
         if expect_err:
             assert written == ERR_RESP, f"Expected error for invalid RLE lengths, got {written}"
             return None
@@ -208,7 +208,7 @@ def run_mutations():
     cases = [
         ("mut1_pred_ge_100", m1_rt, inv_orig, prf_orig),
         ("mut2_proj_plus_1", m2_rt, inv_orig, prf_orig),
-        ("mut3_compact_zero_write", m3_rt, inv_orig, prf_orig),
+        ("mut3_compact_proj_plus_1", m3_rt, inv_orig, prf_orig),
         ("mut4_avx2_return_0_stub", m4_rt, m4_inv, m4_prf),
         ("mut5_dict_zero_write", m5_rt, inv_orig, prf_orig),
         ("mut6_rle_skip_passing_run", m6_rt, inv_orig, prf_orig),

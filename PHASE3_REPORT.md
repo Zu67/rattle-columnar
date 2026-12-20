@@ -1,8 +1,8 @@
 # Phase 3 Report (Pass 2): Formally Verified Superoptimization, Architecture B Templates, and Pillar 5 Adversarial Benchmarks
 
 This report documents **Pass 2 (Phase 3)** of `Zu67/rattle-columnar` (Project A):
-- **Pass 2A:** Multi-ISA formally verified **Level-5** kernels (Scalar, AVX2 `asm fn`, AVX-512 `asm fn`, and verified runtime/policy dispatch), verified **direct-on-encoded** kernels (Dictionary and RLE without materializing column `a`), and the **Architecture B parameterized template emitter** (`phase3/templates/`) for Project B (`rattle-spark`).
-- **Pass 2B:** Checkout-relative **Pillar 5 adversarial benchmarks** (`phase3/bench_pass2.py` + `phase3/c_baselines.c`) on non-periodic PCG64 signed `int64` data (with negative values and nulls) across 1M and 4M rows and four selectivities (~1%, ~10%, ~50%, ~90%), reporting every win and every loss verbatim against GCC 14.2.0 (`-O3 -march=native` scalar, auto-vec, hand-tuned AVX2, hand-tuned AVX-512 `vpcompressq`), PyArrow 26.0.1, and DuckDB 2.0.1 (single-threaded `SET threads=1`).
+- **Pass 2A:** Multi-ISA formally verified **Level-5** kernels (Scalar, AVX2 `asm fn`, AVX-512 `asm fn`, and verified runtime/policy dispatch), verified **direct-on-encoded** kernels (Dictionary and RLE without materializing column `a`), in-worker verified sequential decode→scan ops (`EXT-03`), and the **Architecture B parameterized template emitter** (`phase3/templates/`) for Project B (`rattle-spark`).
+- **Pass 2B + `EXT-03`:** Checkout-relative **Pillar 5 adversarial benchmarks** (`phase3/bench_pass2.py` + `phase3/c_baselines.c`) on non-periodic PCG64 signed `int64` data (with negative values and nulls) across 1M and 4M rows and four selectivities (~1%, ~10%, ~50%, ~90%), with **single-clock, alternating-order paired samples** for Direct vs Decode→Scan comparisons, reporting every win and every loss verbatim against GCC 14.2.0 (`-O3 -march=native` scalar, auto-vec, hand-tuned AVX2, hand-tuned AVX-512 `vpcompressq`), PyArrow 26.0.1, and DuckDB 2.0.1 (single-threaded `SET threads=1`).
 
 ---
 
@@ -17,14 +17,14 @@ This report documents **Pass 2 (Phase 3)** of `Zu67/rattle-columnar` (Project A)
 | PyArrow | `26.0.1` |
 | DuckDB | `2.0.1` (`SET threads=1`, zero-copy `con.sql(...).to_arrow_table()`) |
 | RNG / Dataset | Non-periodic **PCG64** (XSL-RR-128/64), signed `int64` with negative values & nulls |
-| Verification | Bit-for-bit **SHA-256** output verification against reference before every timing |
-| Timing Protocol | Median of **7 timed runs** after **2 warmup runs** |
+| Verification | Bit-for-bit **SHA-256** output verification outside timing before every measurement |
+| Timing Protocol | Median of **7 timed runs** after **2 warmup runs**; Suites 2 & 3 use **paired alternating-order** runs under one clock |
 
 ---
 
 ## 2. Pass 2A: Formal Verification, Proof/Trust Boundaries & Disassembly
 
-All Pass 2A kernels live in `phase3/superopt_worker/` and compile into a single static-PIE x86-64 binary checked end-to-end by `rattle verdict -O3` (total build+proof+verdict time: **~6.9 s**, zero `--unproved`, zero glibc, zero foreign axioms):
+All Pass 2A kernels live in `phase3/superopt_worker/` and compile into a single static-PIE x86-64 binary checked end-to-end by `rattle verdict -O3` (total build+proof+verdict time: **~7.4 s**, zero `--unproved`, zero glibc, zero foreign axioms):
 
 | Kernel | ISA / Strategy | Proof Level | Contract (`specs_lib.antt`) |
 |---|---|---|---|
@@ -34,110 +34,116 @@ All Pass 2A kernels live in `phase3/superopt_worker/` and compile into a single 
 | `fused_avx2_i64` | 2048-row AVX2 tiles + scalar tail | **Level 5** (exact output equality) | Same exact `fused_expected` equality |
 | `fused_avx512_i64` | 2048-row AVX-512 tiles + scalar tail | **Level 5** (exact output equality) | Same exact `fused_expected` equality |
 | `fused_dispatch_i64` | Verified policy dispatcher (flags/len → Scalar/AVX2/AVX-512) | **Level 5** (exact output equality) | Same exact `fused_expected` equality regardless of dispatch branch |
-| `dict_filter_project_i64` | Direct dictionary-encoded filter+project (no `a` decode) | **Level 5** (exact output equality) | Exact equality to `dict_expected` (returns `-1` on out-of-bounds code) |
-| `rle_filter_project_i64` | Direct RLE filter+project (`O(1)` fail-run skip + hoisted `val * 3`) | **Level 5** (exact output equality) | Exact equality to `rle_expected` (returns `-1` on sum-of-runs overflow/mismatch) |
+| `dict_filter_project_i64` | Direct dictionary-encoded filter+project (no `a` decode) | **Level 5** (exact output equality) | Exact equality to `dict_fused_expected` (rejects OOB codes via `validate_dict_codes`) |
+| `rle_filter_project_i64` | Direct RLE filter+project (`O(1)` fail-run skip + hoisted `val * 3`) | **Level 5** (exact output equality) | Exact equality to `rle_fused_expected` (rejects bad sums via `validate_rle_lengths`) |
+| `dict_decode_a_i64` / `rle_decode_a_i64` | In-worker sequential decode helpers for `EXT-03` ops `7/17` and `8/18` | **Level 3** (`#[total]`, `#[never_panics]`, bounds & length safety) | Composed in-worker with Level-5 `fused_avx512_i64` |
 
 ### Disassembly Verification (`objdump -d`)
-`python3 phase3/verify_pass2.py` inspects the compiled `rattle verdict -O3` ELF and confirms:
+`python3 phase3/verify_pass2.py --mutations` inspects the compiled `rattle verdict -O3` ELF and confirms:
 - Signed AVX-512 `vpcmpgtq` and `vpcmpltq` instructions are emitted (and unsigned `vpcmpltuq` is **absent**, preserving Pass 1's `F-009` fix).
 - AVX2 `vmovmskpd` instructions are emitted for `avx2_pred_tile`.
+- All 6 Level-5 negative mutations (including semantic `mut3_compact_proj_plus_1`) are rejected by `rattle theorem`.
 
 ### Explicit Trust Boundary
-- **Proved by AnTT + `rattle verdict -O3`:** Every kernel above proves memory safety, termination (`#[total]`, `#[never_panics]`), signed-64 semantics, and **Level-5 functional equality** to its pure recursive AnTT specification (`fused_expected`, `dict_expected`, `rle_expected`) down to the emitted x86-64 machine code of `superopt_worker`.
+- **Proved by AnTT + `rattle verdict -O3`:** Every core execution kernel above proves memory safety, termination (`#[total]`, `#[never_panics]`), signed-64 semantics, and **Level-5 functional equality** to its pure recursive AnTT specification (`fused_expected`, `dict_fused_expected`, `rle_fused_expected`) down to the emitted x86-64 machine code of `superopt_worker`.
 - **Trusted / outside kernel proof:** The `memfd` IPC framing in `main()` (syscall wrappers `pread64`/`pwrite64`/`read`/`write` are Level-3 memory/bounds-safe), the Linux kernel, and the hardware CPU microarchitecture (`x86-64-v4+vbmi2+vnni+vpopcntdq`).
 
 ---
 
 ## 3. Architecture B Template Emitter for Project B (`rattle-spark`)
 
-`phase3/templates/emitter.py` provides a parameterized generator for verified SIMD predicate-and-project kernels:
-- **Supported parameters:** `FilterProjectSpec(a_lo, c_hi, mul_a, add_b, isa="avx512"|"avx2")` plus `select_variant(n_rows, has_avx512, has_avx2, encoding)`.
-- **Output:** Emits a self-contained Rattle source (`main.rt`) + matching AnTT spec (`specs_lib.antt`) + proof skeleton (`proof_lib.antt`) parameterized by the query constants, so Project B (`rattle-spark`) can compile Spark filter+project plans into verified AVX2 or AVX-512 Rattle kernels without re-authoring assembly proofs from scratch.
+`phase3/templates/emitter.py` provides a parameterized generator for verified SIMD predicate tile kernels:
+- **Exported API:** `TemplateSpec`, `TEMPLATES`, `emit_pred_tile_avx512(crate_name, a_lo=100, c_hi=500)`, `emit_pred_tile_avx2(crate_name, a_lo=100, c_hi=500)`, and `select_variant(n_rows, has_avx512=True, has_avx2=True)` (returns `1` = Scalar, `2` = AVX2, `3` = AVX-512).
+- **Output:** Emits `{"rt": ..., "proof": ..., "spec_lane_match": ..., "target": ...}` parameterized by signed `i64` thresholds `(a_lo, c_hi)` so Project B (`rattle-spark`) can compile Spark filter+project plans into verified AVX2 or AVX-512 Rattle predicate tiles without re-authoring assembly proofs from scratch.
 - **Usage example:**
   ```python
-  from phase3.templates.emitter import FilterProjectSpec, emit_kernel_bundle, select_variant
-  spec = FilterProjectSpec(a_lo=100, c_hi=500, mul_a=3, add_b=True, isa="avx512")
-  files = emit_kernel_bundle(spec)  # {"main.rt": ..., "specs_lib.antt": ..., "proof_lib.antt": ...}
-  variant = select_variant(n_rows=4_194_304, has_avx512=True, has_avx2=True, encoding="plain")
+  from phase3.templates.emitter import (
+      TEMPLATES,
+      TemplateSpec,
+      emit_pred_tile_avx2,
+      emit_pred_tile_avx512,
+      select_variant,
+  )
+
+  bundle_512 = emit_pred_tile_avx512("spark_q1", a_lo=100, c_hi=500)
+  bundle_avx2 = emit_pred_tile_avx2("spark_q1", a_lo=100, c_hi=500)
+  variant = select_variant(n_rows=4_194_304, has_avx512=True, has_avx2=True)  # -> 3 (AVX-512)
   ```
 
 ---
 
-## 4. Pass 2B: Pillar 5 Adversarial Benchmark Results
+## 4. Pass 2B + `EXT-03`: Pillar 5 Adversarial Benchmark Results
 
 Query: `SELECT (a * 3 + b) WHERE a > 100 AND c < 500 AND b IS NOT NULL`
-Raw JSON: [`phase3/results/pass2b_results.json`](phase3/results/pass2b_results.json).
-All Rattle timings below are warm compute-only calls inside persistent `superopt_worker` (consistent with C, PyArrow, and DuckDB in-memory compute; `memfd` copy overhead is documented separately in EXP-005). Every variant passed bit-for-bit **SHA-256** verification before timing.
+Raw JSON (including per-iteration paired `EXT-03` samples): [`phase3/results/pass2b_results.json`](phase3/results/pass2b_results.json).
+All Rattle timings below are warm compute-only calls inside persistent `superopt_worker` (consistent with C, PyArrow, and DuckDB in-memory compute; `memfd` copy overhead is documented separately in EXP-005). Every variant passed bit-for-bit **SHA-256** verification outside timing.
 
 ### Suite 1A: Uncompressed Filter + Project — 1M Rows (1,048,576 rows, PCG64)
 
 | Selectivity | Matched | C scalar (-fno-tree-vec) | C auto-vec (-O3) | C hand AVX2 | C hand AVX-512 (vpcompressq) | Rattle scalar | Rattle AVX2 | Rattle AVX-512 | PyArrow 26.0.1 | DuckDB 2.0.1 (1t) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| ~1% (0.99%) | 10,422 | 5.27 ms (199 M/s) | 5.19 ms (202 M/s) | 0.60 ms (1752 M/s) | **0.63 ms (1663 M/s)** | 1.39 ms (753 M/s) | 1.06 ms (989 M/s) | **0.90 ms (1160 M/s)** | 2.31 ms (454 M/s) | 3.45 ms (304 M/s) |
-| ~10% (10.03%) | 105,217 | 6.04 ms (173 M/s) | 5.99 ms (175 M/s) | 1.63 ms (644 M/s) | **1.18 ms (886 M/s)** | 3.80 ms (276 M/s) | 2.06 ms (510 M/s) | **2.02 ms (519 M/s)** | 4.62 ms (227 M/s) | 4.30 ms (244 M/s) |
-| ~50% (49.93%) | 523,539 | 5.13 ms (205 M/s) | 5.16 ms (203 M/s) | 2.17 ms (484 M/s) | **1.02 ms (1029 M/s)** | 5.36 ms (196 M/s) | 4.57 ms (230 M/s) | **4.52 ms (232 M/s)** | 11.98 ms (87 M/s) | 6.75 ms (155 M/s) |
-| ~90% (90.02%) | 943,893 | 2.15 ms (487 M/s) | 2.15 ms (489 M/s) | 2.09 ms (502 M/s) | **1.15 ms (912 M/s)** | 2.12 ms (494 M/s) | 1.91 ms (550 M/s) | **1.92 ms (546 M/s)** | 8.89 ms (118 M/s) | 9.74 ms (108 M/s) |
+| ~1% (0.99%) | 10,422 | 5.13 ms (204 M/s) | 5.18 ms (202 M/s) | 0.59 ms (1777 M/s) | **0.63 ms (1655 M/s)** | 1.11 ms (947 M/s) | 0.82 ms (1276 M/s) | **0.84 ms (1247 M/s)** | 2.23 ms (471 M/s) | 3.47 ms (302 M/s) |
+| ~10% (10.03%) | 105,217 | 5.98 ms (175 M/s) | 5.96 ms (176 M/s) | 1.65 ms (636 M/s) | **1.29 ms (811 M/s)** | 3.82 ms (275 M/s) | 1.99 ms (526 M/s) | **2.04 ms (513 M/s)** | 4.43 ms (237 M/s) | 6.40 ms (164 M/s) |
+| ~50% (49.93%) | 523,539 | 5.33 ms (197 M/s) | 5.16 ms (203 M/s) | 2.20 ms (477 M/s) | **1.09 ms (961 M/s)** | 5.53 ms (190 M/s) | 4.48 ms (234 M/s) | **4.63 ms (227 M/s)** | 12.76 ms (82 M/s) | 7.91 ms (133 M/s) |
+| ~90% (90.02%) | 943,893 | 2.09 ms (502 M/s) | 2.11 ms (497 M/s) | 2.04 ms (513 M/s) | **1.15 ms (909 M/s)** | 2.17 ms (483 M/s) | 1.91 ms (550 M/s) | **1.93 ms (542 M/s)** | 8.54 ms (123 M/s) | 8.99 ms (117 M/s) |
 
 ### Suite 1B: Uncompressed Filter + Project — 4M Rows (4,194,304 rows, PCG64)
 
 | Selectivity | Matched | C scalar (-fno-tree-vec) | C auto-vec (-O3) | C hand AVX2 | C hand AVX-512 (vpcompressq) | Rattle scalar | Rattle AVX2 | Rattle AVX-512 | PyArrow 26.0.1 | DuckDB 2.0.1 (1t) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| ~1% (1.00%) | 42,152 | 22.14 ms (189 M/s) | 21.89 ms (192 M/s) | 2.61 ms (1607 M/s) | **2.67 ms (1573 M/s)** | 4.11 ms (1020 M/s) | 3.50 ms (1197 M/s) | **3.44 ms (1221 M/s)** | 8.75 ms (479 M/s) | 10.41 ms (403 M/s) |
-| ~10% (9.99%) | 419,013 | 24.97 ms (168 M/s) | 25.16 ms (167 M/s) | 8.55 ms (491 M/s) | **4.83 ms (869 M/s)** | 16.84 ms (249 M/s) | 9.54 ms (440 M/s) | **8.68 ms (483 M/s)** | 20.66 ms (203 M/s) | 20.90 ms (201 M/s) |
-| ~50% (49.99%) | 2,096,773 | 21.99 ms (191 M/s) | 21.83 ms (192 M/s) | 9.73 ms (431 M/s) | **4.25 ms (988 M/s)** | 23.08 ms (182 M/s) | 21.87 ms (192 M/s) | **20.83 ms (201 M/s)** | 56.88 ms (74 M/s) | 34.47 ms (122 M/s) |
-| ~90% (89.97%) | 3,773,755 | 9.72 ms (432 M/s) | 9.09 ms (462 M/s) | 9.84 ms (426 M/s) | **4.80 ms (874 M/s)** | 9.82 ms (427 M/s) | 10.65 ms (394 M/s) | **10.92 ms (384 M/s)** | 47.29 ms (89 M/s) | 46.44 ms (90 M/s) |
+| ~1% (1.00%) | 42,152 | 21.04 ms (199 M/s) | 21.07 ms (199 M/s) | 2.40 ms (1751 M/s) | **2.53 ms (1658 M/s)** | 4.38 ms (958 M/s) | 3.39 ms (1238 M/s) | **3.54 ms (1186 M/s)** | 8.11 ms (517 M/s) | 9.86 ms (426 M/s) |
+| ~10% (9.99%) | 419,013 | 25.10 ms (167 M/s) | 25.11 ms (167 M/s) | 8.90 ms (471 M/s) | **4.92 ms (853 M/s)** | 16.97 ms (247 M/s) | 10.73 ms (391 M/s) | **10.64 ms (394 M/s)** | 22.44 ms (187 M/s) | 22.79 ms (184 M/s) |
+| ~50% (49.99%) | 2,096,773 | 22.46 ms (187 M/s) | 22.44 ms (187 M/s) | 9.46 ms (443 M/s) | **4.24 ms (988 M/s)** | 23.29 ms (180 M/s) | 20.68 ms (203 M/s) | **21.14 ms (198 M/s)** | 59.31 ms (71 M/s) | 37.62 ms (111 M/s) |
+| ~90% (89.97%) | 3,773,755 | 10.35 ms (405 M/s) | 11.37 ms (369 M/s) | 10.65 ms (394 M/s) | **4.62 ms (909 M/s)** | 9.23 ms (454 M/s) | 9.79 ms (428 M/s) | **10.56 ms (397 M/s)** | 46.34 ms (91 M/s) | 47.30 ms (89 M/s) |
 
-### Suite 2: Direct Dictionary-Encoded Filter + Project — 4M Rows (PCG64)
+### Suite 2: Direct Dictionary-Encoded vs Single-Clock Sequential Decode→Scan — 4M Rows (PCG64, Paired Alternating Order)
 
-| Config (4M rows) | Actual Sel | C decode+AVX-512 | C direct-dict | Rattle decode+AVX-512 | Rattle direct-dict |
-|---|---:|---:|---:|---:|---:|
-| `d64_sel_10pct` | 9.85% | 7.90 ms (531 M/s) | 21.11 ms (199 M/s) | 11.79 ms (356 M/s) | 20.62 ms (203 M/s) |
-| `d64_sel_50pct` | 49.53% | 15.47 ms (271 M/s) | 34.81 ms (121 M/s) | 22.93 ms (183 M/s) | 28.31 ms (148 M/s) |
-| `d1024_sel_10pct` | 10.00% | 11.01 ms (381 M/s) | 22.27 ms (188 M/s) | 13.74 ms (305 M/s) | 21.01 ms (200 M/s) |
-| `d1024_sel_50pct` | 49.98% | 8.32 ms (504 M/s) | 26.32 ms (159 M/s) | 23.03 ms (182 M/s) | 28.00 ms (150 M/s) |
+| Config (4M rows) | Actual Sel | C dec+AVX-512 | C direct-dict | Rattle dec→AVX-512 (1-clock) | Rattle direct-dict | RT Direct vs RT Dec→Scan |
+|---|---:|---:|---:|---:|---:|---:|
+| `d64_sel_10pct` | 9.85% | 10.21 ms (411 M/s) | 20.59 ms (204 M/s) | 17.28 ms (243 M/s) | 19.45 ms (216 M/s) | 0.89× |
+| `d64_sel_50pct` | 49.53% | 12.01 ms (349 M/s) | 25.88 ms (162 M/s) | 28.74 ms (146 M/s) | 27.65 ms (152 M/s) | 1.04× |
+| `d1024_sel_10pct` | 10.00% | 10.34 ms (406 M/s) | 20.76 ms (202 M/s) | 16.36 ms (256 M/s) | 18.87 ms (222 M/s) | 0.87× |
+| `d1024_sel_50pct` | 49.98% | 10.93 ms (384 M/s) | 25.70 ms (163 M/s) | 28.20 ms (149 M/s) | 28.11 ms (149 M/s) | 1.00× |
 
-### Suite 3: Direct RLE-Encoded Filter + Project — 4M Rows (PCG64)
+### Suite 3: Direct RLE-Encoded vs Single-Clock Sequential Decode→Scan — 4M Rows (PCG64, Paired Alternating Order)
 
-| Config (4M rows) | Runs | Actual Sel | C decode+AVX-512 | C direct-RLE | Rattle decode+AVX-512 | Rattle direct-RLE | RT Direct vs RT Decode |
+| Config (4M rows) | Runs | Actual Sel | C dec+AVX-512 | C direct-RLE | Rattle dec→AVX-512 (1-clock) | Rattle direct-RLE | RT Direct vs RT Dec→Scan |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `run16_sel_10pct` | 262,069 | 9.96% | 8.03 ms (523 M/s) | 6.59 ms (636 M/s) | 11.85 ms (354 M/s) | **6.83 ms (614 M/s)** | **1.74×** |
-| `run16_sel_50pct` | 261,864 | 49.98% | 11.30 ms (371 M/s) | 13.83 ms (303 M/s) | 18.78 ms (223 M/s) | **13.49 ms (311 M/s)** | **1.39×** |
-| `run256_sel_10pct` | 16,400 | 10.02% | 4.32 ms (970 M/s) | 5.18 ms (810 M/s) | 10.43 ms (402 M/s) | **5.07 ms (827 M/s)** | **2.06×** |
-| `run256_sel_50pct` | 16,377 | 50.68% | 5.83 ms (720 M/s) | 10.57 ms (397 M/s) | 12.63 ms (332 M/s) | **10.20 ms (411 M/s)** | **1.24×** |
-| `run4096_sel_10pct` | 1,025 | 11.57% | 4.20 ms (998 M/s) | 5.68 ms (739 M/s) | 8.44 ms (497 M/s) | **5.59 ms (750 M/s)** | **1.51×** |
-| `run4096_sel_50pct` | 1,026 | 49.87% | 5.71 ms (734 M/s) | 9.72 ms (432 M/s) | 13.38 ms (314 M/s) | **9.67 ms (434 M/s)** | **1.38×** |
+| `run16_sel_10pct` | 262,069 | 9.96% | 8.05 ms (521 M/s) | 6.55 ms (641 M/s) | 11.24 ms (373 M/s) | **6.87 ms (610 M/s)** | **1.64×** |
+| `run16_sel_50pct` | 261,864 | 49.98% | 9.20 ms (456 M/s) | 11.97 ms (350 M/s) | 19.01 ms (221 M/s) | **12.88 ms (326 M/s)** | **1.48×** |
+| `run256_sel_10pct` | 16,400 | 10.02% | 4.65 ms (902 M/s) | 5.12 ms (819 M/s) | 10.32 ms (406 M/s) | **5.11 ms (821 M/s)** | **2.02×** |
+| `run256_sel_50pct` | 16,377 | 50.68% | 6.80 ms (617 M/s) | 10.08 ms (416 M/s) | 14.51 ms (289 M/s) | **10.53 ms (398 M/s)** | **1.38×** |
+| `run4096_sel_10pct` | 1,025 | 11.57% | 4.25 ms (988 M/s) | 5.72 ms (733 M/s) | 8.76 ms (479 M/s) | **5.63 ms (746 M/s)** | **1.56×** |
+| `run4096_sel_50pct` | 1,026 | 49.87% | 6.30 ms (666 M/s) | 9.62 ms (436 M/s) | 12.98 ms (323 M/s) | **9.97 ms (421 M/s)** | **1.30×** |
 
 ### Suite 4: Peak Memory (`/proc/<pid>/status` `VmHWM`, Like-for-Like Standalone Process)
 
 | Scale | C Standalone (`c_rss_probe`) | Rattle `superopt_worker` | Ratio | Explanation |
 |---|---:|---:|---:|---|
-| **1M rows** | 28,236 KB (27.6 MiB) | 65,864 KB (64.3 MiB) | 2.33× | Worker holds preallocated staging buffers + `memfd` copy |
-| **4M rows** | 108,312 KB (105.8 MiB) | 262,832 KB (256.7 MiB) | 2.43× | `superopt_worker` statically reserves 4M-row scratch arrays (~128 MiB) plus receives `memfd` payload (~128 MiB) |
+| **1M rows** | 28,280 KB (27.6 MiB) | 65,868 KB (64.3 MiB) | 2.33× | Worker holds preallocated staging buffers + `memfd` copy |
+| **4M rows** | 108,444 KB (105.9 MiB) | 262,832 KB (256.7 MiB) | 2.42× | `superopt_worker` statically reserves 4M-row scratch arrays (~128 MiB) plus receives `memfd` payload (~128 MiB) |
 
 ---
 
-## 5. Strict Pillar 5 Honest Analysis: Every Win and Every Loss
+## 5. Strict Pillar 5 Honest Analysis: Every Win, Every Loss & `EXT-03` Crossover
 
 ### Where Rattle Wins
-1. **Rattle AVX-512 vs PyArrow 26.0.1 (Uncompressed):** Rattle wins across **every** tested scale and selectivity — **2.38× to 4.33× faster** at 4M rows (e.g., 3.44 ms vs 8.75 ms at 1%; 8.68 ms vs 20.66 ms at 10%; 20.83 ms vs 56.88 ms at 50%; 10.92 ms vs 47.29 ms at 90%). PyArrow executes separate filter-mask, take, multiply, and add passes that materialize intermediate buffers.
-2. **Rattle AVX-512 vs DuckDB 2.0.1 single-threaded (Uncompressed):** Rattle wins across **every** tested scale and selectivity — **1.65× to 4.25× faster** at 4M rows (e.g., 3.44 ms vs 10.41 ms at 1%; 8.68 ms vs 20.90 ms at 10%; 20.83 ms vs 34.47 ms at 50%; 10.92 ms vs 46.44 ms at 90%), even with DuckDB's zero-copy `con.sql(...).to_arrow_table()`.
-3. **Rattle AVX-512 vs GCC 14.2.0 `-O3 -march=native` auto-vec (`c_autovec`):** Rattle beats GCC auto-vec by **6.36×** at 1% sel (3.44 vs 21.89 ms) and **2.90×** at 10% sel (8.68 vs 25.16 ms), and edges it out at 50% sel (20.83 vs 21.83 ms), because GCC cannot auto-vectorize the conditional compaction loop with a packed validity bitmap.
-4. **Rattle Direct RLE vs Rattle Decode+AVX-512:** `rattle_rle_direct` beats `rattle_decode_plus_avx512` across **all 6 RLE configs** by **1.24× to 2.06×** (e.g., 5.07 ms vs 10.43 ms at run256/10%; 5.59 ms vs 8.44 ms at run4096/10%; 9.67 ms vs 13.38 ms at run4096/50%) while avoiding the 32 MiB decoded `a` buffer. It also **slightly beats** `c_rle_direct` on 5 of 6 configs (e.g., 5.07 vs 5.18 ms at run256/10%, 9.67 vs 9.72 ms at run4096/50%), and beats `c_rle_decode_then_filter` at run16/10% (6.83 vs 8.03 ms).
-5. **Rattle Direct Dictionary vs C Direct Dictionary:** `rattle_dict_direct` slightly beats `c_dict_direct` at 10% sel (20.62 vs 21.11 ms for d64; 21.01 vs 22.27 ms for d1024) and at d64/50% (28.31 vs 34.81 ms), while avoiding the 32 MiB decoded `a` allocation.
+1. **Rattle AVX-512 vs PyArrow 26.0.1 (Uncompressed):** Rattle wins across **every** tested scale and selectivity — **2.11× to 4.39× faster** at 4M rows (3.54 vs 8.11 ms at 1%; 10.64 vs 22.44 ms at 10%; 21.14 vs 59.31 ms at 50%; 10.56 vs 46.34 ms at 90%). PyArrow executes separate filter-mask, take, multiply, and add passes that materialize intermediate buffers.
+2. **Rattle AVX-512 vs DuckDB 2.0.1 single-threaded (Uncompressed):** Rattle wins across **every** tested scale and selectivity — **1.78× to 4.48× faster** at 4M rows (3.54 vs 9.86 ms at 1%; 10.64 vs 22.79 ms at 10%; 21.14 vs 37.62 ms at 50%; 10.56 vs 47.30 ms at 90%), even with DuckDB's zero-copy `con.sql(...).to_arrow_table()`.
+3. **Rattle AVX-512 vs GCC 14.2.0 `-O3 -march=native` auto-vec (`c_autovec`):** Rattle beats GCC auto-vec by **5.95×** at 1% sel (3.54 vs 21.07 ms), **2.36×** at 10% sel (10.64 vs 25.11 ms), **1.06×** at 50% sel (21.14 vs 22.44 ms), and **1.08×** at 90% sel (10.56 vs 11.37 ms).
+4. **Rattle Direct RLE vs In-Worker Single-Clock RLE Decode→AVX-512 Scan (`EXT-03` Paired):** On identical encoded inputs, identical output consumption, and alternating execution order under one clock, `rattle_rle_direct` (`op 16`) beats `rattle_rle_decode_then_scan` (`op 18`) on **all 6 of 6 configs** by **1.30× to 2.02×** (e.g., 5.11 vs 10.32 ms at run256/10%; 5.63 vs 8.76 ms at run4096/10%; 9.97 vs 12.98 ms at run4096/50%) while avoiding the 32 MiB decoded `a` buffer.
+5. **Rattle Direct RLE vs C Direct RLE (`c_rle_direct`):** Near-parity across all 6 configs (**0.98×–1.08×**: slightly faster on 2/6 configs — `run256_sel_10pct` 5.11 vs 5.12 ms and `run4096_sel_10pct` 5.63 vs 5.72 ms — and within 3–8% on the other 4/6).
+6. **Rattle Direct Dictionary vs C Direct Dictionary:** `rattle_dict_direct` slightly beats `c_dict_direct` at 10% sel (19.45 vs 20.59 ms for d64; 18.87 vs 20.76 ms for d1024), while trailing slightly at 50% sel (27.65 vs 25.88 ms for d64; 28.11 vs 25.70 ms for d1024).
 
-### Where Baselines Beat Rattle (Losses & Exact Architectural Causes)
-1. **Hand-tuned C AVX-512 (`c_hand_avx512`) beats Rattle AVX-512 across all selectivities** (at 4M: 2.67 vs 3.44 ms at 1%; 4.83 vs 8.68 ms at 10%; 4.25 vs 20.83 ms at 50%; 4.80 vs 10.92 ms at 90%):
-   - **Architectural cause:** `c_hand_avx512` uses hardware **`vpcompressq`** (`_mm512_mask_compressstoreu_epi64`) to compact up to 8 passing `int64` lanes in a single branchless instruction. Rattle's verified `fused_avx512_i64` computes the 8-lane predicate mask in `zmm` (`vpcmpgtq`/`vpcmpltq` + `kmovb`) and then compacts via an 8-bit scalar loop (`compact_mask_byte`), because `vpcompressq` is not yet modeled as a verified Rattle `asm fn` instruction. At 1% selectivity (where the `m == 0` fast-path skips 92%+ of bytes), Rattle is within **1.29×** of C AVX-512; at 50% selectivity (worst-case branch misprediction in scalar compaction), the gap widens to **4.90×**.
-2. **Hand-tuned C AVX2 (`c_hand_avx2`) beats Rattle AVX2 & AVX-512 at 1–50% selectivity** (e.g., at 4M 50% sel: 9.73 ms vs Rattle AVX2 21.87 ms / AVX-512 20.83 ms):
-   - **Architectural cause:** `c_hand_avx2` compacts using `__builtin_ctz` + `m &= m - 1` (iterating only over *set* bits rather than all 8 bits per byte) and operates directly on registers without a 256-byte tile scratch buffer round-trip.
-3. **GCC auto-vec (`c_autovec`) beats Rattle at 90% selectivity (4M: 9.09 ms vs Rattle AVX-512 10.92 ms):**
-   - **Architectural cause:** At 90% selectivity, the branch predictor predicts "taken" 90% of the time in C's tight scalar loop, avoiding Rattle's 256-byte mask write + read tile overhead.
-4. **Decode-then-AVX-512 beats Direct Dictionary for BOTH C and Rattle (Suite 2):**
-   - At 4M rows, `c_dict_decode_then_filter` (7.90–15.47 ms) and `rattle_decode_plus_avx512` (11.79–23.03 ms) beat `c_dict_direct` (21.11–34.81 ms) and `rattle_dict_direct` (20.62–28.31 ms).
-   - **Architectural cause:** Random PCG64 dictionary codes cause severe branch misprediction on `if dict_pass[code] == 1` in the scalar direct-dict loop, whereas decoding `codes -> a` is a straight-line loop followed by branchless SIMD predicate evaluation. Direct-on-dict is therefore only a win when memory pressure forbids materializing the decoded column OR when the dict-lookup + filter itself is SIMD-vectorized (`vpgatherqq` / SIMD permute).
-5. **C Decode-then-AVX-512 beats Rattle Direct RLE on long runs (run256 & run4096):**
-   - Because RLE decode of long runs is a fast sequential fill (~1.5 ms) followed by C's `vpcompressq` AVX-512 filter (~4 ms), `c_rle_decode_then_filter` achieves 4.20–5.83 ms vs scalar `rattle_rle_direct`'s 5.07–10.20 ms. Adding SIMD inner-run compaction (or `vpcompressq`) to passing RLE runs would close this gap.
-6. **Peak Memory (`VmHWM`):** Rattle `superopt_worker` uses **2.43×** more peak RSS than standalone C at 4M rows (256.7 MiB vs 105.8 MiB) because the worker pre-allocates persistent scratch arrays alongside the `memfd` IPC payload (since `std::os::linux` lacks `mmap`).
+### Where Baselines Beat Rattle (Losses, Crossover & Exact Architectural Causes)
+1. **Hand-tuned C AVX-512 (`c_hand_avx512`) beats Rattle AVX-512 across all selectivities** (at 4M: 2.53 vs 3.54 ms at 1%; 4.92 vs 10.64 ms at 10%; 4.24 vs 21.14 ms at 50%; 4.62 vs 10.56 ms at 90%):
+   - **Architectural cause:** `c_hand_avx512` uses hardware **`vpcompressq`** (`_mm512_mask_compressstoreu_epi64`) to compact up to 8 passing `int64` lanes in a single branchless instruction. Rattle's verified `fused_avx512_i64` computes the 8-lane predicate mask in `zmm` (`vpcmpgtq`/`vpcmpltq` + `kmovb`) and then compacts via an 8-bit scalar loop (`compact_mask_byte`). We confirmed that `anthropics/rattle` natively defines `vpcompressq` in `logic/assembly/src/Mnemonics/Avx512.antt:223`, making verified `vpcompressq` compaction the direct next milestone (G2) to close this 1.40×–4.99× gap.
+2. **Hand-tuned C AVX2 (`c_hand_avx2`) beats Rattle AVX2 & AVX-512 at 1–50% selectivity** (e.g., at 4M 50% sel: 9.46 ms vs Rattle AVX2 20.68 ms / AVX-512 21.14 ms) via `__builtin_ctz` set-bit iteration and no 256-byte tile scratch round-trip.
+3. **RLE Crossover vs C Decode+AVX-512 `vpcompressq` (`c_rle_decode_then_filter`):** `rattle_rle_direct` beats `c_rle_decode_then_filter` in **1 of 6 configs** (`run16_sel_10pct`: 6.87 vs 8.05 ms, where 262k tiny runs make RLE decode expensive) and loses in the other **5 of 6 configs** (`run16_sel_50pct`, `run256`, `run4096`), where C's fast sequential RLE fill + `vpcompressq` achieves 4.25–9.20 ms vs Rattle's scalar direct-RLE 5.11–12.88 ms.
+4. **Dictionary Crossover (`EXT-03` Paired):**
+   - **Within Rattle:** At 10% sel, single-clock `rattle_dict_decode_then_scan` (16.36–17.28 ms) beats `rattle_dict_direct` (18.87–19.45 ms) by **1.13×–1.15×** due to branch misprediction on random PCG64 codes; at 50% sel, the two are essentially tied within noise (27.65 vs 28.74 ms for d64; 28.11 vs 28.20 ms for d1024) because Rattle's scalar compaction in `fused_avx512_i64` also incurs branch mispredictions at 50% sel.
+   - **Against C Decode+AVX-512 `vpcompressq`:** `c_dict_decode_then_filter` (10.21–12.01 ms) beats both C direct and both Rattle paths across all 4 configs.
+5. **Peak Memory (`VmHWM`):** Rattle `superopt_worker` uses **2.42×** more peak RSS than standalone C at 4M rows (256.7 MiB vs 105.9 MiB) because the worker pre-allocates persistent scratch arrays alongside the `memfd` IPC payload (since `std::os::linux` lacks `mmap`).
 
 ---
 
@@ -146,10 +152,10 @@ All Rattle timings below are warm compute-only calls inside persistent `superopt
 All scripts are **100% checkout-relative** (zero hardcoded `/workspace` paths).
 
 ```bash
-# 1. Verify Pass 2A formal proofs, verdict -O3 build, objdump ISA checks, and template emitter
-python3 phase3/verify_pass2.py
+# 1. Verify Pass 2A formal proofs, verdict -O3 build, objdump ISA checks, template emitter, and all 6 negative mutations
+python3 phase3/verify_pass2.py --mutations
 
-# 2. Run Pass 2B Pillar 5 adversarial benchmarks (writes phase3/results/pass2b_results.json)
+# 2. Run Pass 2B + EXT-03 paired Pillar 5 adversarial benchmarks (writes phase3/results/pass2b_results.json)
 python3 phase3/bench_pass2.py
 ```
 

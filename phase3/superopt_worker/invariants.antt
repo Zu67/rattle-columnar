@@ -6,10 +6,10 @@ from RattleAssembly.Wide use with_bits
 from Rattle.superopt_worker.crate.given use
     avx2_pred_tile-given, avx512_pred_tile-given,
     build_dict_pass-given, bytes_to_i64-given, bytes_to_u32-given,
-    compact_mask_byte-given, dict_filter_project_i64-given,
+    compact_mask_byte-given, dict_decode_a_i64-given, dict_filter_project_i64-given,
     fused_avx2_i64-given, fused_avx512_i64-given, fused_scalar_i64-given, pred_byte_ref-given,
     i64_to_bytes-given, main-given, pread_all-given, pwrite_all-given,
-    read_exact_fd-given, rle_filter_project_i64-given,
+    read_exact_fd-given, rle_decode_a_i64-given, rle_filter_project_i64-given,
     validate_dict_codes-given, validate_rle_lengths-given, write_exact_fd-given
 from Rattle.superopt_worker.specs use
     AllCodesInBounds, IsDictPass, IsPredTile,
@@ -192,6 +192,28 @@ rle_filter_project_i64 = record {
   loop-k-measure = λ v. v.rlen - v.k;
 }
 
+
+abbrev pub dict_decode_a_i64 {𝓁} : dict_decode_a_i64-given {𝓁, _}
+dict_decode_a_i64 = record {
+  loop-i = λ v. (v.i ≤ v.n) × (length v.out_a.old ≡ length v.args.out_a.old);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub rle_decode_a_i64 {𝓁} : rle_decode_a_i64-given {𝓁, _}
+rle_decode_a_i64 = record {
+  loop-r = λ v.
+    (v.r ≤ v.n_runs)
+    × (v.row ≡ rle_total_len v.run_lens.now v.r)
+    × (v.row ≤ v.n)
+    × (length v.out_a.old ≡ length v.args.out_a.old);
+  loop-r-measure = λ v. v.n_runs - v.r;
+  loop-k = λ v.
+    (v.k ≤ v.rlen)
+    × (v.row + v.rlen ≤ v.n)
+    × (length v.out_a.old ≡ length v.args.out_a.old);
+  loop-k-measure = λ v. v.rlen - v.k;
+}
+
 abbrev pub bytes_to_i64 {𝓁} : bytes_to_i64-given {𝓁, _}
 bytes_to_i64 = record {
   loop-i = λ v. (v.i ≤ v.n) × (length v.dst.old ≡ length v.args.dst.old);
@@ -214,6 +236,6 @@ abbrev pub main {𝓁} : main-given {𝓁, _}
 main = record {
   loop-hdr = λ v. v.cached_n ≤ v.cached_n;
   loop-r = λ v. (v.r ≤ v.iters) × (length v.out ≡ length v.out-initial);
-  loop-r-then-validate_dict_codes = λ v. (v.r ≤ v.iters) × (length v.dict_pass ≡ length v.dict_pass-initial) × (length v.out ≡ length v.out-initial);
-  loop-r-then-validate_rle_lengths = λ v. (v.r ≤ v.iters) × (length v.out ≡ length v.out-initial);
+  loop-r-then-validate_dict_codes = λ v. (v.r ≤ v.iters) × (length v.a_dec ≡ length v.a_dec-initial) × (length v.dict_pass ≡ length v.dict_pass-initial) × (length v.out ≡ length v.out-initial);
+  loop-r-then-validate_rle_lengths = λ v. (v.r ≤ v.iters) × (length v.a_dec ≡ length v.a_dec-initial) × (length v.out ≡ length v.out-initial);
 }

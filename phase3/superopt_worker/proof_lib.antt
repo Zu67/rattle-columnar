@@ -356,3 +356,22 @@ validate_rle_lengths-loop-r-preserved known =
     let rleq = get_or_of_some known.args.run_lens.now known.loop-r.r known.element-run_lens.value 0 known.element-run_lens.is in
     let next_r : known.r.result ≡ suc known.loop-r.r = grind only (known.r.is) in
     grind (rleq, next_r)
+
+pub rle_decode_a_i64-loop-k-init {𝓁} : needs.rle_decode_a_i64-loop-k-init-goal {𝓁}
+rle_decode_a_i64-loop-k-init known =
+    let hmono = rle_total_len_mono known.args.run_lens.now (suc known.loop-r.r) known.args.n_runs omega in
+    let rleq = get_or_of_some known.args.run_lens.now known.loop-r.r known.element-run_lens.value 0 known.element-run_lens.is in
+    grind (hmono, rleq)
+
+pub rle_decode_a_i64-loop-r-preserved {𝓁} : needs.rle_decode_a_i64-loop-r-preserved-goal {𝓁}
+rle_decode_a_i64-loop-r-preserved known =
+    let hmono = rle_total_len_mono known.args.run_lens.now (suc known.loop-r.r) known.args.n_runs omega in
+    let rleq = get_or_of_some known.args.run_lens.now known.loop-r.r known.element-run_lens.value 0 known.element-run_lens.is in
+    let next_r : known.r.result ≡ suc known.loop-r.r = grind only (known.r.is) in
+    grind (hmono, rleq, next_r)
+
+pub dict_decode_a_i64-in_bounds-dict_a {𝓁} : needs.dict_decode_a_i64-in_bounds-dict_a-goal {𝓁}
+dict_decode_a_i64-in_bounds-dict_a known =
+    let hcode = known.requires.3 known.loop-i.i known.loop-i-test.is in
+    let ceq = get_or_of_some known.args.codes_a.now known.loop-i.i known.element-codes_a.value 0 known.element-codes_a.is in
+    grind (hcode, ceq)

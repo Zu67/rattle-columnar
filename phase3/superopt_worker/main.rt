@@ -643,6 +643,54 @@ fn pwrite_all(fd: u32, buf: &[u8], base_off: u64) -> bool {
     true
 }
 
+
+/// EXT-03: In-worker verified dictionary decoder for single-clock sequential decode->scan comparison.
+#[total]
+#[never_panics]
+fn dict_decode_a_i64(dict_a: &[i64], dlen: usize, codes_a: &[u32], out_a: &mut [i64], n: usize)
+    requires {
+        (dlen ≤ length dict_a.now)
+        × (n ≤ length codes_a.now)
+        × (n ≤ length out_a.old)
+        × specs.AllCodesInBounds codes_a.now dlen n
+    }
+    ensures { length out_a.new ≡ length out_a.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let code = codes_a[i] as usize;
+        out_a[i] = dict_a[code];
+        i = i + 1;
+    }
+}
+
+/// EXT-03: In-worker verified RLE decoder for single-clock sequential decode->scan comparison.
+#[total]
+#[never_panics]
+fn rle_decode_a_i64(run_vals: &[i64], run_lens: &[u32], n_runs: usize, out_a: &mut [i64], n: usize)
+    requires {
+        (n_runs ≤ length run_vals.now)
+        × (n_runs ≤ length run_lens.now)
+        × (n ≤ length out_a.old)
+        × (specs.rle_total_len run_lens.now n_runs ≡ n)
+    }
+    ensures { length out_a.new ≡ length out_a.old }
+{
+    let mut row: usize = 0;
+    let mut r: usize = 0;
+    while r < n_runs {
+        let val = run_vals[r];
+        let rlen = run_lens[r] as usize;
+        let mut k: usize = 0;
+        while k < rlen {
+            out_a[row + k] = val;
+            k = k + 1;
+        }
+        row = row + rlen;
+        r = r + 1;
+    }
+}
+
 #[total]
 #[never_panics]
 fn bytes_to_i64(src: &[u8], dst: &mut [i64], n: usize)
@@ -745,6 +793,7 @@ fn main() {
     let mut dict_pass: Vec<u8> = Vec::new();
 
     let mut a: Vec<i64> = Vec::new();
+    let mut a_dec: Vec<i64> = Vec::new();
     let mut b: Vec<i64> = Vec::new();
     let mut c: Vec<i64> = Vec::new();
     let mut out: Vec<i64> = Vec::new();
@@ -820,7 +869,7 @@ fn main() {
                     }
                 }
             }
-        } else if op == 5 {
+        } else if op == 5 || op == 7 {
             // Direct Dictionary layout: dict_a(dlen*8) | codes_a(n*4) | b(n*8) | c(n*8) | bv((n+7)/8) | out(n*8)
             let dlen = aux;
             if n <= 33_554_432 && dlen <= 4_194_304 {
@@ -840,6 +889,7 @@ fn main() {
                     && ensure_i64(&mut b, n)
                     && ensure_i64(&mut c, n)
                     && ensure_i64(&mut out, n)
+                    && ensure_i64(&mut a_dec, n)
                 {
                     let off_codes = d_bytes as u64;
                     let off_b = off_codes + (code_bytes as u64);
@@ -860,11 +910,16 @@ fn main() {
                             cached_n = n;
                             cached_mode = 2;
                             cached_aux = dlen;
-                            let written = dict_filter_project_i64(
-                                a.as_slice(), dlen, dict_pass.as_mut_slice(),
-                                codes.as_slice(), b.as_slice(), c.as_slice(),
-                                bv.as_slice(), out.as_mut_slice(), n,
-                            );
+                            let written = if op == 5 {
+                                dict_filter_project_i64(
+                                    a.as_slice(), dlen, dict_pass.as_mut_slice(),
+                                    codes.as_slice(), b.as_slice(), c.as_slice(),
+                                    bv.as_slice(), out.as_mut_slice(), n,
+                                )
+                            } else {
+                                dict_decode_a_i64(a.as_slice(), dlen, codes.as_slice(), a_dec.as_mut_slice(), n);
+                                fused_avx512_i64(a_dec.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), n)
+                            };
                             i64_to_bytes(out.as_slice(), raw_out.as_mut_slice(), written);
                             if written == 0 || pwrite_all(fd, raw_out.as_slice().split_at(written * 8).0, off_out) {
                                 resp = written as u64;
@@ -873,7 +928,7 @@ fn main() {
                     }
                 }
             }
-        } else if op == 6 {
+        } else if op == 6 || op == 8 {
             // Direct RLE layout: run_vals(n_runs*8) | run_lens(n_runs*4) | b(n*8) | c(n*8) | bv((n+7)/8) | out(n*8)
             let n_runs = aux;
             if n <= 33_554_432 && n_runs <= 33_554_432 {
@@ -892,6 +947,7 @@ fn main() {
                     && ensure_i64(&mut b, n)
                     && ensure_i64(&mut c, n)
                     && ensure_i64(&mut out, n)
+                    && ensure_i64(&mut a_dec, n)
                 {
                     let off_rl = rv_bytes as u64;
                     let off_b = off_rl + (rl_bytes as u64);
@@ -912,11 +968,16 @@ fn main() {
                             cached_n = n;
                             cached_mode = 3;
                             cached_aux = n_runs;
-                            let written = rle_filter_project_i64(
-                                a.as_slice(), codes.as_slice(), n_runs,
-                                b.as_slice(), c.as_slice(), bv.as_slice(),
-                                out.as_mut_slice(), n,
-                            );
+                            let written = if op == 6 {
+                                rle_filter_project_i64(
+                                    a.as_slice(), codes.as_slice(), n_runs,
+                                    b.as_slice(), c.as_slice(), bv.as_slice(),
+                                    out.as_mut_slice(), n,
+                                )
+                            } else {
+                                rle_decode_a_i64(a.as_slice(), codes.as_slice(), n_runs, a_dec.as_mut_slice(), n);
+                                fused_avx512_i64(a_dec.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), n)
+                            };
                             i64_to_bytes(out.as_slice(), raw_out.as_mut_slice(), written);
                             if written == 0 || pwrite_all(fd, raw_out.as_slice().split_at(written * 8).0, off_out) {
                                 resp = written as u64;
@@ -943,31 +1004,41 @@ fn main() {
                 }
                 resp = w as u64;
             }
-        } else if op == 15 && cached_n > 0 && cached_mode == 2 {
+        } else if (op == 15 || op == 17) && cached_n > 0 && cached_mode == 2 {
             let cn = cached_n;
             let dlen = cached_aux;
-            if dlen <= a.len() && dlen <= dict_pass.len() && cn <= codes.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
+            if dlen <= a.len() && dlen <= dict_pass.len() && cn <= a_dec.len() && cn <= codes.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
                 if validate_dict_codes(codes.as_slice(), dlen, cn) {
                     let iters = if aux > 0 { aux } else { 1 };
                     let mut w: usize = 0;
                     let mut r: usize = 0;
                     while r < iters {
-                        w = dict_filter_project_i64(a.as_slice(), dlen, dict_pass.as_mut_slice(), codes.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn);
+                        w = if op == 15 {
+                            dict_filter_project_i64(a.as_slice(), dlen, dict_pass.as_mut_slice(), codes.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn)
+                        } else {
+                            dict_decode_a_i64(a.as_slice(), dlen, codes.as_slice(), a_dec.as_mut_slice(), cn);
+                            fused_avx512_i64(a_dec.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn)
+                        };
                         r = r + 1;
                     }
                     resp = w as u64;
                 }
             }
-        } else if op == 16 && cached_n > 0 && cached_mode == 3 {
+        } else if (op == 16 || op == 18) && cached_n > 0 && cached_mode == 3 {
             let cn = cached_n;
             let n_runs = cached_aux;
-            if n_runs <= a.len() && n_runs <= codes.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
+            if n_runs <= a.len() && n_runs <= codes.len() && cn <= a_dec.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
                 if validate_rle_lengths(codes.as_slice(), n_runs, cn) {
                     let iters = if aux > 0 { aux } else { 1 };
                     let mut w: usize = 0;
                     let mut r: usize = 0;
                     while r < iters {
-                        w = rle_filter_project_i64(a.as_slice(), codes.as_slice(), n_runs, b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn);
+                        w = if op == 16 {
+                            rle_filter_project_i64(a.as_slice(), codes.as_slice(), n_runs, b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn)
+                        } else {
+                            rle_decode_a_i64(a.as_slice(), codes.as_slice(), n_runs, a_dec.as_mut_slice(), cn);
+                            fused_avx512_i64(a_dec.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), cn)
+                        };
                         r = r + 1;
                     }
                     resp = w as u64;

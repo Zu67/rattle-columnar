@@ -135,7 +135,7 @@ class WorkerClient:
         out_bytes = os.pread(self.fd, w * 8, col_bytes * 3 + bm_bytes) if w > 0 else b""
         return w, out_bytes, e2e_ms
 
-    def load_dict(self, dict_a, dlen: int, codes, b, c, bm, n: int):
+    def load_dict(self, dict_a, dlen: int, codes, b, c, bm, n: int, op: int = 5):
         off_codes = dlen * 8
         off_b = off_codes + n * 4
         off_c = off_b + n * 8
@@ -148,12 +148,12 @@ class WorkerClient:
         os.pwrite(self.fd, memoryview(c).cast("B")[:n * 8], off_c)
         os.pwrite(self.fd, memoryview(bm).cast("B")[:(n + 7) // 8], off_bv)
         t0 = time.perf_counter()
-        w = self.call(5, n, dlen)
+        w = self.call(op, n, dlen)
         e2e_ms = (time.perf_counter() - t0) * 1e3
         out_bytes = os.pread(self.fd, w * 8, off_out) if w > 0 else b""
         return w, out_bytes, e2e_ms
 
-    def load_rle(self, rvals, rlens, n_runs: int, b, c, bm, n: int):
+    def load_rle(self, rvals, rlens, n_runs: int, b, c, bm, n: int, op: int = 6):
         off_rl = n_runs * 8
         off_b = off_rl + n_runs * 4
         off_c = off_b + n * 8
@@ -166,7 +166,7 @@ class WorkerClient:
         os.pwrite(self.fd, memoryview(c).cast("B")[:n * 8], off_c)
         os.pwrite(self.fd, memoryview(bm).cast("B")[:(n + 7) // 8], off_bv)
         t0 = time.perf_counter()
-        w = self.call(6, n, n_runs)
+        w = self.call(op, n, n_runs)
         e2e_ms = (time.perf_counter() - t0) * 1e3
         out_bytes = os.pread(self.fd, w * 8, off_out) if w > 0 else b""
         return w, out_bytes, e2e_ms
@@ -204,6 +204,36 @@ def bench_fn(fn, warmup: int, iters: int):
         ms.append((time.perf_counter() - t0) * 1e3)
     return ms, res
 
+
+
+def bench_paired(fn_a, fn_b, warmup: int, iters: int):
+    """EXT-03 paired alternating-order timing under one clock.
+    Even iterations run (A, B); odd iterations run (B, A) to eliminate order/cache bias."""
+    res_a = res_b = None
+    for i in range(warmup):
+        if i % 2 == 0:
+            res_a = fn_a()
+            res_b = fn_b()
+        else:
+            res_b = fn_b()
+            res_a = fn_a()
+    ms_a, ms_b = [], []
+    for i in range(iters):
+        if i % 2 == 0:
+            t0 = time.perf_counter()
+            res_a = fn_a()
+            ms_a.append((time.perf_counter() - t0) * 1e3)
+            t1 = time.perf_counter()
+            res_b = fn_b()
+            ms_b.append((time.perf_counter() - t1) * 1e3)
+        else:
+            t0 = time.perf_counter()
+            res_b = fn_b()
+            ms_b.append((time.perf_counter() - t0) * 1e3)
+            t1 = time.perf_counter()
+            res_a = fn_a()
+            ms_a.append((time.perf_counter() - t1) * 1e3)
+    return ms_a, ms_b, res_a, res_b
 
 def arrow_i64_bytes(arr: pa.Array) -> bytes:
     return bytes(arr.buffers()[1])[:len(arr) * 8]
@@ -393,24 +423,45 @@ def main():
                     actual_sel = round(100.0 * w_ref / n, 2)
                     entry = {"rows": n, "dlen": dlen, "matched": int(w_ref), "actual_sel_pct": actual_sel, "ref_sha256": ref_hash, "variants": {}}
 
-                    ms_dtf, w_g = bench_fn(lambda: c_vec.c_dict_decode_then_filter(pda_ptr, dlen, pcod_ptr, pb_ptr, pc_ptr, pbm_ptr, pdec_ptr, pout_ptr, n), args.warmup, args.iters)
+                    # Verify C ordered outputs outside timing
+                    w_g = c_vec.c_dict_direct(pda_ptr, dlen, pdp_ptr, pcod_ptr, pb_ptr, pc_ptr, pbm_ptr, pout_ptr, n)
                     assert w_g == w_ref and sha256_bytes(memoryview(out_c).cast("B")[:w_g * 8]) == ref_hash
+                    w_g = c_vec.c_dict_decode_then_filter(pda_ptr, dlen, pcod_ptr, pb_ptr, pc_ptr, pbm_ptr, pdec_ptr, pout_ptr, n)
+                    assert w_g == w_ref and sha256_bytes(memoryview(out_c).cast("B")[:w_g * 8]) == ref_hash
+
+                    # Paired alternating-order C timing under one clock
+                    ms_dir, ms_dtf, w_dir, w_dtf = bench_paired(
+                        lambda: c_vec.c_dict_direct(pda_ptr, dlen, pdp_ptr, pcod_ptr, pb_ptr, pc_ptr, pbm_ptr, pout_ptr, n),
+                        lambda: c_vec.c_dict_decode_then_filter(pda_ptr, dlen, pcod_ptr, pb_ptr, pc_ptr, pbm_ptr, pdec_ptr, pout_ptr, n),
+                        args.warmup, args.iters,
+                    )
+                    assert w_dir == w_ref and w_dtf == w_ref
+                    entry["variants"]["c_dict_direct"] = summarize(ms_dir, n)
                     entry["variants"]["c_dict_decode_then_filter"] = summarize(ms_dtf, n)
 
-                    ms_dir, w_g = bench_fn(lambda: c_vec.c_dict_direct(pda_ptr, dlen, pdp_ptr, pcod_ptr, pb_ptr, pc_ptr, pbm_ptr, pout_ptr, n), args.warmup, args.iters)
-                    assert w_g == w_ref and sha256_bytes(memoryview(out_c).cast("B")[:w_g * 8]) == ref_hash
-                    entry["variants"]["c_dict_direct"] = summarize(ms_dir, n)
-
-                    ms_dec, _ = bench_fn(lambda: c_vec.c_dict_decode(pda_ptr, pcod_ptr, pdec_ptr, n), args.warmup, args.iters)
-                    w_ra, out_ra, _ = worker.load_uncomp(dec_a, b, c, bm, n, op=3)
-                    assert w_ra == w_ref and sha256_bytes(out_ra) == ref_hash
-                    ms_ra, _ = worker.bench_cached(13, n, args.warmup, args.iters)
-                    entry["variants"]["rattle_decode_plus_avx512"] = summarize([x + y for x, y in zip(ms_dec, ms_ra)], n)
-
-                    w_rd, out_rd, _ = worker.load_dict(dict_a, dlen, codes, b, c, bm, n)
+                    # EXT-03: Verify BOTH Rattle direct (op 5) and sequential decode->AVX-512 scan (op 7) on identical encoded inputs outside timing
+                    w_rd, out_rd, _ = worker.load_dict(dict_a, dlen, codes, b, c, bm, n, op=5)
                     assert w_rd == w_ref and sha256_bytes(out_rd) == ref_hash, f"rattle_dict_direct mismatch on {key}"
-                    ms_rd, _ = worker.bench_cached(15, n, args.warmup, args.iters)
+                    w_rs, out_rs, _ = worker.load_dict(dict_a, dlen, codes, b, c, bm, n, op=7)
+                    assert w_rs == w_ref and sha256_bytes(out_rs) == ref_hash, f"rattle_dict_decode_then_scan mismatch on {key}"
+
+                    # Paired alternating-order Rattle timing under one clock on identical cached encoded buffers (op 15 vs op 17)
+                    ms_rd, ms_rs, w_c15, w_c17 = bench_paired(
+                        lambda: worker.call(15, n, 1),
+                        lambda: worker.call(17, n, 1),
+                        args.warmup, args.iters,
+                    )
+                    assert w_c15 == w_ref and w_c17 == w_ref
                     entry["variants"]["rattle_dict_direct"] = summarize(ms_rd, n)
+                    entry["variants"]["rattle_dict_decode_then_scan"] = summarize(ms_rs, n)
+                    entry["paired_ext03"] = {
+                        "order_alternated": True,
+                        "rattle_direct_ms": [round(x, 3) for x in ms_rd],
+                        "rattle_decode_then_scan_ms": [round(x, 3) for x in ms_rs],
+                        "rattle_ratio_decode_over_direct": [round(b_ / a_, 3) for a_, b_ in zip(ms_rd, ms_rs)],
+                        "c_direct_ms": [round(x, 3) for x in ms_dir],
+                        "c_decode_then_filter_ms": [round(x, 3) for x in ms_dtf],
+                    }
 
                     report["suite2_dict"][key] = entry
                     v = entry["variants"]
@@ -418,7 +469,7 @@ def main():
                         f"[S2 Dict {key:15s} ({actual_sel:5.2f}%)] "
                         f"C-dec+AVX512 {v['c_dict_decode_then_filter']['median_ms']:6.2f} | "
                         f"C-direct {v['c_dict_direct']['median_ms']:6.2f} | "
-                        f"RT-dec+AVX512 {v['rattle_decode_plus_avx512']['median_ms']:6.2f} | "
+                        f"RT-dec->AVX512 {v['rattle_dict_decode_then_scan']['median_ms']:6.2f} | "
                         f"RT-direct {v['rattle_dict_direct']['median_ms']:6.2f} ms"
                     )
 
@@ -438,24 +489,45 @@ def main():
                     actual_sel = round(100.0 * w_ref / n, 2)
                     entry = {"rows": n, "avg_run": avg_run, "n_runs": int(n_runs), "matched": int(w_ref), "actual_sel_pct": actual_sel, "ref_sha256": ref_hash, "variants": {}}
 
-                    ms_dtf, w_g = bench_fn(lambda: c_vec.c_rle_decode_then_filter(prv_ptr, prl_ptr, n_runs, pb_ptr, pc_ptr, pbm_ptr, pdec_ptr, pout_ptr, n), args.warmup, args.iters)
+                    # Verify C ordered outputs outside timing
+                    w_g = c_vec.c_rle_direct(prv_ptr, prl_ptr, n_runs, pb_ptr, pc_ptr, pbm_ptr, pout_ptr, n)
                     assert w_g == w_ref and sha256_bytes(memoryview(out_c).cast("B")[:w_g * 8]) == ref_hash
+                    w_g = c_vec.c_rle_decode_then_filter(prv_ptr, prl_ptr, n_runs, pb_ptr, pc_ptr, pbm_ptr, pdec_ptr, pout_ptr, n)
+                    assert w_g == w_ref and sha256_bytes(memoryview(out_c).cast("B")[:w_g * 8]) == ref_hash
+
+                    # Paired alternating-order C timing under one clock
+                    ms_dir, ms_dtf, w_dir, w_dtf = bench_paired(
+                        lambda: c_vec.c_rle_direct(prv_ptr, prl_ptr, n_runs, pb_ptr, pc_ptr, pbm_ptr, pout_ptr, n),
+                        lambda: c_vec.c_rle_decode_then_filter(prv_ptr, prl_ptr, n_runs, pb_ptr, pc_ptr, pbm_ptr, pdec_ptr, pout_ptr, n),
+                        args.warmup, args.iters,
+                    )
+                    assert w_dir == w_ref and w_dtf == w_ref
+                    entry["variants"]["c_rle_direct"] = summarize(ms_dir, n)
                     entry["variants"]["c_rle_decode_then_filter"] = summarize(ms_dtf, n)
 
-                    ms_dir, w_g = bench_fn(lambda: c_vec.c_rle_direct(prv_ptr, prl_ptr, n_runs, pb_ptr, pc_ptr, pbm_ptr, pout_ptr, n), args.warmup, args.iters)
-                    assert w_g == w_ref and sha256_bytes(memoryview(out_c).cast("B")[:w_g * 8]) == ref_hash
-                    entry["variants"]["c_rle_direct"] = summarize(ms_dir, n)
-
-                    ms_dec, _ = bench_fn(lambda: c_vec.c_rle_decode(prv_ptr, prl_ptr, n_runs, pdec_ptr), args.warmup, args.iters)
-                    w_ra, out_ra, _ = worker.load_uncomp(dec_a, b, c, bm, n, op=3)
-                    assert w_ra == w_ref and sha256_bytes(out_ra) == ref_hash
-                    ms_ra, _ = worker.bench_cached(13, n, args.warmup, args.iters)
-                    entry["variants"]["rattle_decode_plus_avx512"] = summarize([x + y for x, y in zip(ms_dec, ms_ra)], n)
-
-                    w_rr, out_rr, _ = worker.load_rle(rvals, rlens, n_runs, b, c, bm, n)
+                    # EXT-03: Verify BOTH Rattle direct (op 6) and sequential decode->AVX-512 scan (op 8) on identical encoded inputs outside timing
+                    w_rr, out_rr, _ = worker.load_rle(rvals, rlens, n_runs, b, c, bm, n, op=6)
                     assert w_rr == w_ref and sha256_bytes(out_rr) == ref_hash, f"rattle_rle_direct mismatch on {key}"
-                    ms_rr, _ = worker.bench_cached(16, n, args.warmup, args.iters)
+                    w_rs, out_rs, _ = worker.load_rle(rvals, rlens, n_runs, b, c, bm, n, op=8)
+                    assert w_rs == w_ref and sha256_bytes(out_rs) == ref_hash, f"rattle_rle_decode_then_scan mismatch on {key}"
+
+                    # Paired alternating-order Rattle timing under one clock on identical cached encoded buffers (op 16 vs op 18)
+                    ms_rr, ms_rs, w_c16, w_c18 = bench_paired(
+                        lambda: worker.call(16, n, 1),
+                        lambda: worker.call(18, n, 1),
+                        args.warmup, args.iters,
+                    )
+                    assert w_c16 == w_ref and w_c18 == w_ref
                     entry["variants"]["rattle_rle_direct"] = summarize(ms_rr, n)
+                    entry["variants"]["rattle_rle_decode_then_scan"] = summarize(ms_rs, n)
+                    entry["paired_ext03"] = {
+                        "order_alternated": True,
+                        "rattle_direct_ms": [round(x, 3) for x in ms_rr],
+                        "rattle_decode_then_scan_ms": [round(x, 3) for x in ms_rs],
+                        "rattle_ratio_decode_over_direct": [round(b_ / a_, 3) for a_, b_ in zip(ms_rr, ms_rs)],
+                        "c_direct_ms": [round(x, 3) for x in ms_dir],
+                        "c_decode_then_filter_ms": [round(x, 3) for x in ms_dtf],
+                    }
 
                     report["suite3_rle"][key] = entry
                     v = entry["variants"]
@@ -463,7 +535,7 @@ def main():
                         f"[S3 RLE  {key:17s} ({actual_sel:5.2f}%, {n_runs:6d} runs)] "
                         f"C-dec+AVX512 {v['c_rle_decode_then_filter']['median_ms']:6.2f} | "
                         f"C-direct {v['c_rle_direct']['median_ms']:6.2f} | "
-                        f"RT-dec+AVX512 {v['rattle_decode_plus_avx512']['median_ms']:6.2f} | "
+                        f"RT-dec->AVX512 {v['rattle_rle_decode_then_scan']['median_ms']:6.2f} | "
                         f"RT-direct {v['rattle_rle_direct']['median_ms']:6.2f} ms"
                     )
         finally:
