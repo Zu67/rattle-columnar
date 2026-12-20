@@ -13,6 +13,7 @@ It is kept independent of Spark. Project B, the Spark-to-Rattle optimizing compi
 - [Phase 2: primitives library](#phase-2-verified-primitives-library-col_lib)
 - [Phase 2: 5-tier A–E benchmark](#phase-2-5-tier-benchmark-a--e)
 - [Phase 2: fused decode/decompress + filter + project](#phase-2-fused-decodedecompress--filter--project)
+- [Phase 3 (Pass 2): superoptimization, templates & Pillar 5 benchmarks](#phase-3-pass-2-superoptimization-templates--pillar-5-benchmarks)
 - [Verification boundary & negative findings](#verification-boundary--negative-findings)
 - [Architectural recommendation](#architectural-recommendation)
 - [Repository layout](#repository-layout)
@@ -172,6 +173,18 @@ This links Rattle's prebuilt, formally proved \`zip::decompress\` into one \`rat
 | | **Rattle \`verdict\` stream (compute only)** | **71.55 ms** | **3.99x** | **1,414.3 MB/s** | **49.4 KB** |
 
 At 4M rows, peak uncompressed column memory drops by **2,048x** (101.19 MB → 49.4 KB).
+
+
+## Phase 3 (Pass 2): superoptimization, templates & Pillar 5 benchmarks
+
+Full report: [`PHASE3_REPORT.md`](PHASE3_REPORT.md). Raw data: [`phase3/results/pass2b_results.json`](phase3/results/pass2b_results.json).
+
+- **Multi-ISA Level-5 verified worker (`phase3/superopt_worker/`):** Scalar, AVX2 `asm fn` (`vpcmpgtq` + `vmovmskpd`), AVX-512 `asm fn` (`vpcmpgtq` + `vpcmpltq` + `kmovb`), verified runtime dispatch, direct Dictionary-encoded, and direct RLE-encoded kernels all prove **Level-5 exact output equality** under `rattle verdict -O3` (~6.9 s total).
+- **Architecture B template emitter (`phase3/templates/emitter.py`):** Parameterized AVX2/AVX-512 kernel + AnTT spec/proof generator for Project B (`rattle-spark`).
+- **Pillar 5 adversarial benchmarks (4M PCG64 signed `int64` rows, bit-for-bit SHA-256 verified):**
+  - **Wins:** Rattle AVX-512 beats PyArrow 26.0.1 by **2.38×–4.33×** and single-threaded DuckDB 2.0.1 by **1.65×–4.25×** across all selectivities (1%–90%), and beats GCC 14.2.0 `-O3 -march=native` auto-vec by **6.36×** at 1% sel and **2.90×** at 10% sel. Direct RLE beats Rattle decode+AVX-512 by **1.24×–2.06×** across all 6 configs.
+  - **Honest losses:** Hand-tuned C AVX-512 with hardware `vpcompressq` beats Rattle AVX-512 (**1.29×** at 1% sel to **4.90×** at 50% sel) because Rattle currently compacts the verified AVX-512 byte mask with a scalar loop; scalar direct-dict loses to decode+AVX-512 for both C and Rattle due to branch misprediction on random codes; `superopt_worker` `VmHWM` is 256.7 MiB vs C standalone 105.8 MiB at 4M rows due to `memfd` staging.
+- **Reproduce:** `python3 phase3/verify_pass2.py && python3 phase3/bench_pass2.py`
 
 ## Verification boundary & negative findings
 
