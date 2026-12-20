@@ -752,6 +752,7 @@ fn main() {
 
     let mut cached_n: usize = 0;
     let mut cached_aux: usize = 0;
+    let mut cached_mode: u32 = 0;
     let mut hdr = [0u8; 24];
 
     while read_exact_fd(STDIN, &mut hdr) {
@@ -801,6 +802,7 @@ fn main() {
                         bytes_to_i64(raw_b.as_slice(), b.as_mut_slice(), n);
                         bytes_to_i64(raw_c.as_slice(), c.as_mut_slice(), n);
                         cached_n = n;
+                        cached_mode = 1;
                         let written = if op == 1 {
                             fused_scalar_i64(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), n)
                         } else if op == 2 {
@@ -856,6 +858,7 @@ fn main() {
                         bytes_to_i64(raw_c.as_slice(), c.as_mut_slice(), n);
                         if validate_dict_codes(codes.as_slice(), dlen, n) {
                             cached_n = n;
+                            cached_mode = 2;
                             cached_aux = dlen;
                             let written = dict_filter_project_i64(
                                 a.as_slice(), dlen, dict_pass.as_mut_slice(),
@@ -907,6 +910,7 @@ fn main() {
                         bytes_to_i64(raw_c.as_slice(), c.as_mut_slice(), n);
                         if validate_rle_lengths(codes.as_slice(), n_runs, n) {
                             cached_n = n;
+                            cached_mode = 3;
                             cached_aux = n_runs;
                             let written = rle_filter_project_i64(
                                 a.as_slice(), codes.as_slice(), n_runs,
@@ -921,7 +925,7 @@ fn main() {
                     }
                 }
             }
-        } else if (op == 11 || op == 12 || op == 13) && cached_n > 0 {
+        } else if (op == 11 || op == 12 || op == 13) && cached_n > 0 && cached_mode == 1 {
             let cn = cached_n;
             if cn <= a.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
                 let iters = if aux > 0 { aux } else { 1 };
@@ -939,7 +943,7 @@ fn main() {
                 }
                 resp = w as u64;
             }
-        } else if op == 15 && cached_n > 0 {
+        } else if op == 15 && cached_n > 0 && cached_mode == 2 {
             let cn = cached_n;
             let dlen = cached_aux;
             if dlen <= a.len() && dlen <= dict_pass.len() && cn <= codes.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {
@@ -954,7 +958,7 @@ fn main() {
                     resp = w as u64;
                 }
             }
-        } else if op == 16 && cached_n > 0 {
+        } else if op == 16 && cached_n > 0 && cached_mode == 3 {
             let cn = cached_n;
             let n_runs = cached_aux;
             if n_runs <= a.len() && n_runs <= codes.len() && cn <= b.len() && cn <= c.len() && cn <= out.len() && bv.len() <= 33_554_432 && cn <= bv.len() * 8 {

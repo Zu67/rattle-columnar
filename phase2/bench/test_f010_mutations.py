@@ -40,7 +40,7 @@ def main():
 
     m3_rt = rt_orig.replace(
         "out[written] = fused_row_project(a[row_base + k], b[row_base + k]);",
-        "out[written] = 0;",
+        "out[written] = fused_row_project(a[row_base + k], b[row_base + k]).wrapping_add(1);",
         1,
     )
     assert m3_rt != rt_orig
