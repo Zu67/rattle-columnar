@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.rattle_upstream_zlib_only.crate.given use
+    read_exact_fd-given, write_exact_fd-given, pread_exact-given,
+    stream_decompress_only-given, main-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
+read_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub write_exact_fd {𝓁} : write_exact_fd-given {𝓁, _}
+write_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total); }
+
+abbrev pub pread_exact {𝓁} : pread_exact-given {𝓁, _}
+pread_exact = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub stream_decompress_only {𝓁} : stream_decompress_only-given {𝓁, _}
+stream_decompress_only = record {
+  loop-p = λ now. (now.p ≤ now.args.n_pages) × (now.pos ≤ now.slen) × (length now.scratch.old ≡ length now.args.scratch.old);
+  loop-p-measure = λ now. now.args.n_pages - now.p;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-hdr = λ now. (49408 ≤ length now.scratch);
+  loop-k = λ now. (now.k ≤ now.iters) × (49408 ≤ length now.scratch) × (now.clen ≤ length now.comp_buf);
+}
