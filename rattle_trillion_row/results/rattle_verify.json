@@ -1,9 +1,20 @@
 {
-  "rattle_binary": null,
-  "status": "PENDING_HOST_RATTLE_VERDICT",
+  "rattle_binary": "/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle",
+  "status": "VERDICT_OK",
   "processor": "x86-64-v4+vbmi2+vnni+vpopcntdq",
   "crate": "trillion_kernels",
   "verified": "per-tile kernels only (scalar/AVX2/AVX-512 fused filter+project)",
   "unverified": "pthread orchestration, affinity, partitioning, reduction merge, generation",
-  "host_command": "python3 rattle_trillion_row/verify_on_host.py"
+  "host_command": "python3 rattle_trillion_row/verify_on_host.py",
+  "result": {
+    "binary": "/workspace/track6-box-run/rattle_trillion_row/work/trillion_kernels_verify/trillion_kernels",
+    "theorem": "/workspace/track6-box-run/rattle_trillion_row/work/trillion_kernels_verify/trillion_kernels.theorem",
+    "timings": {
+      "interface_s": 0.015704656005254947,
+      "bodies_s": 0.012240205993293785,
+      "theorem_s": 4.410010995998164,
+      "verdict_s": 3.915211781000835,
+      "total_s": 8.353167638997547
+    }
+  }
 }

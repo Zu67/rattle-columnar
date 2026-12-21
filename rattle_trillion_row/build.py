@@ -25,7 +25,8 @@ def run(cmd: list[str]) -> None:
 def compile_all() -> dict:
     BUILD.mkdir(parents=True, exist_ok=True)
     gcc = shutil.which("gcc") or "gcc"
-    gxx = shutil.which("g++") or "g++"
+    # Host box has no g++; fall back to clang++ for the C++20 baseline.
+    gxx = shutil.which("g++") or shutil.which("clang++") or "g++"
     clang = shutil.which("clang")
     clangxx = shutil.which("clang++")
     rustc = shutil.which("rustc")

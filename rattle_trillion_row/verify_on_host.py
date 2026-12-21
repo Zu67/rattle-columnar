@@ -96,12 +96,12 @@ def main() -> int:
 
     d.RATTLE_BIN = rattle
     out_dir = ROOT / "work" / "trillion_kernels_verify"
-    specs = [("specs", str(K / "specs" / "Lib.antt"))]
+    specs = [("Lib.antt", str(K / "specs" / "Lib.antt"))]
     proofs = [
-        ("invariants", str(K / "proofs" / "Invariants.antt")),
-        ("proofs", str(K / "proofs" / "Lib.antt")),
-        ("PredTileAvx512", str(K / "proofs" / "PredTileAvx512.antt")),
-        ("PredTileAvx2", str(K / "proofs" / "PredTileAvx2.antt")),
+        ( "Invariants.antt", str(K / "proofs" / "Invariants.antt")),
+        ( "Lib.antt", str(K / "proofs" / "Lib.antt")),
+        ( "PredTileAvx512.antt", str(K / "proofs" / "PredTileAvx512.antt")),
+        ( "PredTileAvx2.antt", str(K / "proofs" / "PredTileAvx2.antt")),
     ]
     print("running rattle theorem + verdict -O3 ...")
     result = d.verify_and_build_binary(
