@@ -1,0 +1,226 @@
+-- Formal AnTT proof that avx2_pred_tile's pure VEX AVX2 machine code
+-- (vmovdqu + vpcmpgtq + vpandq + vmovmskpd; zero EVEX / AVX-512VL) implements IsPredTile.
+from RattleGenerated.Prelude use ThisTarget
+mod PredTileAvx2 {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleAssembly.Body use
+    AreValid, Argument, Implements, array, passed, shared, signed, unique, unsigned
+from RattleIntegers.Integer use modulo, ltb_ℤ
+from RattleGenerated.Prelude use pos, ℤ
+from RattleAssembly.Calls use Entry, Passed, registers_at, saved
+from RattleAssembly.Proofs.Filling use
+    IsFilled, fills, get_or-tabulated, is_tabulated, length-tabulated, tabulated, unfilled
+from RattleAssembly.Proofs.Lanes use lane-first, lane-joined
+from RattleAssembly.Proofs.Masks use has_bit-with_bits, with_bits-lt
+from RattleAssembly.Proofs.Bits use with_bits-cong
+from RattleAssembly.Proofs.Running use Contents, From, Job, begin, job, run, within
+from RattleAssembly.State use Registers, lane, r8, rax, rcx, rdi, rdx, rsi, size64, size8
+from RattleAssembly.Wide use has_bit, with_bits
+use Rattle.hw_dispatch.crate.assembly as assembly
+from Rattle.hw_dispatch.specs use IsPredTile, mask_byte, turn2
+from native.Bits use eq_of_test_bit-eq, test_bit, test_bit-bit_and, test_bit-bit_or, two-pow-le-two-pow
+from native.Bool use eqb, ltb
+from native.List use get_or
+from native.Nat use div-eq_of_lt, mod-eq_of_lt
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+data Split4 (m : ℕ) : Type 0 where
+  s_lo : m < 4 → Split4 m
+  s_hi : 4 ≤ m → Split4 m
+
+split4 : (m : ℕ) → Split4 m
+split4 zero = s_lo omega
+split4 (suc zero) = s_lo omega
+split4 (suc (suc zero)) = s_lo omega
+split4 (suc (suc (suc zero))) = s_lo omega
+split4 (suc (suc (suc (suc k)))) = s_hi omega
+
+test_bit-with_bits : (n : ℕ) (f : ℕ → Bool) (i : ℕ)
+    → test_bit (with_bits n f) i ≡ cond (ltb i n) (f i) false
+unfolding test_bit
+test_bit-with_bits n f i =
+    grind (has_bit-with_bits n f i, with_bits-lt n f, div-eq_of_lt, two-pow-le-two-pow n i)
+
+test_bit-mod256 : (x i : ℕ) → test_bit (x % 256) i ≡ cond (ltb i 8) (test_bit x i) false
+unfolding test_bit
+test_bit-mod256 x i =
+    grind (div-eq_of_lt, two-pow-le-two-pow 8 i)
+
+test_bit-mul16 : (x i : ℕ) → x < 16 → test_bit (x * 16) i ≡ cond (ltb i 4) false (test_bit x (i - 4))
+unfolding test_bit
+test_bit-mul16 x zero hx = grind_qf
+test_bit-mul16 x (suc zero) hx = grind_qf
+test_bit-mul16 x (suc (suc zero)) hx = grind_qf
+test_bit-mul16 x (suc (suc (suc zero))) hx = grind_qf
+test_bit-mul16 x (suc (suc (suc (suc zero)))) hx = grind_qf
+test_bit-mul16 x (suc (suc (suc (suc (suc zero))))) hx = grind_qf
+test_bit-mul16 x (suc (suc (suc (suc (suc (suc zero)))))) hx = grind_qf
+test_bit-mul16 x (suc (suc (suc (suc (suc (suc (suc zero))))))) hx = grind_qf
+test_bit-mul16 x (suc (suc (suc (suc (suc (suc (suc (suc k)))))))) hx =
+    grind (div-eq_of_lt, two-pow-le-two-pow 8 (suc (suc (suc (suc (suc (suc (suc (suc k)))))))), two-pow-le-two-pow 4 (suc (suc (suc (suc k)))), hx)
+
+-- Combine two 4-bit AVX2 vmovmskpd results (low 4 lanes + high 4 lanes << 4) & b_valid byte into 8-bit mask
+mask_avx2_combine : (f_lo f_hi : ℕ → Bool) (bv : ℕ)
+    → bit_and (bit_or (with_bits 4 f_lo) ((with_bits 4 f_hi * 16) % 2 ^ 64)) bv % 256 % 256
+      ≡ with_bits 8 (λ k. cond (ltb k 4) (f_lo k) (f_hi (k - 4)) && has_bit bv k)
+mask_avx2_combine f_lo f_hi bv =
+    eq_of_test_bit-eq _ _ λ i.
+      let hlt_hi : with_bits 4 f_hi < 16 = with_bits-lt 4 f_hi in
+      let h_m64 : (with_bits 4 f_hi * 16) % 2 ^ 64 ≡ with_bits 4 f_hi * 16 = mod-eq_of_lt omega in
+      let h_lo = test_bit-with_bits 4 f_lo i in
+      let h_hi = test_bit-with_bits 4 f_hi (i - 4) in
+      let h_res = test_bit-with_bits 8 (λ k. cond (ltb k 4) (f_lo k) (f_hi (k - 4)) && has_bit bv k) i in
+      let h_m8a = test_bit-mod256 (bit_and (bit_or (with_bits 4 f_lo) (with_bits 4 f_hi * 16)) bv % 256) i in
+      let h_m8b = test_bit-mod256 (bit_and (bit_or (with_bits 4 f_lo) (with_bits 4 f_hi * 16)) bv) i in
+      let h_shl = test_bit-mul16 (with_bits 4 f_hi) i hlt_hi in
+      rw (h_m64, h_m8a, h_m8b, test_bit-bit_and _ _ i, test_bit-bit_or _ _ i, h_shl, h_lo, h_hi, h_res)
+        (unfold test_bit in grind_qf)
+
+mod _ (out_mask : List ℕ) (a c : List ℤ) (b_valid : List ℕ) where
+  abbrev pub wanted : ℕ → ℕ
+  wanted = mask_byte a c b_valid
+
+  abbrev pub arguments : List Argument
+  arguments = [
+    unique (array (unsigned size8) 256) out_mask,
+    shared (array (signed size64) 2048) a,
+    shared (array (signed size64) 2048) c,
+    shared (array (unsigned size8) 256) b_valid
+  ]
+
+  abbrev call : List Passed
+  call = passed arguments (tabulated 256 wanted, tt)
+
+  record Progress (entry : Entry) (j : ℕ) (s : Registers) (cont : Contents) : Type 0 where
+    kept : saved s ≡ saved (registers_at entry)
+    registers :
+        (s.general rdi ≡ entry.general rdi)
+        × (s.general rsi ≡ entry.general rsi)
+        × (s.general rdx ≡ entry.general rdx)
+        × (s.general rcx ≡ entry.general rcx)
+        × (s.general rax ≡ j)
+        × (s.general r8 ≡ 8 * j)
+        × j < 256
+    has_100 : (k : ℕ) → k < 4 → lane size64 k (s.vector 6) ≡ 100
+    has_500 : (k : ℕ) → k < 4 → lane size64 k (s.vector 7) ≡ 500
+    has_a : (i : ℕ) → cont 1 i ≡ modulo (get_or a i (pos 0)) (2 ^ 64)
+    has_c : (i : ℕ) → cont 2 i ≡ modulo (get_or c i (pos 0)) (2 ^ 64)
+    has_bv : (i : ℕ) → cont 3 i ≡ get_or b_valid i 0
+    filled : IsFilled j (λ i. get_or out_mask i 0) wanted (cont 0)
+
+  mod _ (valid : AreValid arguments) (entry : Entry)
+      (bounds :
+          entry.general rdi + 256 < 2 ^ 64
+          × entry.general rsi + 8 * 2048 < 2 ^ 64
+          × entry.general rdx + 8 * 2048 < 2 ^ 64
+          × entry.general rcx + 256 < 2 ^ 64) where
+    abbrev this : Job
+    this = job (assembly.avx2_pred_tile-body {𝓁}).code call none entry
+
+    by_turn : (left j : ℕ) (s : Registers) (cont : Contents)
+        → 256 < j + left
+        → Progress entry j s cont
+        → From this turn2 s cont
+    by_turn zero j s cont is_enough now = absurd (omega now.registers)
+    by_turn (suc left) j s cont is_enough now =
+        let registers = now.registers in
+        run (
+          within 1 (8 * j) omega (
+            within 2 (8 * j) omega (
+              within 1 (8 * j + 4) omega (
+                within 2 (8 * j + 4) omega (
+                  within 3 j omega (
+                    within 0 j omega (
+                      λ has_more.
+                        by_turn left (j + 1) _ _ omega (record {
+                          kept = now.kept;
+                          registers = grind_qf;
+                          has_100 = now.has_100;
+                          has_500 = now.has_500;
+                          has_a = now.has_a;
+                          has_c = now.has_c;
+                          has_bv = now.has_bv;
+                          filled = fills now.filled λ k is_in.
+                              let first : j + k ≡ j = omega in
+                              rw (lane-first size8 k _ is_in, first)
+                                (rw (mask_avx2_combine _ _ _)
+                                  (with_bits-cong 8 _ _ λ m hm.
+                                    elim (split4 m) [
+                                      s_lo hlo ↦
+                                        let hlt : ltb m 4 ≡ true = grind_qf only (hlo) in
+                                        rw hlt
+                                          (simp (lane-joined, now.has_100 m hlo, now.has_500 m hlo,
+                                                now.has_a (8 * j + m), now.has_c (8 * j + m), now.has_bv j)
+                                            (grind_qf only (valid.1.0.1 (8 * j + m) omega, valid.1.1.0.1 (8 * j + m) omega,
+                                                            valid.1.1.1.0.1 j omega)))
+                                    | s_hi hhi ↦
+                                        let hge : ltb m 4 ≡ false = grind_qf only (hhi) in
+                                        let hm4 : m - 4 < 4 = omega in
+                                        let hidx : 8 * j + 4 + (m - 4) ≡ 8 * j + m = omega in
+                                        rw hge
+                                          (simp (lane-joined, hm4, now.has_100 (m - 4) hm4, now.has_500 (m - 4) hm4,
+                                                hidx, now.has_a (8 * j + m), now.has_c (8 * j + m), now.has_bv j)
+                                            (grind_qf only (hm4, valid.1.0.1 (8 * j + m) omega, valid.1.1.0.1 (8 * j + m) omega,
+                                                            valid.1.1.1.0.1 j omega)))
+                                    ]));
+                        }),
+                      λ is_done.
+                        (now.kept, tt,
+                          (λ i is_in.
+                              let filled = now.filled in
+                              (fills filled λ k is_in_k.
+                                  let first : j + k ≡ j = omega in
+                                  rw (lane-first size8 k _ is_in_k, first)
+                                (rw (mask_avx2_combine _ _ _)
+                                  (with_bits-cong 8 _ _ λ m hm.
+                                    elim (split4 m) [
+                                      s_lo hlo ↦
+                                        let hlt : ltb m 4 ≡ true = grind_qf only (hlo) in
+                                        rw hlt
+                                          (simp (lane-joined, now.has_100 m hlo, now.has_500 m hlo,
+                                                now.has_a (8 * j + m), now.has_c (8 * j + m), now.has_bv j)
+                                            (grind_qf only (valid.1.0.1 (8 * j + m) omega, valid.1.1.0.1 (8 * j + m) omega,
+                                                            valid.1.1.1.0.1 j omega)))
+                                    | s_hi hhi ↦
+                                        let hge : ltb m 4 ≡ false = grind_qf only (hhi) in
+                                        let hm4 : m - 4 < 4 = omega in
+                                        let hidx : 8 * j + 4 + (m - 4) ≡ 8 * j + m = omega in
+                                        rw hge
+                                          (simp (lane-joined, hm4, now.has_100 (m - 4) hm4, now.has_500 (m - 4) hm4,
+                                                hidx, now.has_a (8 * j + m), now.has_c (8 * j + m), now.has_bv j)
+                                            (grind_qf only (hm4, valid.1.0.1 (8 * j + m) omega, valid.1.1.0.1 (8 * j + m) omega,
+                                                            valid.1.1.1.0.1 j omega)))
+                                    ]))).below i grind_qf
+                              ∙ sym (get_or-tabulated _ wanted i is_in),
+                          tt)))))))))
+
+  pub implements :
+      AreValid arguments
+      → Implements (assembly.avx2_pred_tile-body {𝓁}) arguments none
+          λ _ left. IsPredTile a c b_valid left.0
+  unfolding lane
+  implements valid = record {
+    result = tt;
+    left = (tabulated 256 wanted, tt);
+    is_valid =
+        (tt, ((length-tabulated _ _,
+          λ i is_in. rw (get_or-tabulated _ wanted i is_in) (with_bits-lt 8 _)), tt));
+    is_allowed = get_or-tabulated _ wanted;
+    is_only = λ _ others fit each.
+        let same = is_tabulated _ wanted others.0 fit.1.0.0 each in (refl, λ i. (same i, tt));
+    computes = begin omega λ entry known.
+        let passes = known.passes in
+        by_turn valid entry omega 257 0 _ _ omega (record {
+          kept = refl;
+          registers = omega;
+          has_100 = λ k is_in. simp lane-joined omega;
+          has_500 = λ k is_in. simp lane-joined omega;
+          has_a = λ _. refl;
+          has_c = λ _. refl;
+          has_bv = λ _. refl;
+          filled = unfilled;
+        });
+  }

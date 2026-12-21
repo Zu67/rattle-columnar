@@ -1,0 +1,11 @@
+{
+  "x86_64:GenuineIntel:f6mcfs2:l1=48:l2=2048:l3=327680:avx2,avx512_vbmi2,avx512bw,avx512dq,avx512f,avx512vl,bmi2,popcnt,sse4_2|filter_project_reduce_i64|4096|0.500": {
+    "candidate_id": "fpr_i64.fused_unroll2",
+    "parity_digest": "715a740c16966dd7f2e2d6f435f5929b4b0dd25f3bdc76cbb6f09db0573d7dd7",
+    "median_ns": 994459.0,
+    "cpu_signature": "x86_64:GenuineIntel:f6mcfs2:l1=48:l2=2048:l3=327680:avx2,avx512_vbmi2,avx512bw,avx512dq,avx512f,avx512vl,bmi2,popcnt,sse4_2",
+    "kernel": "filter_project_reduce_i64",
+    "row_count_bucket": 4096,
+    "selectivity_bucket": 0.5
+  }
+}

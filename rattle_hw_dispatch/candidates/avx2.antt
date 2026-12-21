@@ -1,0 +1,7 @@
+-- Assembly proof that avx2_pred_tile implements IsPredTile lives in
+-- proofs/PredTileAvx2.antt (Architecture B, crate Rattle.hw_dispatch).
+-- fused_avx2 then compact-projects and wrapping-reduces the mask tile
+-- against the shared fused_fpr_post.
+from RattleGenerated.Prelude use ThisTarget
+mod avx2_inv ⦃this_target : ThisTarget⦄ where
+from Rattle.hw_dispatch.specs use IsPredTile, fused_fpr_post
