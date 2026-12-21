@@ -47,10 +47,10 @@ asm fn same(x: u8) -> u8
 { x }
 ```
 
-Mnemonics imported in this repo (`RattleAssembly.Mnemonics`) are x86-64 only: `vmovdqu64`, `vpcmpltq`, `vpcmpgtq`, `kmovq`, `kandq`, `vpcompressq`, `vzeroupper`, `ymm*` / `zmm*`, GPRs `rdi,rsi,rdx,rcx,r8,r9,rax`. The assembly proof engine reasons about:
+Mnemonics imported in this repo (`RattleAssembly.Mnemonics`) are x86-64 only: VEX `vmovdqu`/`vpand`/`vpcmpgtq` on YMM, AVX-512F `vmovdqu64`/`vpcmpltq`/`kmovw`/`kandw` on ZMM, `vzeroupper`, `ymm*` / `zmm*`, GPRs `rdi,rsi,rdx,rcx,r8,r9,rax`. The assembly proof engine reasons about:
 
 - **EVEX / VEX encodings** and 256/512-bit `lane size64`.
-- **opmask registers** `k1`/`k2` (`kmovq`, `kandq`) — Intel AVX-512, not ARM.
+- **opmask registers** `k1`/`k2` (`kmovw`, `kandw`) — Intel AVX-512F, not ARM.
 - **System V AMD64** argument placement (`rdi` = first pointer, `rsi` second, …) as used in `PredTileAvx2.antt` / `PredTileAvx512.antt` (`s.general rdi ≡ entry.general rdi`, etc.).
 
 There is no modeled `ld1` / `cmeq` / `vtbl` / `bsl` / SVE `whilelt` / `compact`. An AnTT proof of a NEON `asm fn` would require a new `RattleAssembly` ISA module and a new small-machine semantics, not a template substitution.
@@ -97,7 +97,7 @@ There is **no native `vpcompressq`** and **no k-mask registers**. Compaction opt
 2. **Prefix-sum of the predicate** + scatter/store: `cnt = vaddvq` / pairwise add, then store selected lanes. Matches the C `ctz` loop used in `hw_avx2`.
 3. **SVE `compact`** (see §2.4) when `HWCAP_SVE` is set — closest ISA analogue to `vpcompressq`.
 
-Predicate combination that is `kandq` on AVX-512 becomes `vand` / `bsl` on NEON plus a horizontal `vmovn`/`shrn` to pack 2 bits into a mask byte. `IsPredTile` can stay “byte j holds 8 row bits”; the NEON kernel would produce those 8 bits from **four** 2-lane compares, same as AVX2 produces them from two 4-lane compares. That is a **parameterized tile width**, not a spec change.
+Predicate combination that is `kandw` on AVX-512F becomes `vand` / `bsl` on NEON plus a horizontal `vmovn`/`shrn` to pack 2 bits into a mask byte. `IsPredTile` can stay “byte j holds 8 row bits”; the NEON kernel would produce those 8 bits from **four** 2-lane compares, same as AVX2 produces them from two 4-lane compares. That is a **parameterized tile width**, not a spec change.
 
 ### 2.3 AArch64 runtime detection
 

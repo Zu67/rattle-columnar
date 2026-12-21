@@ -4,8 +4,8 @@
 //!   WHERE a > 100 AND c < 500 AND b IS NOT NULL
 //!
 //! Every public candidate proves the same Level-5 `specs.fused_fpr_post`.
-//! AVX2 / AVX-512 `asm fn` predicate tiles reuse the phase3 Architecture B
-//! machine-code templates (`vpcmpgtq` 4×i64 / `vpcmpltq` 8×i64).
+//! AVX2 `asm fn` is pure VEX (`vmovdqu`/`vpand`/`vpcmpgtq`). AVX-512F uses
+//! `vpcmpltq` + `kandw`/`kmovw` (not BW `kandq`/`kmovq`).
 #![never_panics]
 
 ghost { from native.List use get_or, length, take };
@@ -14,9 +14,9 @@ ghost { from RattleAssembly.Wide use has_bit };
 ghost { from Rattle.hw_dispatch.specs use turn, turn2 };
 ghost {
   from RattleAssembly.Mnemonics use
-    add, and, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code,
+    add, and, byte, cmp, imm, inc, indexed, jb, k1, k2, kandw, kmovw, label, machine_code,
     mov, movzx, or, r10, r10d, r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, shl,
-    vmovdqu64, vmovmskpd, vmovq, vpandq, vpbroadcastq, vpcmpgtq, vpcmpltq, vzeroupper,
+    vmovdqu, vmovdqu64, vmovmskpd, vmovq, vpand, vpbroadcastq, vpcmpgtq, vpcmpltq, vzeroupper,
     xmm6, xmm7, ymm0, ymm1, ymm2, ymm3, ymm6, ymm7, zmm0, zmm1, zmm20, zmm21
 };
 
@@ -92,11 +92,11 @@ asm fn avx512_pred_tile(
             vmovdqu64 zmm1 (indexed rdx r8 8 0),
             vpcmpltq k1 zmm20 zmm0,
             vpcmpltq k2 zmm1 zmm21,
-            kandq k1 k1 k2,
+            kandw k1 k1 k2,
             movzx r9d (byte (indexed rcx rax 1 0)),
-            kmovq k2 r9,
-            kandq k1 k1 k2,
-            kmovq r9 k1,
+            kmovw k2 r9,
+            kandw k1 k1 k2,
+            kmovw r9 k1,
             mov (indexed rdi rax 1 0) r9b,
             add r8 (imm 8),
             inc rax,
@@ -135,17 +135,17 @@ asm fn avx2_pred_tile(
             mov rax (imm 0),
             mov r8 (imm 0),
           label turn2,
-            vmovdqu64 ymm0 (indexed rsi r8 8 0),
-            vmovdqu64 ymm1 (indexed rdx r8 8 0),
+            vmovdqu ymm0 (indexed rsi r8 8 0),
+            vmovdqu ymm1 (indexed rdx r8 8 0),
             vpcmpgtq ymm0 ymm0 ymm6,
             vpcmpgtq ymm1 ymm7 ymm1,
-            vpandq ymm0 ymm0 ymm1,
+            vpand ymm0 ymm0 ymm1,
             vmovmskpd r9d ymm0,
-            vmovdqu64 ymm2 (indexed rsi r8 8 32),
-            vmovdqu64 ymm3 (indexed rdx r8 8 32),
+            vmovdqu ymm2 (indexed rsi r8 8 32),
+            vmovdqu ymm3 (indexed rdx r8 8 32),
             vpcmpgtq ymm2 ymm2 ymm6,
             vpcmpgtq ymm3 ymm7 ymm3,
-            vpandq ymm2 ymm2 ymm3,
+            vpand ymm2 ymm2 ymm3,
             vmovmskpd r10d ymm2,
             shl r10 4,
             or r9 r10,

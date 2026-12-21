@@ -61,7 +61,8 @@ KernelResult hw_aligned_tiled(const int64_t *a, const int64_t *b, const int64_t 
 KernelResult hw_unaligned_untiled(const int64_t *a, const int64_t *b, const int64_t *c,
                                   const uint8_t *bv, int64_t *out, size_t n);
 
-/* ISA kernels (compiled with target attributes; skip at runtime if unsupported). */
+/* ISA kernels live in separate TUs compiled with strict per-ISA flags
+ * (see c_kernels.py). Runtime skip uses hw_kernel_supported() = CPUID+XGETBV. */
 KernelResult hw_avx2(const int64_t *a, const int64_t *b, const int64_t *c,
                      const uint8_t *bv, int64_t *out, size_t n);
 KernelResult hw_avx512f(const int64_t *a, const int64_t *b, const int64_t *c,

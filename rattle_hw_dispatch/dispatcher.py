@@ -20,9 +20,11 @@ from typing import Callable, Iterable, Mapping, Sequence
 from rattle_hw_dispatch.cpuid import CpuProfile
 from rattle_hw_dispatch.metadata import (
     KERNEL_FILTER_PROJECT_REDUCE_I64,
+    SPEC_PATH,
     CandidateRecord,
     VerificationStatus,
     sha256_i64_prefix,
+    spec_sha256_of_file,
 )
 from rattle_hw_dispatch.reference import KernelOutput, filter_project_reduce
 
@@ -56,6 +58,10 @@ class NoEligibleCandidate(DispatchError):
 
 
 class ParityMismatch(DispatchError):
+    pass
+
+
+class MissingRunner(DispatchError):
     pass
 
 
@@ -107,6 +113,7 @@ class Dispatcher:
         cache_path: Path | str | None = None,
         require_verified: bool = True,
         scalar_reference_id: str = "fpr_i64.scalar_ref",
+        spec_path: Path | str | None = None,
     ) -> None:
         self.candidates = list(candidates)
         self.cpu = cpu
@@ -115,6 +122,7 @@ class Dispatcher:
         self.cache_path = Path(cache_path) if cache_path else None
         self.require_verified = require_verified
         self.scalar_reference_id = scalar_reference_id
+        self.spec_path = Path(spec_path) if spec_path is not None else SPEC_PATH
         self._cache: dict[str, dict] = {}
         if self.cache_path and self.cache_path.exists():
             self._cache = json.loads(self.cache_path.read_text())
@@ -125,11 +133,20 @@ class Dispatcher:
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
         self.cache_path.write_text(json.dumps(self._cache, indent=2) + "\n")
 
+    def on_disk_spec_sha256(self) -> str:
+        """SHA-256 of specs/Lib.antt (or the injected spec_path) on disk."""
+        return spec_sha256_of_file(self.spec_path)
+
     def check_candidate(self, cand: CandidateRecord) -> None:
-        if cand.spec_sha256.lower() != self.expected_spec_sha256:
+        on_disk = self.on_disk_spec_sha256()
+        if on_disk != self.expected_spec_sha256:
+            raise SpecHashMismatch(
+                f"on-disk spec {on_disk} != dispatcher expected {self.expected_spec_sha256}"
+            )
+        if cand.spec_sha256.lower() != on_disk:
             raise SpecHashMismatch(
                 f"{cand.candidate_id}: spec_sha256 {cand.spec_sha256} "
-                f"!= immutable spec {self.expected_spec_sha256}"
+                f"!= on-disk {self.spec_path} digest {on_disk}"
             )
         if self.require_verified and cand.verification_status != VerificationStatus.VERIFIED.value:
             raise UnverifiedCandidate(
@@ -162,9 +179,10 @@ class Dispatcher:
     def _run(self, cand: CandidateRecord, a, b, c, bv) -> KernelOutput:
         runner = self.runners.get(cand.candidate_id) or self.runners.get(cand.c_symbol)
         if runner is None:
-            # Fall back to the Python golden spec. Tests inject runners for
-            # ISA-specific behaviour; production uses C ctypes runners.
-            return filter_project_reduce(list(a), list(b), list(c), bytes(bv))
+            raise MissingRunner(
+                f"no runner registered for {cand.candidate_id} (c_symbol={cand.c_symbol!r}); "
+                "refusing silent Python-reference fallback"
+            )
         return runner(a, b, c, bytes(bv), cand.unroll_factor)
 
     def _parity_against_ref(self, cand: CandidateRecord, a, b, c, bv, ref: KernelOutput) -> str:

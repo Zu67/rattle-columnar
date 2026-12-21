@@ -2,8 +2,18 @@
 
 Every candidate that implements the shared Level-5 spec
 `rattle_hw_dispatch/candidates/specs/Lib.antt` carries the same `spec_sha256`.
-The dispatcher treats a mismatch between the on-disk spec hash and the
-manifest field as an immutable-spec violation and refuses to run.
+The dispatcher hashes that file on disk during dispatch and refuses to run
+if the digest differs from the manifest (spec immutability).
+
+Trusted Computing Base (not in the Rattle proof):
+  * Python dispatcher (`dispatcher.py`) and this schema
+  * Native CPUID+XGETBV probe (`cpuid_probe.c`)
+  * C microbenchmark kernels (always `unverified_c_baseline`; never `verified`)
+  * OS/kernel, compiler, libc, and the physical CPU
+  * The host `rattle` binary, only when `verification_status=verified`
+
+`VerificationStatus.VERIFIED` is reserved for proved Rattle `.rt`/`.antt`
+artifacts that actually execute (theorem + verdict harness_exit==0).
 """
 
 from __future__ import annotations
@@ -50,7 +60,17 @@ class VerificationStatus(str, Enum):
     VERIFIED = "verified"
     PENDING_HOST_RATTLE = "pending_host_rattle"
     UNVERIFIED = "unverified"
+    UNVERIFIED_C_BASELINE = "unverified_c_baseline"
     FAILED = "failed"
+
+
+TRUSTED_COMPUTING_BASE: tuple[str, ...] = (
+    "Python dispatcher (rattle_hw_dispatch/dispatcher.py)",
+    "Native CPUID+XGETBV probe (rattle_hw_dispatch/cpuid_probe.c)",
+    "C microbenchmark kernels (unverified_c_baseline; not proved)",
+    "OS/kernel, compiler, libc, and the physical CPU",
+    "Host rattle binary (only when verification_status=verified)",
+)
 
 
 def spec_sha256_of_file(path: Path | str | None = None) -> str:
@@ -96,6 +116,7 @@ class CandidateRecord:
     verification_status: str
     c_symbol: str = ""
     notes: str = ""
+    c_kernel_status: str = VerificationStatus.UNVERIFIED_C_BASELINE.value
 
     def __post_init__(self) -> None:
         if not self.candidate_id:
@@ -114,6 +135,16 @@ class CandidateRecord:
             raise ValueError("spec_sha256 must be a lowercase 64-char hex digest")
         if self.verification_status not in {s.value for s in VerificationStatus}:
             raise ValueError(f"unknown verification_status {self.verification_status!r}")
+        if self.verification_status == VerificationStatus.UNVERIFIED_C_BASELINE.value:
+            raise ValueError(
+                f"{self.candidate_id}: verification_status cannot be unverified_c_baseline; "
+                "that status is reserved for the C TCB field c_kernel_status"
+            )
+        if self.c_kernel_status != VerificationStatus.UNVERIFIED_C_BASELINE.value:
+            raise ValueError(
+                f"{self.candidate_id}: C kernels are TCB and must stay unverified_c_baseline "
+                f"(got {self.c_kernel_status!r})"
+            )
         expected_flags = REQUIRED_CPUID_BY_ISA[self.target_isa]
         if tuple(self.required_cpuid_flags) != expected_flags:
             raise ValueError(
@@ -147,6 +178,9 @@ class CandidateRecord:
             verification_status=str(raw["verification_status"]),
             c_symbol=str(raw.get("c_symbol", "")),
             notes=str(raw.get("notes", "")),
+            c_kernel_status=str(
+                raw.get("c_kernel_status", VerificationStatus.UNVERIFIED_C_BASELINE.value)
+            ),
         )
 
 
@@ -160,13 +194,39 @@ def load_manifest(path: Path | str | None = None) -> list[CandidateRecord]:
     return records
 
 
-def dump_manifest(records: Iterable[CandidateRecord], path: Path | str | None = None) -> None:
+def artifact_sha256_map(paths: Iterable[Path | str]) -> dict[str, str]:
+    repo = HERE.parent
+    out: dict[str, str] = {}
+    for item in paths:
+        p = Path(item)
+        if not p.is_file():
+            continue
+        resolved = p.resolve()
+        try:
+            key = str(resolved.relative_to(repo))
+        except ValueError:
+            key = str(p)
+        out[key] = sha256_bytes(resolved.read_bytes())
+    return out
+
+
+def dump_manifest(
+    records: Iterable[CandidateRecord],
+    path: Path | str | None = None,
+    *,
+    artifact_sha256: Mapping[str, str] | None = None,
+) -> None:
     p = Path(path) if path is not None else MANIFEST_PATH
+    recs = list(records)
+    spec_hash = recs[0].spec_sha256 if recs else ""
     body = {
         "schema_version": 1,
         "kernel": KERNEL_FILTER_PROJECT_REDUCE_I64,
         "spec_path": "rattle_hw_dispatch/candidates/specs/Lib.antt",
-        "candidates": [r.to_json() for r in records],
+        "spec_sha256": spec_hash,
+        "tcb": list(TRUSTED_COMPUTING_BASE),
+        "artifact_sha256": dict(artifact_sha256 or {}),
+        "candidates": [r.to_json() for r in recs],
     }
     p.write_text(json.dumps(body, indent=2) + "\n")
 
@@ -344,7 +404,7 @@ def default_candidates(spec_hash: str, verification_status: str) -> list[Candida
             + proofs_common,
             verification_status=st,
             c_symbol="avx2",
-            notes="AVX2 4×i64 vpcmpgtq + vmovmskpd + ctz compact.",
+            notes="Pure VEX AVX2 4×i64 vmovdqu/vpand/vpcmpgtq + vmovmskpd + ctz compact.",
         ),
         CandidateRecord(
             candidate_id="fpr_i64.avx512f",
@@ -366,7 +426,7 @@ def default_candidates(spec_hash: str, verification_status: str) -> list[Candida
             + proofs_common,
             verification_status=st,
             c_symbol="avx512f",
-            notes="AVX-512F 8×i64 k-masks + vpcompressq; no VL/BW/DQ requirement.",
+            notes="AVX-512F 8×i64 kmovw/kandw + vpcompressq; no VL/BW/DQ requirement.",
         ),
         CandidateRecord(
             candidate_id="fpr_i64.avx512vl_bw_dq",

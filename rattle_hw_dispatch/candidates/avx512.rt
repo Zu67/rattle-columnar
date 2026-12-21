@@ -1,5 +1,5 @@
 //! Candidates `fpr_i64.avx512f` / `avx512vl_bw_dq` / `avx512_vbmi2`.
-//! Machine code matches phase3 Architecture B (`vpcmpltq` + `kandq` + `kmovq`).
+//! Machine code is AVX-512F (`vpcmpltq` + `kandw` + `kmovw`; 8-bit k-masks).
 //! Crate entries: `avx512_pred_tile`, `fused_avx512`.
 #![never_panics]
 
@@ -8,7 +8,7 @@ ghost { from std.Path use ◌≡◌ };
 ghost { from Rattle.hw_dispatch.specs use turn };
 ghost {
   from RattleAssembly.Mnemonics use
-    add, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code,
+    add, byte, cmp, imm, inc, indexed, jb, k1, k2, kandw, kmovw, label, machine_code,
     mov, movzx, r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi,
     vmovdqu64, vpbroadcastq, vpcmpltq, vzeroupper, zmm0, zmm1, zmm20, zmm21
 };
@@ -56,11 +56,11 @@ asm fn avx512_pred_tile(
             vmovdqu64 zmm1 (indexed rdx r8 8 0),
             vpcmpltq k1 zmm20 zmm0,
             vpcmpltq k2 zmm1 zmm21,
-            kandq k1 k1 k2,
+            kandw k1 k1 k2,
             movzx r9d (byte (indexed rcx rax 1 0)),
-            kmovq k2 r9,
-            kandq k1 k1 k2,
-            kmovq r9 k1,
+            kmovw k2 r9,
+            kandw k1 k1 k2,
+            kmovw r9 k1,
             mov (indexed rdi rax 1 0) r9b,
             add r8 (imm 8),
             inc rax,

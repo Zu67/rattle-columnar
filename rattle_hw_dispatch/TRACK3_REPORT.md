@@ -17,7 +17,7 @@ All new files live under `rattle_hw_dispatch/`. `git diff main -- phase1/ phase2
 | Shared Level-5 spec (filter + masked project + wrapping reduce) | `candidates/specs/Lib.antt` |
 | Rattle candidates (scalar, branchless, AVX2 `asm fn`, AVX-512 `asm fn`, unroll 2/4, tiled, bounds-elim) | `candidates/*.rt`, `candidates/src/lib.rt` |
 | AnTT proofs / loop invariants / Architecture B tile proofs | `candidates/proofs/`, `candidates/*.antt` |
-| C/C++ microbenchmark kernels (`gcc`/`clang` `-O3`, target attributes) | `candidates/kernels.c`, `bench_kernels.c` |
+| C/C++ microbenchmark kernels (`gcc`/`clang` `-O3`, **per-ISA TUs**) | `candidates/kernels_{scalar,avx2,avx512f,avx512_vl_bw_dq,avx512_vbmi2,dispatch}.c` |
 | Track 4 schema | `metadata.py`, `candidates_manifest.json` |
 | CPUID probe + Python wrapper | `cpuid_probe.c`, `cpuid.py` |
 | Verified-only dispatcher + cache | `dispatcher.py` |
@@ -33,6 +33,16 @@ WHERE a > 100 AND c < 500 AND b IS NOT NULL
 ```
 
 Wrapping i64 arithmetic matches phase2/phase3 `wrapping_mul` / `wrapping_add`.
+
+### Trusted Computing Base
+
+`VerificationStatus.VERIFIED` applies only to proved Rattle `.rt`/`.antt` artifacts after `rattle theorem` **and** `rattle verdict` with `harness_exit == 0`. C kernels are **never** marked `verified`; they carry `c_kernel_status=unverified_c_baseline`.
+
+TCB (not in the proof): Python dispatcher, `cpuid_probe.c` (CPUID+XGETBV), C baselines, OS/kernel/compiler/libc/CPU, and the host `rattle` binary when status is `verified`.
+
+### ISA gating (ReviewBot P1)
+
+C kernels are compiled as **separate translation units** with file-level flags (`-mavx2 -mno-avx512*` for AVX2; `-mavx512f -mno-avx512vl/bw/dq` for `avx512f`). `objdump -d` of `hw_avx2` and scalar symbols must show **zero EVEX / zmm / k-masks** under both gcc and clang. Rattle `x86-64-v3` tiles use VEX `vmovdqu`/`vpand` (not EVEX `vmovdqu64 ymm`/`vpandq`). Rattle + C `avx512f` use `kmovw`/`kandw` (AVX-512F), not `kmovq`/`kandq` (BW).
 
 ---
 
@@ -104,6 +114,19 @@ Full benches (`results/bench_gcc.json`, `results/bench_clang.json`): **336 measu
 Workload: 10% NULL bits, remaining rows tuned so target selectivities are 1%, 12.5%, 50%, 90%. Repeats = 11, warmup = 2. Bytes in GB/s = `n * 24 + (n+7)/8` (columns a,b,c + bitmap).
 
 Raw JSON: `rattle_hw_dispatch/results/bench_gcc.json`, `bench_clang.json`.
+
+**Post-ISA-split (authoritative for AVX2):** `hw_avx2` is now a dedicated TU compiled `-mavx2 -mno-avx512*`. `objdump -d` shows VEX `c4 … vpbroadcastq %ymm` in `hw_avx2` and EVEX `62 … vmovdqu64 %zmm` + `kmovw` in `hw_avx512f` (gcc and clang). Tables 5.1–5.5 below were measured on the previous globally `-mavx512*`-compiled `.so` (AVX2 contained EVEX) and must **not** be used as AVX2-only numbers.
+
+Post-split full sweep (336 measurements × 2 compilers, every row `parity_ok: true`), CPUID+XGETBV gated:
+
+| compiler | n | sel | AVX2 ns/row | AVX-512F ns/row | 512/AVX2 | winner |
+|---|---:|---:|---:|---:|---:|---|
+| gcc | 4 096 | 1% | 0.231445 | 0.171143 | 0.739 | AVX-512F |
+| gcc | 16 777 216 | 12.5% | **2.369026** | 2.909430 | **1.228** | **AVX2** |
+| clang | 4 096 | 12.5% | **0.307617** | 0.310059 | **1.008** | **AVX2** |
+| clang | 262 144 | 1% | **0.553673** | 0.559799 | **1.011** | **AVX2** |
+
+AVX2 still wins some (n, selectivity, compiler) points after EVEX was removed. Track 4 must keep measuring.
 
 ### 5.1 AVX2 vs AVX-512 — GCC `-O3` (do not assume 512 always wins)
 
@@ -189,7 +212,7 @@ Same payload, unaligned pointers offset by 8 bytes. GCC sel 12.5%, 16 M: tiled
 - parity reject of a buggy AVX2 runner
 - cache hit, cache fallback when the winner is ISA-ineligible, cache invalidation on digest drift
 
-`python3 -m pytest rattle_hw_dispatch/tests -q` → **23 passed**.
+`python3 -m pytest rattle_hw_dispatch/tests -q` → **33 passed** (dispatcher fail-closed missing runner, on-disk `Lib.antt` mutation, gcc+clang `objdump -d` ISA gating, `hw_kernel_supported` CPUID).
 
 On this VM, `Dispatcher(..., require_verified=False)` with C runners picked `fpr_i64.fused_unroll2` for a 4096-row / ~12.5% smoke payload (empirical min among 12 eligible IDs; parity digest `715a740c16966dd7f2e2d6f435f5929b4b0dd25f3bdc76cbb6f09db0573d7dd7`). With `require_verified=True` and the current manifest, dispatch raises `NoEligibleCandidate` until host-box Rattle flips status.
 
@@ -210,7 +233,7 @@ Expected: empty.
 ## 8. Next steps (host box + Track 4)
 
 1. Install / point `RATTLE_BIN` at the evaluation-box `rattle`, run `verify_hw_dispatch.py --rattle-only`, paste **actual** theorem/verdict seconds into this report (do not copy numbers from phase3).
-2. `objdump -d` the verdict harness and assert `vpcmpgtq`/`vmovmskpd` and `vpcmpltq`/`kandq` as in `phase3/verify_pass2.py`.
+2. `objdump -d` the verdict harness and assert VEX `vpcmpgtq`/`vmovmskpd`/`vmovdqu` and AVX-512F `vpcmpltq`/`kandw`/`kmovw` as in `phase3/verify_pass2.py` (updated mnemonics).
 3. Negative mutations of `fused_scalar_ref` / `avx2_pred_tile` / `avx512_pred_tile` (phase3 style) once theorem is in the loop.
 4. Track 4 can consume `candidates_manifest.json` + `CandidateRecord`; treat `spec_sha256` as immutable.
 5. NEON: see `ARM_NEON_FEASIBILITY.md`. No NEON rows were added to the manifest (no AArch64 host, no upstream AArch64 backend).

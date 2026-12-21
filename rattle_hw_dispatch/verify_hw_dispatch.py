@@ -13,6 +13,7 @@ is recorded as pending_host_rattle with the exact command to run on the host box
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -27,14 +28,20 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO))
 
-from rattle_hw_dispatch.c_kernels import compile_kernels, load_kernels, run_c_kernel
-from rattle_hw_dispatch.cpuid import probe_host
+from rattle_hw_dispatch.c_kernels import compile_bench, compile_kernels, load_kernels, run_c_kernel
+from rattle_hw_dispatch.cpuid import CpuProfile, probe_host
 from rattle_hw_dispatch.dispatcher import Dispatcher
+from rattle_hw_dispatch.isa_audit import (
+    audit_rattle_avx2_sources,
+    audit_rattle_avx512f_sources,
+    audit_shared_object,
+)
 from rattle_hw_dispatch.metadata import (
-    KERNEL_FILTER_PROJECT_REDUCE_I64,
+    CANDIDATES_DIR,
     MANIFEST_PATH,
-    SPEC_PATH,
+    TRUSTED_COMPUTING_BASE,
     VerificationStatus,
+    artifact_sha256_map,
     default_candidates,
     dump_manifest,
     load_manifest,
@@ -113,19 +120,36 @@ def make_payload(n: int, seed: int = 1, sel: float = 0.25, null_rate: float = 0.
     return a, b, c, bytes(bv)
 
 
+def kernel_runtime_ok(cpu: CpuProfile, sym: str) -> bool:
+    """Exact per-variant CPUID flags AND XCR0 OS-enabled state. Not /proc/cpuinfo."""
+    if sym == "avx2":
+        return cpu.has("avx2") and cpu.os_avx
+    if sym == "avx512f":
+        return cpu.has("avx512f") and cpu.os_avx512
+    if sym == "avx512vl_bw_dq":
+        return (
+            cpu.has_all(("avx512f", "avx512vl", "avx512bw", "avx512dq"))
+            and cpu.os_avx512
+        )
+    if sym == "avx512_vbmi2":
+        return (
+            cpu.has_all(("avx512f", "avx512vl", "avx512bw", "avx512dq", "avx512_vbmi2"))
+            and cpu.os_avx512
+        )
+    return True
+
+
 def run_c_parity(lib, cpu, sizes) -> list[dict]:
     rows = []
-    simd_skip = []
-    if not cpu.has("avx2"):
-        simd_skip.extend(["avx2"])
-    if not cpu.has("avx512f"):
-        simd_skip.extend(["avx512f", "avx512vl_bw_dq", "avx512_vbmi2"])
     for n in sizes:
         a, b, c, bv = make_payload(n, seed=n, sel=0.25)
         ref = filter_project_reduce(a, b, c, bv)
         for sym in C_SYMBOLS:
-            if sym in simd_skip:
+            if not kernel_runtime_ok(cpu, sym):
                 rows.append({"n": n, "symbol": sym, "status": "skipped_cpuid"})
+                continue
+            if hasattr(lib, "hw_kernel_supported") and not lib.hw_kernel_supported(sym.encode("ascii")):
+                rows.append({"n": n, "symbol": sym, "status": "skipped_hw_kernel_supported"})
                 continue
             got = run_c_kernel(lib, sym, a, b, c, bv, unaligned=(sym == "unaligned_untiled"))
             ok = (
@@ -192,8 +216,22 @@ def run_rattle(work: Path) -> dict:
     )
     verdict_s = time.time() - t1
     rc = subprocess.run([bin_info["binary"]], check=False).returncode
+    artifacts = artifact_sha256_map(
+        [
+            crate / "specs" / "Lib.antt",
+            crate / "proofs" / "Lib.antt",
+            crate / "proofs" / "Invariants.antt",
+            crate / "proofs" / "PredTileAvx2.antt",
+            crate / "proofs" / "PredTileAvx512.antt",
+            crate / "src" / "lib.rt",
+            Path(bin_info["binary"]) if bin_info.get("binary") else crate,
+        ]
+    )
+    status = "verified" if rc == 0 else "failed"
+    if rc != 0:
+        status = "failed"
     return {
-        "status": "verified",
+        "status": status,
         "rattle_bin": str(rattle),
         "theorem_seconds": theorem_s,
         "verdict_seconds": verdict_s,
@@ -201,24 +239,8 @@ def run_rattle(work: Path) -> dict:
         "harness_timings": bin_info.get("timings"),
         "harness_exit": rc,
         "binary": bin_info.get("binary"),
+        "artifact_sha256": artifacts,
     }
-
-
-def compile_bench(cc: str, dest: Path) -> None:
-    cmd = [
-        cc,
-        "-O3",
-        "-mavx2",
-        "-mavx512f",
-        "-mavx512vl",
-        "-mavx512bw",
-        "-mavx512dq",
-        "-o",
-        str(dest),
-        str(HERE / "candidates" / "kernels.c"),
-        str(HERE / "candidates" / "bench_kernels.c"),
-    ]
-    subprocess.check_call(cmd)
 
 
 def main() -> None:
@@ -230,6 +252,11 @@ def main() -> None:
 
     audit = audit_forbidden_tokens()
     print(f"Trust audit PASSED: 0 forbidden tokens across {audit['files']} .rt/.antt files")
+    rattle_avx2 = audit_rattle_avx2_sources()
+    rattle_avx512 = audit_rattle_avx512f_sources()
+    if not rattle_avx2["ok"] or not rattle_avx512["ok"]:
+        raise AssertionError(f"Rattle ISA source audit failed: avx2={rattle_avx2} avx512={rattle_avx512}")
+    print("Rattle AVX2 VEX / AVX-512F kmovw source audit PASSED")
 
     spec_hash = spec_sha256_of_file()
     print(f"spec_sha256={spec_hash}")
@@ -246,24 +273,46 @@ def main() -> None:
         rattle_info = run_rattle(Path("/tmp/unused"))
         print("Rattle: pending_host_rattle (binary not installed on this VM)")
 
-    status = (
-        VerificationStatus.VERIFIED.value
-        if rattle_info.get("status") == "verified"
-        else VerificationStatus.PENDING_HOST_RATTLE.value
-    )
+    harness_ok = rattle_info.get("status") == "verified" and rattle_info.get("harness_exit") == 0
+    if rattle_info.get("status") == "pending_host_rattle":
+        status = VerificationStatus.PENDING_HOST_RATTLE.value
+    elif harness_ok:
+        status = VerificationStatus.VERIFIED.value
+    else:
+        status = VerificationStatus.FAILED.value
     records = default_candidates(spec_hash, status)
-    dump_manifest(records)
-    print(f"Wrote {MANIFEST_PATH} ({len(records)} candidates, status={status})")
+    proof_paths = [
+        CANDIDATES_DIR / "specs" / "Lib.antt",
+        CANDIDATES_DIR / "proofs" / "Lib.antt",
+        CANDIDATES_DIR / "proofs" / "Invariants.antt",
+        CANDIDATES_DIR / "proofs" / "PredTileAvx2.antt",
+        CANDIDATES_DIR / "proofs" / "PredTileAvx512.antt",
+        CANDIDATES_DIR / "src" / "lib.rt",
+        CANDIDATES_DIR / "harness" / "src" / "main.rt",
+    ]
+    artifacts = artifact_sha256_map(proof_paths)
+    source_artifacts = dict(artifacts)
+    artifacts.update(rattle_info.get("artifact_sha256") or {})
+    dump_manifest(records, artifact_sha256=source_artifacts)
+    print(f"Wrote {MANIFEST_PATH} ({len(records)} candidates, rattle_status={status})")
+    print("TCB:", "; ".join(TRUSTED_COMPUTING_BASE))
 
     if args.rattle_only:
         return
 
     parity = []
     benches = {}
+    isa_reports = {}
     for cc in ("gcc", "clang"):
         print(f"Compiling C kernels with {cc} -O3 ...")
         so = compile_kernels(cc)
         lib = load_kernels(so)
+        isa = audit_shared_object(so)
+        isa_reports[cc] = isa
+        print(f"ISA objdump audit ({cc}): ok={isa['ok']} checked={isa['checked']}")
+        if not isa["ok"]:
+            raise AssertionError(f"ISA objdump audit failed ({cc}): {isa}")
+        artifacts[str(so)] = hashlib.sha256(so.read_bytes()).hexdigest()
         sizes = (8, 64, 4096, 65536) if not args.quick else (8, 64, 4096)
         parity.extend({"compiler": cc, **row} for row in run_c_parity(lib, cpu, sizes))
         print(f"C parity OK ({cc}): {sum(1 for r in parity if r.get('compiler')==cc and r['status']=='ok')} cases")
@@ -272,6 +321,7 @@ def main() -> None:
             continue
         bench_bin = HERE / "candidates" / f"bench_kernels_{cc}"
         compile_bench(cc, bench_bin)
+        artifacts[str(bench_bin)] = hashlib.sha256(bench_bin.read_bytes()).hexdigest()
         cmd = [str(bench_bin), "--compiler", cc]
         if args.quick:
             cmd.append("--quick")
@@ -303,6 +353,7 @@ def main() -> None:
     a, b, c, bv = make_payload(4096, seed=7, sel=0.125)
     decision = disp.select(a, b, c, bv, empirical=True, repeats=3)
     print("Dispatcher decision:", decision)
+    dump_manifest(records, artifact_sha256=source_artifacts)
 
     result = {
         "vm": {
@@ -312,10 +363,15 @@ def main() -> None:
         },
         "spec_sha256": spec_hash,
         "trust_audit": audit,
+        "tcb": list(TRUSTED_COMPUTING_BASE),
+        "rattle_isa_source_audit": {"avx2": rattle_avx2, "avx512f": rattle_avx512},
+        "objdump_isa_audit": isa_reports,
         "rattle": rattle_info,
         "c_parity": parity,
         "benches": {k: {"compiler": v.get("compiler"), "host_avx2": v.get("host_avx2"),
-                         "host_avx512": v.get("host_avx512"), "n_measurements": len(v.get("measurements", []))}
+                         "host_avx512f": v.get("host_avx512f"),
+                         "host_os_avx512": v.get("host_os_avx512"),
+                         "n_measurements": len(v.get("measurements", []))}
                     for k, v in benches.items()},
         "dispatch": {
             "candidate_id": decision.candidate_id,

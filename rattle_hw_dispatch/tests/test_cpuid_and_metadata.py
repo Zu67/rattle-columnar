@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from rattle_hw_dispatch.cpuid import probe_procfs, _parse_cpuinfo_flags
-from rattle_hw_dispatch.metadata import TARGET_ISAS, spec_sha256_of_file
+from rattle_hw_dispatch.metadata import TARGET_ISAS, TRUSTED_COMPUTING_BASE, spec_sha256_of_file
 from rattle_hw_dispatch.reference import filter_project_reduce, wrap64
 
 
@@ -58,3 +58,8 @@ def test_spec_file_hashes_if_present():
     if SPEC_PATH.exists() and SPEC_PATH.stat().st_size > 0:
         h = spec_sha256_of_file()
         assert len(h) == 64
+
+
+def test_tcb_is_documented():
+    assert any("cpuid_probe.c" in item for item in TRUSTED_COMPUTING_BASE)
+    assert any("unverified_c_baseline" in item for item in TRUSTED_COMPUTING_BASE)

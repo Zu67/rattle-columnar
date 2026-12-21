@@ -9,14 +9,13 @@
  */
 #define _GNU_SOURCE
 #include "kernels.h"
+#include "../cpuid_probe.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <inttypes.h>
-
-extern int hw_cpuid_probe(void *out); /* optional; not required */
 
 static double now_ns(void) {
     struct timespec ts;
@@ -96,52 +95,32 @@ static double median(double *v, int n) {
 typedef struct NamedKernel {
     const char *name;
     kernel_fn fn;
-    int needs_avx2;
-    int needs_avx512;
 } NamedKernel;
 
 static NamedKernel g_kernels[] = {
-    {"scalar_ref", hw_scalar_ref, 0, 0},
-    {"scalar_bounds_checked", hw_scalar_bounds_checked_n, 0, 0},
-    {"scalar_bounds_elim", hw_scalar_bounds_elim, 0, 0},
-    {"branchless", hw_branchless, 0, 0},
-    {"fused_unroll2", hw_fused_unroll2, 0, 0},
-    {"fused_unroll4", hw_fused_unroll4, 0, 0},
-    {"aligned_tiled", hw_aligned_tiled, 0, 0},
-    {"unaligned_untiled", hw_unaligned_untiled, 0, 0},
-    {"avx2", hw_avx2, 1, 0},
-    {"avx512f", hw_avx512f, 0, 1},
-    {"avx512vl_bw_dq", hw_avx512vl_bw_dq, 0, 1},
-    {"avx512_vbmi2", hw_avx512_vbmi2, 0, 1},
+    {"scalar_ref", hw_scalar_ref},
+    {"scalar_bounds_checked", hw_scalar_bounds_checked_n},
+    {"scalar_bounds_elim", hw_scalar_bounds_elim},
+    {"branchless", hw_branchless},
+    {"fused_unroll2", hw_fused_unroll2},
+    {"fused_unroll4", hw_fused_unroll4},
+    {"aligned_tiled", hw_aligned_tiled},
+    {"unaligned_untiled", hw_unaligned_untiled},
+    {"avx2", hw_avx2},
+    {"avx512f", hw_avx512f},
+    {"avx512vl_bw_dq", hw_avx512vl_bw_dq},
+    {"avx512_vbmi2", hw_avx512_vbmi2},
 };
 
-static int host_avx2 = 0;
-static int host_avx512 = 0;
+static CpuFeatures g_cpu;
 
 static void detect_host_isa(void) {
-    FILE *f = fopen("/proc/cpuinfo", "r");
-    if (!f) {
-        return;
-    }
-    char line[4096];
-    while (fgets(line, sizeof line, f)) {
-        if (strncmp(line, "flags", 5) == 0) {
-            host_avx2 = strstr(line, " avx2 ") != NULL || strstr(line, " avx2\n") != NULL;
-            host_avx512 = strstr(line, " avx512f ") != NULL || strstr(line, " avx512f\n") != NULL;
-            break;
-        }
-    }
-    fclose(f);
+    memset(&g_cpu, 0, sizeof(g_cpu));
+    (void)hw_cpuid_probe(&g_cpu);
 }
 
 static int kernel_ok(const NamedKernel *k) {
-    if (k->needs_avx2 && !host_avx2) {
-        return 0;
-    }
-    if (k->needs_avx512 && !host_avx512) {
-        return 0;
-    }
-    return 1;
+    return hw_kernel_supported(k->name);
 }
 
 int main(int argc, char **argv) {
@@ -169,8 +148,14 @@ int main(int argc, char **argv) {
 
     printf("{\n");
     printf("  \"compiler\": \"%s\",\n", compiler);
-    printf("  \"host_avx2\": %s,\n", host_avx2 ? "true" : "false");
-    printf("  \"host_avx512\": %s,\n", host_avx512 ? "true" : "false");
+    printf("  \"host_avx2\": %s,\n", g_cpu.avx2 ? "true" : "false");
+    printf("  \"host_avx512f\": %s,\n", g_cpu.avx512f ? "true" : "false");
+    printf("  \"host_avx512vl\": %s,\n", g_cpu.avx512vl ? "true" : "false");
+    printf("  \"host_avx512bw\": %s,\n", g_cpu.avx512bw ? "true" : "false");
+    printf("  \"host_avx512dq\": %s,\n", g_cpu.avx512dq ? "true" : "false");
+    printf("  \"host_avx512_vbmi2\": %s,\n", g_cpu.avx512_vbmi2 ? "true" : "false");
+    printf("  \"host_os_avx\": %s,\n", g_cpu.os_avx ? "true" : "false");
+    printf("  \"host_os_avx512\": %s,\n", g_cpu.os_avx512 ? "true" : "false");
     printf("  \"null_rate\": %.3f,\n", null_rate);
     printf("  \"repeats\": %d,\n", repeats);
     printf("  \"warmup\": %d,\n", warmup);

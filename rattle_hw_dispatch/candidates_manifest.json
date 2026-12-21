@@ -2,6 +2,23 @@
   "schema_version": 1,
   "kernel": "filter_project_reduce_i64",
   "spec_path": "rattle_hw_dispatch/candidates/specs/Lib.antt",
+  "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+  "tcb": [
+    "Python dispatcher (rattle_hw_dispatch/dispatcher.py)",
+    "Native CPUID+XGETBV probe (rattle_hw_dispatch/cpuid_probe.c)",
+    "C microbenchmark kernels (unverified_c_baseline; not proved)",
+    "OS/kernel, compiler, libc, and the physical CPU",
+    "Host rattle binary (only when verification_status=verified)"
+  ],
+  "artifact_sha256": {
+    "rattle_hw_dispatch/candidates/specs/Lib.antt": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+    "rattle_hw_dispatch/candidates/proofs/Lib.antt": "44e76969ed13ab0e23fa14a9af76a7004ca26abb1b7ebb5d2270b94e65158e00",
+    "rattle_hw_dispatch/candidates/proofs/Invariants.antt": "cfad4baf5f742521646464c2215ad90c120bc37013018e56d15240c8cc66dc7d",
+    "rattle_hw_dispatch/candidates/proofs/PredTileAvx2.antt": "1a4fbca449f888ab4edb2549438335677d060ecb62a6af833286d6c2d1aa0b6d",
+    "rattle_hw_dispatch/candidates/proofs/PredTileAvx512.antt": "ee31cf00637af1d4b8db8cbafc98dd5a1e2f2424bcec9cade7c8df7d54978711",
+    "rattle_hw_dispatch/candidates/src/lib.rt": "ddb92ec6f1dd2550bf03c6af1e9515f70647361cee0766f9d91befd5f510f7c6",
+    "rattle_hw_dispatch/candidates/harness/src/main.rt": "7108262c64f542b1a1775989fbc2573fa64423aa3c74357ed75e00091780e870"
+  },
   "candidates": [
     {
       "candidate_id": "fpr_i64.scalar_ref",
@@ -26,7 +43,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "scalar_ref",
-      "notes": "Readable scalar reference with per-row bounds/null checks."
+      "notes": "Readable scalar reference with per-row bounds/null checks.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.scalar_bounds_checked",
@@ -51,7 +69,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "scalar_bounds_checked",
-      "notes": "Runtime pointer/length/bitmap checks every call and row."
+      "notes": "Runtime pointer/length/bitmap checks every call and row.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.scalar_bounds_elim",
@@ -76,7 +95,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "scalar_bounds_elim",
-      "notes": "Requires-proven lengths; no per-row bounds or null re-checks."
+      "notes": "Requires-proven lengths; no per-row bounds or null re-checks.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.branchless",
@@ -101,7 +121,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "branchless",
-      "notes": "Bitmask / CMOV arithmetic; zero data-dependent inner-loop branches."
+      "notes": "Bitmask / CMOV arithmetic; zero data-dependent inner-loop branches.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.fused_unroll2",
@@ -126,7 +147,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "fused_unroll2",
-      "notes": "2x unrolled single-pass fused filter+project+reduce."
+      "notes": "2x unrolled single-pass fused filter+project+reduce.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.fused_unroll4",
@@ -151,7 +173,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "fused_unroll4",
-      "notes": "4x unrolled single-pass fused filter+project+reduce."
+      "notes": "4x unrolled single-pass fused filter+project+reduce.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.aligned_tiled",
@@ -176,7 +199,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "aligned_tiled",
-      "notes": "64-byte aligned L1-resident 512-row tiles with prefetch."
+      "notes": "64-byte aligned L1-resident 512-row tiles with prefetch.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.unaligned_untiled",
@@ -201,7 +225,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "unaligned_untiled",
-      "notes": "Unaligned pointers, no tiling/prefetch (alignment contrast)."
+      "notes": "Unaligned pointers, no tiling/prefetch (alignment contrast).",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.avx2",
@@ -229,7 +254,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "avx2",
-      "notes": "AVX2 4\u00d7i64 vpcmpgtq + vmovmskpd + ctz compact."
+      "notes": "Pure VEX AVX2 4\u00d7i64 vmovdqu/vpand/vpcmpgtq + vmovmskpd + ctz compact.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.avx512f",
@@ -257,7 +283,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "avx512f",
-      "notes": "AVX-512F 8\u00d7i64 k-masks + vpcompressq; no VL/BW/DQ requirement."
+      "notes": "AVX-512F 8\u00d7i64 kmovw/kandw + vpcompressq; no VL/BW/DQ requirement.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.avx512vl_bw_dq",
@@ -288,7 +315,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "avx512vl_bw_dq",
-      "notes": "Same kernel compiled with -mavx512vl -mavx512bw -mavx512dq."
+      "notes": "Same kernel compiled with -mavx512vl -mavx512bw -mavx512dq.",
+      "c_kernel_status": "unverified_c_baseline"
     },
     {
       "candidate_id": "fpr_i64.avx512_vbmi2",
@@ -320,7 +348,8 @@
       ],
       "verification_status": "pending_host_rattle",
       "c_symbol": "avx512_vbmi2",
-      "notes": "Matches Rattle processor x86-64-v4+vbmi2+vnni+vpopcntdq."
+      "notes": "Matches Rattle processor x86-64-v4+vbmi2+vnni+vpopcntdq.",
+      "c_kernel_status": "unverified_c_baseline"
     }
   ]
 }
