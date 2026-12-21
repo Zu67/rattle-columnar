@@ -47,16 +47,35 @@ class AstReport:
 
 
 def strip_rattle_comments(src: str) -> str:
-    """Strip `/* ... */` block comments and `// ...` line comments.
+    """Strip nested `/* ... */` block comments and `// ...` line comments.
 
-    String literals are preserved so a `//` inside quotes is not treated as a
-    comment. Replacing comments with a space prevents accidental token glue.
+    Rattle block comments nest (`/* /* inner */ outer */`). A depth-counting
+    scanner is required: a naive first-`*/` stripper would leave `outer */`
+    (or a hidden locked `ensures`) in the token stream. String literals are
+    preserved so a `//` inside quotes is not treated as a comment. Comments
+    are replaced with a space (newlines kept) to avoid accidental token glue.
     """
     out: list[str] = []
     i = 0
     n = len(src)
     in_str = False
+    block_depth = 0
     while i < n:
+        if block_depth > 0:
+            if src.startswith("/*", i):
+                block_depth += 1
+                i += 2
+                continue
+            if src.startswith("*/", i):
+                block_depth -= 1
+                i += 2
+                if block_depth == 0:
+                    out.append(" ")
+                continue
+            if src[i] == "\n":
+                out.append("\n")
+            i += 1
+            continue
         ch = src[i]
         if in_str:
             out.append(ch)
@@ -74,12 +93,8 @@ def strip_rattle_comments(src: str) -> str:
             i += 1
             continue
         if ch == "/" and i + 1 < n and src[i + 1] == "*":
-            j = src.find("*/", i + 2)
-            if j < 0:
-                out.append(" ")
-                break
-            out.append(" ")
-            i = j + 2
+            block_depth = 1
+            i += 2
             continue
         if ch == "/" and i + 1 < n and src[i + 1] == "/":
             j = src.find("\n", i + 2)
@@ -303,6 +318,13 @@ def check_rattle_ast(source: str, spec_id: str, *, spec_root_override: Path | No
     if not contract_embedded(source, spec_id, spec_root_override=spec_root_override):
         reasons.append("locked requires/ensures contract missing or weakened")
     fns = tuple(_FN.findall(stripped))
+    kernel_name = _KERNEL_NAMES[spec_id]
+    n_kernel = sum(1 for n in fns if n == kernel_name)
+    if n_kernel > 1:
+        reasons.append(
+            f"duplicate kernel {kernel_name} definitions ({n_kernel}); "
+            "a locked copy followed by a weakened copy is rejected"
+        )
     if spec_id == FILTERED_AFFINE_ID and "filtered_affine_project_i64" not in fns:
         reasons.append("missing kernel filtered_affine_project_i64")
     if spec_id == MASKED_REDUCTION_ID and "masked_dot_i64" not in fns:

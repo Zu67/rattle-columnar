@@ -90,7 +90,6 @@ def put_winner(
         "extra": dict(entry.extra),
     }
     doc["entries"][entry.cache_key] = payload
-    doc["entries"][f"{winner.spec_id}|GLOBAL"] = payload
     save_cache(path, doc)
     return entry
 
@@ -110,9 +109,7 @@ def lookup(
         raise CacheError(
             f"cache provenance {doc['provenance']} does not match request {provenance}"
         )
-    raw = doc["entries"].get(signature.cache_key()) or doc["entries"].get(
-        f"{signature.spec_id}|GLOBAL"
-    )
+    raw = doc["entries"].get(signature.cache_key())
     if not raw:
         return None
     if raw["spec_lock_sha256"] != _lock_digest(spec_root):

@@ -157,6 +157,9 @@ class BenchResult:
     executable_sha256: str
     provenance: str
     workload_signature: Mapping[str, object]
+    compiler: str | None = None
+    compiler_version: str | None = None
+    compiler_flags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -220,3 +223,4 @@ class SearchReport:
     winner: BenchResult | None
     cache_path: str | None
     simulated: bool
+    native_compiler: Mapping[str, object] | None = None

@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from rattle_verified_search import SIMULATED_CI_LABEL
+from rattle_verified_search.bench.native import NATIVE_BASELINE_ID
 from rattle_verified_search.orchestrator import SearchConfig, run_search
 from rattle_verified_search.plugins.mock_ai import MockAIProvider
 from rattle_verified_search.plugins.protocol import AIStrategyPlugin
@@ -37,6 +38,11 @@ def test_search_affine_dry_run(work_dir: Path) -> None:
     assert any(x.startswith("ai_") and "fused_strength_reduced" in x for x in out.plugin_admitted)
     assert out.plugin_rejected
     assert any(row.cache_hit and row.parity_ok for row in out.reuse)
+    assert NATIVE_BASELINE_ID in [b.candidate_id for b in r.bench]
+    assert r.winner.candidate_id != NATIVE_BASELINE_ID
+    assert r.native_compiler is not None
+    assert r.native_compiler.get("compiler")
+    assert "-O3" in (r.native_compiler.get("flags") or [])
 
 
 def test_search_reduce_dry_run(work_dir: Path) -> None:
@@ -55,3 +61,21 @@ def test_search_reduce_dry_run(work_dir: Path) -> None:
     assert out.report.winner is not None
     assert out.report.winner.parity_ok
     assert len(out.report.negative_controls_rejected) == 3
+    assert NATIVE_BASELINE_ID in [b.candidate_id for b in out.report.bench]
+
+
+def test_work_dir_resolves_relative_paths(tmp_path: Path, monkeypatch) -> None:
+    """F-106: relative --work-dir must become absolute before live/dry-run."""
+    monkeypatch.chdir(tmp_path)
+    rel = Path("rel-work")
+    rel.mkdir()
+    cfg = SearchConfig(
+        spec_id=FILTERED_AFFINE_ID,
+        work_dir=rel,
+        cache_path=rel / "cache.json",
+        mode=VerifierMode.DRY_RUN_CI,
+        run_reuse=False,
+    )
+    assert cfg.work_dir.is_absolute()
+    assert cfg.cache_path.is_absolute()
+    assert cfg.work_dir == (tmp_path / "rel-work").resolve()

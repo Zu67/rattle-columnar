@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from rattle_verified_search import RATTLE_VERDICT_LABEL, SIMULATED_CI_LABEL
-from rattle_verified_search.bench.runner import bench_verified, pick_winner
+from rattle_verified_search.bench.runner import bench_native_baseline, bench_verified, pick_winner
 from rattle_verified_search.bench.workloads import generate_search_workloads
 from rattle_verified_search.cache.reuse import ReuseRow, evaluate_reuse
 from rattle_verified_search.cache.store import put_winner
@@ -43,6 +43,11 @@ class SearchConfig:
     spec_root: Path | None = None
     run_reuse: bool = True
     threads: int | None = None
+
+    def __post_init__(self) -> None:
+        # F-106: relative --work-dir must not break live rattle paths.
+        self.work_dir = Path(self.work_dir).resolve()
+        self.cache_path = Path(self.cache_path).resolve()
 
 
 @dataclass
@@ -109,6 +114,16 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
         seed=cfg.seed,
         spec_root=cfg.spec_root,
     )
+    native_row, native_cc = bench_native_baseline(
+        cfg.spec_id,
+        primary,
+        cfg.work_dir,
+        warmup=cfg.warmup,
+        trials=cfg.trials,
+        seed=cfg.seed,
+        spec_root=cfg.spec_root,
+    )
+    benches = list(benches) + [native_row]
     winner = pick_winner(benches)
     cache_path = None
     if winner is not None:
@@ -159,6 +174,7 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
         winner=winner,
         cache_path=cache_path,
         simulated=mode is VerifierMode.DRY_RUN_CI,
+        native_compiler=native_cc.as_dict(),
     )
     return SearchOutcome(
         report=report,

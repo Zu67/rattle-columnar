@@ -12,7 +12,13 @@ from rattle_verified_search.bench.oracle import check_acceptance_self_test
 from rattle_verified_search.orchestrator import SearchConfig, run_search
 from rattle_verified_search.plugins.mock_ai import MockAIProvider
 from rattle_verified_search.plugins.protocol import AIStrategyPlugin
-from rattle_verified_search.spec.lock import SpecIntegrityError, verify_spec_integrity, write_spec_lock
+from rattle_verified_search.spec.lock import (
+    SpecIntegrityError,
+    SpecLockSealedError,
+    verify_spec_integrity,
+    write_spec_lock,
+)
+from rattle_verified_search.verifier.dry_run import DRY_RUN_LIMITATION
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID, all_spec_ids
 from rattle_verified_search.types import VerifierMode
 
@@ -42,15 +48,33 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("verify-lock", help="Verify SpecLock hashes (nonzero exit on tamper)")
     v.add_argument("--spec-root", default=None)
 
-    sub.add_parser("write-lock", help="Rebuild SpecLock from current spec files (authors only)")
+    wl = sub.add_parser(
+        "write-lock",
+        help="Rebuild SpecLock from current spec files (authors only; refuses overwrite)",
+    )
+    wl.add_argument("--spec-root", default=None)
+    wl.add_argument(
+        "--force-reseal",
+        action="store_true",
+        help="overwrite an existing spec_lock.json (F-100; default is refuse)",
+    )
 
-    s = sub.add_parser("search", help="Run verified search for one or all specs")
+    s = sub.add_parser(
+        "search",
+        help="Run verified search for one or all specs",
+        epilog=DRY_RUN_LIMITATION,
+    )
     s.add_argument("--spec", default="all", help="spec id or 'all'")
     s.add_argument(
         "--verifier-mode",
         default="auto",
         choices=[m.value for m in VerifierMode],
-        help="auto|rattle|dry-run-ci (rattle NEVER fakes proofs)",
+        help=(
+            "auto|rattle|dry-run-ci. dry-run-ci verifies only the C twin "
+            "(c_twin_only) and AST/contract syntax; it cannot reject Rattle "
+            "body-semantics bugs. Only --verifier-mode=rattle verifies Rattle code. "
+            "rattle NEVER fakes proofs."
+        ),
     )
     s.add_argument("--work-dir", default=str(Path(PACKAGE_ROOT) / "work"))
     s.add_argument("--cache-path", default=str(Path(PACKAGE_ROOT) / "work" / "strategy_cache.json"))
@@ -80,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
             print("acceptance self-tests: ok")
             return 0
         if args.cmd == "write-lock":
-            lock = write_spec_lock()
+            lock = write_spec_lock(args.spec_root, force=args.force_reseal)
             print(json.dumps({"wrote": True, "files": lock.files}, indent=2))
             return 0
         if args.cmd == "search":
@@ -93,11 +117,13 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"unknown spec {spec_id}", file=sys.stderr)
                     return 2
                 threads = args.threads if args.threads is not None else default_thread_count()
+                work_dir = Path(args.work_dir).resolve()
+                cache_path = Path(args.cache_path).resolve()
                 out = run_search(
                     SearchConfig(
                         spec_id=spec_id,
-                        work_dir=Path(args.work_dir),
-                        cache_path=Path(args.cache_path),
+                        work_dir=work_dir,
+                        cache_path=cache_path,
                         mode=VerifierMode(args.verifier_mode),
                         warmup=args.warmup,
                         trials=args.trials,
@@ -108,18 +134,37 @@ def main(argv: list[str] | None = None) -> int:
                         threads=threads,
                     )
                 )
+                if out.report.simulated:
+                    print(DRY_RUN_LIMITATION, file=sys.stderr)
                 winner = out.report.winner.candidate_id if out.report.winner else None
                 all_results = list(out.report.verified) + list(out.report.rejected)
                 per_candidate = [v.report_fields() for v in all_results]
+                native_cc = dict(out.report.native_compiler or {})
+                bench_rows = [
+                    {
+                        "candidate_id": b.candidate_id,
+                        "p50_ns": b.stats.p50_ns,
+                        "gb_per_s": b.stats.gb_per_s,
+                        "parity_ok": b.parity_ok,
+                        "compiler": b.compiler,
+                        "compiler_version": b.compiler_version,
+                        "compiler_flags": list(b.compiler_flags),
+                        "provenance": b.provenance,
+                    }
+                    for b in out.report.bench
+                ]
                 payload = {
                     "spec_id": spec_id,
                     "mode": out.report.mode.value,
                     "provenance": out.report.provenance,
                     "simulated": out.report.simulated,
+                    "dry_run_limitation": DRY_RUN_LIMITATION if out.report.simulated else None,
                     "accepted": [v.candidate_id for v in out.report.verified],
                     "rejected": [v.candidate_id for v in out.report.rejected],
                     "negative_controls_rejected": list(out.report.negative_controls_rejected),
                     "winner": winner,
+                    "native_compiler": native_cc,
+                    "bench": bench_rows,
                     "plugin_admitted": list(out.plugin_admitted),
                     "plugin_rejected": list(out.plugin_rejected),
                     "candidates": per_candidate,
@@ -130,12 +175,13 @@ def main(argv: list[str] | None = None) -> int:
                             "id": r.reused_candidate_id,
                             "parity_ok": r.parity_ok,
                             "speedup_vs_scalar": r.speedup_vs_scalar,
+                            "notes": r.notes,
                         }
                         for r in out.reuse
                     ],
                 }
                 reports.append(payload)
-                md_path = Path(args.work_dir) / spec_id / "report.md"
+                md_path = work_dir / spec_id / "report.md"
                 md_path.parent.mkdir(parents=True, exist_ok=True)
                 lines = [
                     f"# Track 4 search report — `{spec_id}`",
@@ -144,7 +190,17 @@ def main(argv: list[str] | None = None) -> int:
                     f"- provenance: `{out.report.provenance}`",
                     f"- simulated: `{out.report.simulated}`",
                     f"- winner: `{winner}`",
-                    "",
+                ]
+                if out.report.simulated:
+                    lines += ["", f"> {DRY_RUN_LIMITATION}", ""]
+                if native_cc:
+                    flags = " ".join(str(x) for x in native_cc.get("flags") or ())
+                    lines += [
+                        f"- native baseline compiler: `{native_cc.get('compiler')}` "
+                        f"`{flags}` (`{native_cc.get('version')}`)",
+                        "",
+                    ]
+                lines += [
                     "| candidate | accepted | theorem_ok | verdict_ok | oracle_parity_ok | verification_scope | binary_sha256 |",
                     "|---|---|---|---|---|---|---|",
                 ]
@@ -153,6 +209,19 @@ def main(argv: list[str] | None = None) -> int:
                     lines.append(
                         f"| `{v.candidate_id}` | {v.accepted} | {v.theorem_ok} | "
                         f"{v.verdict_ok} | {v.oracle_parity_ok} | `{v.verification_scope}` | `{sha}` |"
+                    )
+                lines += [
+                    "",
+                    "## Bench (includes native GCC/Clang `-O3 -march=native` baseline)",
+                    "",
+                    "| candidate | p50_ns | GB/s | compiler | flags | provenance |",
+                    "|---|---|---|---|---|---|",
+                ]
+                for b in out.report.bench:
+                    flags = " ".join(b.compiler_flags) if b.compiler_flags else ""
+                    lines.append(
+                        f"| `{b.candidate_id}` | {b.stats.p50_ns:.0f} | {b.stats.gb_per_s:.3f} | "
+                        f"`{b.compiler or ''}` | `{flags}` | `{b.provenance}` |"
                     )
                 md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             print(json.dumps(reports, indent=2))

@@ -173,13 +173,18 @@ def generate_held_out_workloads(
     *,
     base_seed: int = 99_991,
 ) -> list[AffineWorkload | ReduceWorkload]:
-    """Fresh held-out shapes: different seeds, sizes, selectivities, entropy."""
-    configs = [
-        (4096, 0.05, 0.00, EntropyClass.RANDOM, base_seed + 1),
-        (8192, 0.20, 0.20, EntropyClass.SKEWED, base_seed + 2),
-        (16384, 0.80, 0.50, EntropyClass.TILED, base_seed + 3),
-        (8192, 0.05, 0.20, EntropyClass.RANDOM, base_seed + 4),
-    ]
+    """Held-out transfer set.
+
+    Workloads that share a structural feature signature with `SEARCH_WORKLOADS`
+    (size / selectivity bucket / null-rate bucket / entropy — not seed) can
+    reuse a cached winner. Distinct signatures must miss rather than fall
+    back to a GLOBAL catch-all.
+    """
+    configs: list[tuple[int, float, float, EntropyClass, int]] = []
+    for size, sel, null, ent, seed in SEARCH_WORKLOADS:
+        configs.append((size, sel, null, ent, base_seed + seed))
+    # One truly unseen shape — must NOT hit via GLOBAL.
+    configs.append((4096, 0.05, 0.00, EntropyClass.RANDOM, base_seed + 10_001))
     out: list[AffineWorkload | ReduceWorkload] = []
     for size, sel, null, ent, seed in configs:
         if spec_id == FILTERED_AFFINE_ID:

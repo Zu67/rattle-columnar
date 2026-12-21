@@ -21,6 +21,19 @@ def test_cli_verify_lock_ok() -> None:
     assert '"ok": true' in proc.stdout.lower() or '"ok": true' in proc.stdout
 
 
+def test_cli_write_lock_refuses_without_force_reseal() -> None:
+    proc = subprocess.run(
+        [sys.executable, "-m", "rattle_verified_search", "write-lock"],
+        cwd=str(REPO),
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    err = proc.stderr + proc.stdout
+    assert "force-reseal" in err
+    assert "refusing to overwrite" in err.lower() or "SpecLock" in err
+
+
 def test_cli_help() -> None:
     proc = subprocess.run(
         [sys.executable, "-m", "rattle_verified_search", "search", "--help"],
@@ -33,6 +46,8 @@ def test_cli_help() -> None:
     assert "dry-run-ci" in proc.stdout
     assert "rattle" in proc.stdout
     assert "--threads" in proc.stdout
+    blob = proc.stdout + proc.stderr
+    assert "cannot reject Rattle body-semantics" in blob or "c_twin_only" in blob
 
 
 def test_default_thread_count_is_capped() -> None:

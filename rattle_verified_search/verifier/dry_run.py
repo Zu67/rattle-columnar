@@ -1,9 +1,22 @@
-"""SIMULATED_CI_ONLY verifier: Rattle AST + reference-C differential.
+"""SIMULATED_CI_ONLY verifier: C-twin differential + AST/contract syntax.
+
+Dry-run mode verifies only the compiled C twin (`verification_scope="c_twin_only"`)
+and comment-stripped AST/contract syntax on the Rattle source. It cannot reject
+Rattle *body-semantics* bugs (a wrong loop that still embeds the locked
+`requires`/`ensures` will pass if its C twin matches the oracle). Only
+`--verifier-mode=rattle` (`rattle theorem` + `rattle verdict -O3` + op=1
+oracle parity) verifies Rattle code.
 
 Never mixed with real `rattle theorem` / `rattle verdict` results.
 """
 
 from __future__ import annotations
+
+DRY_RUN_LIMITATION = (
+    "dry-run-ci verifies only the C twin (c_twin_only) and AST/contract syntax; "
+    "it cannot reject Rattle body-semantics bugs — only --verifier-mode=rattle "
+    "verifies Rattle code"
+)
 
 import os
 import subprocess
@@ -25,23 +38,31 @@ from rattle_verified_search.verifier.assemble import assemble_rattle_crate, lock
 from rattle_verified_search.verifier.ast_check import check_invariants_antt, check_rattle_ast
 from rattle_verified_search.verifier.forbidden import scan_forbidden
 
-_GCC = os.environ.get("CC", "gcc")
-
-
 class DryRunError(Exception):
     pass
 
 
-def _compile_c(kernel: str, harness: Path, dest: Path) -> None:
+def _compile_c(
+    kernel: str,
+    harness: Path,
+    dest: Path,
+    *,
+    cc: str | None = None,
+    extra_cflags: tuple[str, ...] | None = None,
+) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
+    compiler = cc or os.environ.get("CC") or "gcc"
+    cflags = list(extra_cflags) if extra_cflags is not None else [
+        "-O3",
+        "-march=native",
+        "-std=c11",
+    ]
     with tempfile.TemporaryDirectory(prefix="rvs_cc_") as td:
         kpath = Path(td) / "kernel.c"
         kpath.write_text(kernel, encoding="utf-8")
         cmd = [
-            _GCC,
-            "-O3",
-            "-march=native",
-            "-std=c11",
+            compiler,
+            *cflags,
             "-Wall",
             "-Werror=implicit-function-declaration",
             "-o",
@@ -174,7 +195,7 @@ def dry_run_verify(
             accepted = False
             reasons.append("negative control rejected by differential (expected)")
 
-    reason = "; ".join(reasons) if reasons else "ok"
+    reason = DRY_RUN_LIMITATION + "; " + ("; ".join(reasons) if reasons else "ok")
     # Dry-run may accept a C twin, but that MUST NEVER be labeled as Rattle-verified.
     return VerifyResult(
         candidate_id=cid,

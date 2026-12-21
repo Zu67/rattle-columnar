@@ -194,6 +194,39 @@ def check_acceptance_self_test(spec_id: str, spec_root: Path | None = None) -> N
             raise AssertionError(f"reduce {out} != {st['expected_acc']}/{st['expected_ovf']}")
     else:
         raise KeyError(spec_id)
+    check_overflow_self_test(spec_id, spec_root, acc=acc)
+
+
+def check_overflow_self_test(
+    spec_id: str,
+    spec_root: Path | None = None,
+    *,
+    acc: dict | None = None,
+) -> None:
+    """F-105: locked `overflow_self_test` vectors must fire sticky i64 overflow."""
+    if acc is None:
+        acc = load_acceptance(spec_id, spec_root)
+    ov = acc.get("overflow_self_test")
+    if not ov:
+        raise AssertionError(f"{spec_id} missing overflow_self_test in acceptance.json")
+    if spec_id == FILTERED_AFFINE_ID:
+        out = filtered_affine_oracle(ov["a"], ov["b"], ov["c"], ov["b_valid"])
+        if out.count < 1:
+            raise AssertionError("overflow_self_test produced no matching rows")
+        if any(v != 0 for v in out.valid):
+            raise AssertionError(
+                f"overflow_self_test expected out_valid==0 (overflow), got {out.valid}"
+            )
+    elif spec_id == MASKED_REDUCTION_ID:
+        out = masked_dot_oracle(
+            ov["a"], ov["b"], ov["a_valid"], ov["b_valid"], ov["flags"]
+        )
+        if out.ovf != 1:
+            raise AssertionError(
+                f"overflow_self_test expected sticky ovf=1, got acc={out.acc} ovf={out.ovf}"
+            )
+    else:
+        raise KeyError(spec_id)
 
 
 def sha256_int_seq(xs: Sequence[int], width: int = 8) -> str:

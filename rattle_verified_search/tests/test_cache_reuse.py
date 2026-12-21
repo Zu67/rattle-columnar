@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from rattle_verified_search import SIMULATED_CI_LABEL
 from rattle_verified_search.bench.runner import bench_verified, pick_winner
-from rattle_verified_search.bench.workloads import generate_affine_workload, generate_held_out_workloads
+from rattle_verified_search.bench.workloads import (
+    SEARCH_WORKLOADS,
+    generate_affine_workload,
+    generate_held_out_workloads,
+)
 from rattle_verified_search.cache.reuse import evaluate_reuse
 from rattle_verified_search.cache.store import CacheError, lookup, put_winner
 from rattle_verified_search.candidates.generator import candidate_by_id
@@ -48,7 +53,10 @@ def test_cache_put_lookup_and_provenance_mix(work_dir: Path) -> None:
 
 def test_unseen_workload_reuse(work_dir: Path) -> None:
     verified = _verify_pair(work_dir)
-    wl = generate_affine_workload(size=4096, seed=11, selectivity=0.2, null_rate=0.2, entropy=EntropyClass.RANDOM)
+    size, sel, null, ent, _seed = SEARCH_WORKLOADS[0]
+    wl = generate_affine_workload(
+        size=size, seed=11, selectivity=sel, null_rate=null, entropy=ent
+    )
     benches = bench_verified(verified, FILTERED_AFFINE_ID, wl, warmup=1, trials=3, seed=1)
     winner = pick_winner(benches)
     cache = work_dir / "cache.json"
@@ -61,6 +69,7 @@ def test_unseen_workload_reuse(work_dir: Path) -> None:
         transform_tags=["unroll4"],
         provenance=SIMULATED_CI_LABEL,
     )
+    assert "GLOBAL" not in json.loads(cache.read_text())["entries"]
     rows = evaluate_reuse(
         FILTERED_AFFINE_ID,
         cache,
@@ -72,13 +81,64 @@ def test_unseen_workload_reuse(work_dir: Path) -> None:
     )
     assert rows
     hits = [r for r in rows if r.cache_hit]
-    assert hits, "expected GLOBAL or exact-key reuse on held-out workloads"
+    misses = [r for r in rows if not r.cache_hit]
+    assert hits, "held-out workloads sharing the search signature must hit"
     assert all(r.parity_ok for r in hits)
     assert any(r.speedup_vs_scalar is not None for r in hits)
+    assert misses, "a distinct structural family must miss (no GLOBAL fallback)"
+    assert all("no cache entry" in r.notes for r in misses)
 
 
-def test_held_out_workloads_vary_seed_size_entropy() -> None:
+def test_cache_sha256_mismatch_refuses_reuse(work_dir: Path) -> None:
+    """F-103: re-hash the executable on every cache hit; mismatch refuses reuse."""
+    verified = _verify_pair(work_dir)
+    size, sel, null, ent, _seed = SEARCH_WORKLOADS[0]
+    wl = generate_affine_workload(
+        size=size, seed=11, selectivity=sel, null_rate=null, entropy=ent
+    )
+    benches = bench_verified(verified, FILTERED_AFFINE_ID, wl, warmup=1, trials=3, seed=1)
+    winner = pick_winner(benches)
+    cache = work_dir / "cache.json"
+    put_winner(
+        cache,
+        winner,
+        wl.signature,
+        speedup_vs_scalar=1.0,
+        strategy_family="unrolled",
+        transform_tags=["unroll4"],
+        provenance=SIMULATED_CI_LABEL,
+    )
+    doc = json.loads(cache.read_text(encoding="utf-8"))
+    for entry in doc["entries"].values():
+        entry["executable_sha256"] = "00" * 32
+    cache.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    rows = evaluate_reuse(
+        FILTERED_AFFINE_ID,
+        cache,
+        work_dir,
+        mode=VerifierMode.DRY_RUN_CI,
+        provenance=SIMULATED_CI_LABEL,
+        warmup=1,
+        trials=3,
+        verified_by_id={v.candidate_id: v for v in verified if v.accepted},
+    )
+    hits = [r for r in rows if r.cache_hit]
+    assert hits
+    assert all("SHA-256 mismatch" in r.notes for r in hits)
+    assert all(not r.parity_ok for r in hits)
+
+
+def test_held_out_workloads_match_search_family_not_global() -> None:
     wls = generate_held_out_workloads(FILTERED_AFFINE_ID)
+    search_keys = {
+        generate_affine_workload(
+            size=size, seed=seed, selectivity=sel, null_rate=null, entropy=ent
+        ).signature.cache_key()
+        for size, sel, null, ent, seed in SEARCH_WORKLOADS
+    }
+    held_keys = [w.signature.cache_key() for w in wls]
+    assert search_keys <= set(held_keys)
+    assert any(k not in search_keys for k in held_keys)
     sizes = {w.n for w in wls}
     ents = {w.signature.entropy_class for w in wls}
     seeds = {w.signature.seed for w in wls}

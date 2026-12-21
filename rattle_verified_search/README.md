@@ -32,6 +32,9 @@ Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total
                     │  OR dry-run-ci (c_twin_only,         │
                     │     SIMULATED_CI_ONLY, never rattle) │
                     │  comment-stripped AST + C-twin diff  │
+                    │  dry-run CANNOT reject Rattle body   │
+                    │  semantics — only --verifier-mode=   │
+                    │  rattle verifies Rattle code         │
                     │  never --unproved, never .so         │
                     └──────────────┬───────────────────────┘
                                    │ survivors only
@@ -41,10 +44,12 @@ Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total
                     │  p50/p95/mean/95% bootstrap CI,      │
                     │  GB/s, Mrows/s, VmHWM, SHA-256       │
                     │  bit-for-bit vs locked oracle        │
+                    │  + native GCC/Clang -O3 -march=native│
                     └──────────────┬───────────────────────┘
                                    ▼
-                    Strategy cache ──► unseen-workload reuse
-                    (winner + exe SHA-256 + feature signature)
+                    Strategy cache ──► held-out reuse by
+                    structural signature (not GLOBAL);
+                    exe SHA-256 re-checked on every hit
 ```
 
 ## Security model (immutable-spec wall)
@@ -53,7 +58,7 @@ Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total
 2. **`verify_spec_integrity()` is mandatory** before verification and before benchmarking. Flipping one byte of a spec or harness raises `SpecIntegrityError` and the CLI exits non-zero.
 3. **Generators never see spec source.** They receive frozen `SpecMetadata` (ids + numeric constants such as `a > 100`, `c < 500`, `* 3`). They cannot rewrite acceptance criteria or the verifier.
 4. **Every candidate must embed the locked `requires` / `ensures` block verbatim.** Weakening `ensures { true }` is rejected by the AST/contract gate.
-5. **Proof shortcuts are banned** from the benchmark pool: `axiom`, `admit`, `sorry`, `postulate`, `unsafe`, `trusted`, `--unproved`, `extern "C"` `.so` images. Only `rattle theorem` + `rattle verdict -O3` + **op=1 oracle parity** executables may be labeled `rattle_verified=true`. Dry-run-ci is `verification_scope="c_twin_only"` / `rattle_verified=false` and can never stand in for Rattle source verification.
+5. **Proof shortcuts are banned** from the benchmark pool: `axiom`, `admit`, `sorry`, `postulate`, `unsafe`, `trusted`, `--unproved`, `extern "C"` `.so` images. Only `rattle theorem` + `rattle verdict -O3` + **op=1 oracle parity** executables may be labeled `rattle_verified=true`. Dry-run-ci is `verification_scope="c_twin_only"` / `rattle_verified=false` and can never stand in for Rattle source verification. **Dry-run verifies only the C twin plus AST/contract syntax; it cannot reject Rattle body-semantics bugs. Only `--verifier-mode=rattle` verifies Rattle code.**
 6. **Negative controls must fail.** If any `neg_*` candidate ever passes the gate, the search aborts with `AUDIT FAILED`.
 7. **Simulated and real results never mix.** Dry-run cache entries are labeled `SIMULATED_CI_ONLY`. A `RATTLE_VERDICT` run will not read or write that cache.
 
@@ -107,7 +112,12 @@ export PYTHONPATH=.
 # 1. SpecLock + acceptance oracle (must exit 0).
 python3 -m rattle_verified_search verify-lock
 
-# 2. Offline CI (this CloudAgent VM): AST + gcc -O3 differential + bench + cache + reuse.
+# write-lock refuses to overwrite spec_lock.json unless --force-reseal is passed.
+# python3 -m rattle_verified_search write-lock --force-reseal
+
+# 2. Offline CI (this CloudAgent VM): C-twin + AST/contract syntax only.
+#    Dry-run CANNOT reject Rattle body-semantics bugs; only --verifier-mode=rattle
+#    verifies Rattle code. Results stay labeled c_twin_only / SIMULATED_CI_ONLY.
 python3 -m rattle_verified_search search \
   --spec all \
   --verifier-mode=dry-run-ci \
@@ -146,7 +156,11 @@ git diff origin/main -- rattle_simd_lib/ rattle_simd_compress/ rattle_simd_perf/
 
 `rattle theorem` + `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` is invoked as an external subprocess. After both succeed, the compiled binary is exercised with `op=1` against killer vectors (empty, single-row, nulls, boundary thresholds, overflow) plus a random workload; bit-exact Python-oracle parity is required **before** `accepted=True`. The driver refuses `--unproved` and `.so` / `--image` in the argument list. Spec AnTT (`specs.antt`) and the locked `spec/*/invariants.antt` (with `{{CRATE}}` substituted) are passed as `--spec` / `--antt`, matching `phase1/rattle_driver.py` and `rattle_simd_lib/verify_simd_lib.py`. SpecLock also pins `verifier/proofs.py`, `candidates/contracts.py`, and `bench/oracle.py`.
 
-The live/dry-run runner writes per-candidate `theorem_ok`, `verdict_ok`, `oracle_parity_ok`, `binary_sha256`, and `verification_scope` into the JSON stdout and `{work-dir}/{spec}/report.md`. Dry-run-ci is the path that exercises full random workloads, SHA-256 C-twin parity, cache, and reuse on machines without rattle; those results stay labeled `c_twin_only`.
+The live/dry-run runner writes per-candidate `theorem_ok`, `verdict_ok`, `oracle_parity_ok`, `binary_sha256`, and `verification_scope` into the JSON stdout and `{work-dir}/{spec}/report.md`. Dry-run-ci is the path that exercises full random workloads, SHA-256 C-twin parity, cache, and reuse on machines without rattle; those results stay labeled `c_twin_only`. **Dry-run mode verifies only the C twin (`c_twin_only`) and AST/contract syntax — it cannot reject Rattle body-semantics bugs. Only `--verifier-mode=rattle` verifies Rattle code.** Relative `--work-dir` paths are resolved to absolute before live/dry-run runs.
+
+The bench table always includes a standalone native GCC/Clang `-O3 -march=native` baseline (`native_c_o3_march_native`) next to the search's scalar Rattle/C kernel, recording compiler binary, version, and flags. That native row is comparison-only and is never selected as the verified winner.
+
+Strategy-cache reuse keys on the structural feature signature (`spec|size|sel_bucket|null_bucket|entropy`, seed excluded) so held-out workloads in the same family hit; there is no `GLOBAL` fallback. On every cache hit the executable SHA-256 is re-hashed and a mismatch refuses reuse.
 
 ## Layout
 

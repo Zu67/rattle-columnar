@@ -8,7 +8,8 @@ from rattle_verified_search import SIMULATED_CI_LABEL, VERIFICATION_SCOPE_C_TWIN
 from rattle_verified_search.candidates.generator import candidate_by_id, generate_candidates
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID
 from rattle_verified_search.types import Candidate, VerifierMode
-from rattle_verified_search.verifier.ast_check import check_rattle_ast
+from rattle_verified_search.verifier.ast_check import check_rattle_ast, strip_rattle_comments
+from rattle_verified_search.verifier.dry_run import DRY_RUN_LIMITATION
 from rattle_verified_search.verifier.forbidden import scan_forbidden
 from rattle_verified_search.verifier.gate import VerifierError, resolve_mode, verify_candidate
 
@@ -80,6 +81,50 @@ def test_unrolled_and_sr_and_simd_pass(work_dir: Path) -> None:
         assert res.rattle_verified is False
 
 
+def test_nested_block_comment_hiding_ensures_is_rejected() -> None:
+    """`/* /* inner */ <locked ensures> */` must be fully stripped so a
+    naive first-`*/` comment stripper cannot leave the locked contract visible.
+    """
+    good = candidate_by_id(FILTERED_AFFINE_ID, "scalar_baseline").rattle_kernel
+    locked_ensures = """    ensures {
+        (result ≡ length (specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now)))
+        × (length out.new ≡ length out.old)
+        × (length out_valid.new ≡ length out_valid.old)
+        × (take result out.new ≡ specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now))
+        × (take result out_valid.new ≡ specs.fused_expected_valid a.now b.now c.now b_valid.now (length a.now))
+    }"""
+    assert locked_ensures in good
+    nested = good.replace(
+        locked_ensures,
+        "    ensures { true ≡ true }\n    /* /* inner */\n" + locked_ensures + "\n    */",
+    )
+    # Depth-counting stripper removes the whole nested comment, including
+    # the locked ensures that a naive first-`*/` stripper would leak.
+    stripped = strip_rattle_comments(nested)
+    assert "true ≡ true" in stripped
+    assert locked_ensures not in stripped
+    report = check_rattle_ast(nested, FILTERED_AFFINE_ID)
+    assert not report.ok
+    assert any("contract" in r or "weakened" in r or "ensures" in r for r in report.reasons)
+
+
+def test_duplicate_kernel_definitions_are_rejected() -> None:
+    """A locked copy followed by a weakened copy of the kernel must be REJECTED."""
+    good = candidate_by_id(FILTERED_AFFINE_ID, "scalar_baseline").rattle_kernel
+    locked_ensures = """    ensures {
+        (result ≡ length (specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now)))
+        × (length out.new ≡ length out.old)
+        × (length out_valid.new ≡ length out_valid.old)
+        × (take result out.new ≡ specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now))
+        × (take result out_valid.new ≡ specs.fused_expected_valid a.now b.now c.now b_valid.now (length a.now))
+    }"""
+    weak = good.replace(locked_ensures, "    ensures { true ≡ true }")
+    dup = good + "\n" + weak
+    report = check_rattle_ast(dup, FILTERED_AFFINE_ID)
+    assert not report.ok
+    assert any("duplicate kernel" in r for r in report.reasons)
+
+
 def test_comment_hidden_ensures_is_rejected() -> None:
     """Replacing kernel `ensures` with `true ≡ true` and hiding the locked
     contract inside `/* ... */` must be REJECTED by the AST gate."""
@@ -129,3 +174,13 @@ def test_dry_run_rejects_buggy_rattle_even_when_c_twin_is_valid(work_dir: Path) 
     assert res.verification_scope == VERIFICATION_SCOPE_C_TWIN
     assert res.rattle_verified is False
     assert not res.ast_ok
+    assert DRY_RUN_LIMITATION in res.reason
+    assert "cannot reject Rattle body-semantics" in res.reason
+
+
+def test_dry_run_limitation_is_on_every_result(work_dir: Path) -> None:
+    cand = candidate_by_id(FILTERED_AFFINE_ID, "scalar_baseline")
+    res = verify_candidate(cand, work_dir, VerifierMode.DRY_RUN_CI)
+    assert DRY_RUN_LIMITATION in res.reason
+    assert "c_twin_only" in DRY_RUN_LIMITATION
+    assert "cannot reject Rattle body-semantics bugs" in DRY_RUN_LIMITATION

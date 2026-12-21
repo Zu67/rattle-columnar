@@ -20,7 +20,14 @@ from rattle_verified_search.bench.stats import summarize_trials
 from rattle_verified_search.bench.workloads import AffineWorkload, ReduceWorkload
 from rattle_verified_search.spec.lock import sha256_file, verify_spec_integrity
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
+from rattle_verified_search.bench.native import (
+    NATIVE_BASELINE_ID,
+    NativeCompiler,
+    compile_native_baseline,
+)
 from rattle_verified_search.types import BenchResult, VerifyResult
+
+NATIVE_PROVENANCE = "NATIVE_C_O3_MARCH_NATIVE"
 
 
 class BenchError(Exception):
@@ -224,8 +231,66 @@ def bench_verified(
     return results
 
 
+def bench_native_baseline(
+    spec_id: str,
+    workload: AffineWorkload | ReduceWorkload,
+    work_dir: Path,
+    *,
+    warmup: int = 2,
+    trials: int = 7,
+    seed: int = 7,
+    spec_root: Path | None = None,
+) -> tuple[BenchResult, NativeCompiler]:
+    """F-101: standalone GCC/Clang -O3 -march=native one-pass C baseline."""
+    verify_spec_integrity(spec_root)
+    dest = work_dir / spec_id / NATIVE_BASELINE_ID / "kernel_bin"
+    compiler = compile_native_baseline(spec_id, dest, spec_root=spec_root)
+    payload = workload.to_bytes()
+    oracle = _oracle_bytes(spec_id, workload)
+    oracle_sha = hashlib.sha256(oracle).hexdigest()
+    got = run_once(dest, payload)
+    got_sha = hashlib.sha256(got).hexdigest()
+    if got != oracle:
+        raise BenchError(
+            f"AUDIT: native C baseline failed oracle parity "
+            f"(got sha={got_sha} oracle sha={oracle_sha})"
+        )
+    js = run_bench_json(dest, payload, warmup=warmup, trials=trials)
+    if js.get("label") != SIMULATED_CI_LABEL:
+        raise BenchError("native baseline harness missing SIMULATED_CI_ONLY timing label")
+    trials_ns = [float(x) for x in js["trials_ns"]]
+    rss = int(js.get("vmhwm_kb") or 0)
+    stats = summarize_trials(
+        trials_ns,
+        warmup=warmup,
+        bytes_touched=workload.bytes_touched(),
+        rows=workload.n,
+        peak_rss_kb=rss,
+        seed=seed,
+    )
+    result = BenchResult(
+        candidate_id=NATIVE_BASELINE_ID,
+        spec_id=spec_id,
+        stats=stats,
+        output_sha256=got_sha,
+        oracle_sha256=oracle_sha,
+        parity_ok=True,
+        executable_sha256=sha256_file(dest),
+        provenance=NATIVE_PROVENANCE,
+        workload_signature=workload.signature.as_dict(),
+        compiler=Path(compiler.binary).name,
+        compiler_version=compiler.version,
+        compiler_flags=compiler.flags,
+    )
+    return result, compiler
+
+
 def pick_winner(results: list[BenchResult]) -> BenchResult | None:
-    ok = [r for r in results if r.parity_ok]
+    ok = [
+        r
+        for r in results
+        if r.parity_ok and r.candidate_id != NATIVE_BASELINE_ID
+    ]
     if not ok:
         return None
     return min(ok, key=lambda r: (r.stats.p50_ns, r.candidate_id))

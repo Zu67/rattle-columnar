@@ -176,13 +176,49 @@ def verify_spec_integrity(root: str | Path | None = None) -> SpecLock:
     return lock
 
 
-def write_spec_lock(root: str | Path | None = None) -> SpecLock:
+class SpecLockSealedError(SpecIntegrityError):
+    """Raised when write-lock would overwrite an existing sealed SpecLock."""
+
+    def __init__(self, message: str, *, mismatches: tuple[str, ...] = ()) -> None:
+        super().__init__(message, mismatches=mismatches)
+        self.exit_code = 2
+
+
+def _lock_diff(existing: Mapping[str, str], proposed: Mapping[str, str]) -> list[str]:
+    lines: list[str] = []
+    for rel in sorted(set(existing) | set(proposed)):
+        old = existing.get(rel)
+        new = proposed.get(rel)
+        if old == new:
+            continue
+        if old is None:
+            lines.append(f"{rel}: NEW {new}")
+        elif new is None:
+            lines.append(f"{rel}: REMOVED (was {old})")
+        else:
+            lines.append(f"{rel}: {old} -> {new}")
+    return lines
+
+
+def write_spec_lock(root: str | Path | None = None, *, force: bool = False) -> SpecLock:
     """Rebuild the committed manifest from the current locked files.
 
     Used only when authoring the spec wall itself, never by candidate generators.
+    Refuses to overwrite an existing `spec_lock.json` unless `force=True`
+    (`--force-reseal`).
     """
     files = compute_file_hashes(root)
-    payload = canonical_lock_payload(files)
     path = spec_lock_path(root)
+    if path.is_file() and not force:
+        existing = load_spec_lock(root)
+        diff = _lock_diff(existing.files, files)
+        detail = "\n  ".join(diff) if diff else "(no hash changes; lock is already sealed)"
+        raise SpecLockSealedError(
+            f"refusing to overwrite existing SpecLock at {path}. "
+            "Pass --force-reseal to reseal the immutable wall.\n  "
+            + detail,
+            mismatches=tuple(diff),
+        )
+    payload = canonical_lock_payload(files)
     path.write_text(json.dumps(payload, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     return SpecLock(algorithm=payload["algorithm"], files=payload["files"], notes=payload["notes"])

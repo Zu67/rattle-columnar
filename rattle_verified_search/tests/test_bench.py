@@ -9,7 +9,8 @@ from rattle_verified_search.bench.oracle import (
     filtered_affine_oracle,
     masked_dot_oracle,
 )
-from rattle_verified_search.bench.runner import bench_verified, pick_winner
+from rattle_verified_search.bench.native import NATIVE_BASELINE_ID, NATIVE_FLAGS
+from rattle_verified_search.bench.runner import bench_native_baseline, bench_verified, pick_winner
 from rattle_verified_search.bench.stats import bootstrap_mean_ci, percentile, summarize_trials
 from rattle_verified_search.bench.workloads import generate_affine_workload, generate_reduce_workload
 from rattle_verified_search.candidates.generator import candidate_by_id
@@ -67,3 +68,20 @@ def test_bench_parity_and_randomized_order(work_dir: Path) -> None:
     assert winner is not None
     assert winner.stats.peak_rss_kb >= 0
     assert winner.stats.p50_ns > 0
+
+
+def test_native_o3_march_native_baseline(work_dir: Path) -> None:
+    """F-101: standalone GCC/Clang -O3 -march=native baseline vs locked oracle."""
+    wl = generate_affine_workload(
+        size=2048, seed=9, selectivity=0.2, null_rate=0.2, entropy=EntropyClass.RANDOM
+    )
+    row, cc = bench_native_baseline(
+        FILTERED_AFFINE_ID, wl, work_dir, warmup=1, trials=3, seed=9
+    )
+    assert row.candidate_id == NATIVE_BASELINE_ID
+    assert row.parity_ok
+    assert row.compiler
+    assert cc.version
+    assert tuple(row.compiler_flags) == NATIVE_FLAGS
+    assert "-O3" in row.compiler_flags and "-march=native" in row.compiler_flags
+    assert pick_winner([row]) is None, "native baseline must not win the search"

@@ -1,7 +1,7 @@
 {
   "algorithm": "sha256",
   "files": {
-    "bench/oracle.py": "d301e05a2620ba4ab5972b29e89369718fce9ca72e6b1aa5014a4a7d2a083213",
+    "bench/oracle.py": "afcb596de19b80649618f1f0326a5c5d548cb350679d71ce10dea6763ae1387d",
     "candidates/contracts.py": "3bd89fe5daafec5c0f8a33dce75fb8af3cf294be98c39a403bfdb218a7b372a0",
     "filtered_affine/acceptance.json": "d99b50c4ec3dfb14b671368a49a5a8f90a1f5baf057eb4fb04d91f7200df948d",
     "filtered_affine/c_harness.c": "d7fac1ea7157a9ded48a3773ec9b8a8349b007caa415e673c70625a8ac8a9ed5",

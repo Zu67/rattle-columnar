@@ -14,7 +14,7 @@ from pathlib import Path
 from rattle_verified_search.bench.runner import bench_verified, pick_winner
 from rattle_verified_search.bench.workloads import generate_held_out_workloads
 from rattle_verified_search.candidates.generator import candidate_by_id, generate_candidates
-from rattle_verified_search.spec.lock import verify_spec_integrity
+from rattle_verified_search.spec.lock import sha256_file, verify_spec_integrity
 from rattle_verified_search.types import VerifierMode, VerifyResult
 from rattle_verified_search.verifier.gate import verify_candidate
 from rattle_verified_search.cache.store import lookup
@@ -79,6 +79,24 @@ def evaluate_reuse(
                     speedup_vs_scalar=None,
                     p50_ns=None,
                     notes="cached strategy failed re-verification",
+                )
+            )
+            continue
+        exe_path = Path(w_res.executable_path) if w_res.executable_path else None
+        got_sha = sha256_file(exe_path) if exe_path and exe_path.is_file() else None
+        if got_sha != hit.executable_sha256:
+            rows.append(
+                ReuseRow(
+                    cache_hit=True,
+                    cache_key=wl.signature.cache_key(),
+                    reused_candidate_id=hit.winner_candidate_id,
+                    parity_ok=False,
+                    speedup_vs_scalar=None,
+                    p50_ns=None,
+                    notes=(
+                        "cached executable SHA-256 mismatch; refusing reuse "
+                        f"(cached={hit.executable_sha256} got={got_sha})"
+                    ),
                 )
             )
             continue
