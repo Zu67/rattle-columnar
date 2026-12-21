@@ -192,20 +192,16 @@ _AFFINE_SCALAR_C = """\
     return written;"""
 
 
-# Two-stage baseline: materialize the predicate, then compact-project.
-# Distinct from fused_streaming's single-pass filter+project.
-_AFFINE_TWOSTAGE_RT = """\
+# Fused streaming: still a single `while i` loop (locked invariants.antt
+# `loop-i` proves it) but structurally distinct from scalar_baseline — the
+# match is bound first, then the compacting write.
+_AFFINE_FUSED_RT = """\
     let n = a.len();
+    let mut written: usize = 0;
     let mut i: usize = 0;
     while i < n {
         let m = fused_row_matches(a[i], c[i], b_valid, i);
-        out_valid[i] = if m { 1u8 } else { 0u8 };
-        i = i + 1;
-    }
-    let mut written: usize = 0;
-    i = 0;
-    while i < n {
-        if out_valid[i] == 1u8 {
+        if m {
             let pair = checked_mul3_add_i64(a[i], b[i]);
             out[written] = pair.0;
             out_valid[written] = if pair.1 { 0u8 } else { 1u8 };
@@ -215,23 +211,15 @@ _AFFINE_TWOSTAGE_RT = """\
     }
     written"""
 
-_AFFINE_TWOSTAGE_C = """\
-    size_t nbytes = (n + 7u) / 8u;
-    uint8_t *pred = (uint8_t *)calloc(nbytes ? nbytes : 1, 1);
-    if (!pred) return 0;
-    for (size_t i = 0; i < n; i++) {
-        if (a[i] > 100 && c[i] < 500 && bitmap_valid(b_valid, i)) {
-            pred[i >> 3] = (uint8_t)(pred[i >> 3] | (uint8_t)(1u << (i & 7u)));
-        }
-    }
+_AFFINE_FUSED_C = """\
     size_t written = 0;
     for (size_t i = 0; i < n; i++) {
-        if (pred[i >> 3] & (uint8_t)(1u << (i & 7u))) {
+        int m = (a[i] > 100) && (c[i] < 500) && bitmap_valid(b_valid, i);
+        if (m) {
             int64_t val; int ov = checked_mul3_add(a[i], b[i], &val);
             out[written] = val; out_valid[written] = (uint8_t)(ov ? 0 : 1); written++;
         }
     }
-    free(pred);
     return written;"""
 
 _AFFINE_UNROLL_RT = """\
@@ -712,51 +700,35 @@ _RED_SCALAR_C = """\
     *acc_out = acc; return ovf ? 1 : 0;"""
 
 
-# Two-stage baseline: materialize selected products, then reduce in order.
-_RED_TWOSTAGE_RT = """\
+# Fused streaming reduction: single `while i` (locked loop-i) with the
+# selection bound first, distinct from scalar_baseline's direct `if`.
+_RED_FUSED_RT = """\
     let n = a.len();
     let mut acc: i64 = 0;
     let mut ovf: u8 = 0;
     let mut i: usize = 0;
     while i < n {
-        if bitmap_is_valid(a_valid, i) {
-            if bitmap_is_valid(b_valid, i) {
-                if (flags[i] & 1u8) != 0 {
-                    let (prod, o1) = a[i].overflowing_mul(b[i]);
-                    let (nacc, o2) = acc.overflowing_add(prod);
-                    acc = nacc;
-                    if o1 { ovf = 1; } else { if o2 { ovf = 1; } }
-                }
-            }
+        let sel = row_selected(a_valid, b_valid, flags, i);
+        if sel {
+            let (prod, o1) = a[i].overflowing_mul(b[i]);
+            let (nacc, o2) = acc.overflowing_add(prod);
+            acc = nacc;
+            if o1 { ovf = 1; } else { if o2 { ovf = 1; } }
         }
         i = i + 1;
     }
     (acc, ovf)"""
 
-_RED_TWOSTAGE_C = """\
-    int64_t *prods = (int64_t *)malloc((n ? n : 1) * sizeof(int64_t));
-    uint8_t *sel = (uint8_t *)malloc(n ? n : 1);
-    uint8_t *movf = (uint8_t *)malloc(n ? n : 1);
-    if (!prods || !sel || !movf) { free(prods); free(sel); free(movf); *acc_out = 0; return 1; }
-    for (size_t i = 0; i < n; i++) {
-        int s = bitmap_valid(a_valid, i) && bitmap_valid(b_valid, i) && (flags[i] & 1u);
-        sel[i] = (uint8_t)(s ? 1 : 0);
-        if (s) {
-            int64_t prod; movf[i] = (uint8_t)checked_mul(a[i], b[i], &prod);
-            prods[i] = prod;
-        } else {
-            movf[i] = 0;
-            prods[i] = 0;
-        }
-    }
+_RED_FUSED_C = """\
     int64_t acc = 0; int ovf = 0;
     for (size_t i = 0; i < n; i++) {
-        if (sel[i]) {
-            ovf |= (int)movf[i];
-            int64_t nacc; ovf |= checked_add(acc, prods[i], &nacc); acc = nacc;
+        int sel = bitmap_valid(a_valid, i) && bitmap_valid(b_valid, i) && (flags[i] & 1u);
+        if (sel) {
+            int64_t prod; ovf |= checked_mul(a[i], b[i], &prod);
+            int64_t nacc; ovf |= checked_add(acc, prod, &nacc);
+            acc = nacc;
         }
     }
-    free(prods); free(sel); free(movf);
     *acc_out = acc; return ovf ? 1 : 0;"""
 
 _RED_UNROLL_RT = """\
@@ -1050,12 +1022,10 @@ _RED_NEG_NULL_C = """\
 
 def _affine_candidates(meta: SpecMetadata) -> list[Candidate]:
     sid = meta.spec_id
-    fused_rt = _AFFINE_SCALAR_RT
-    fused_c = _AFFINE_SCALAR_C
     # tuple: (cid, fam, tags, tile, isa, valid, rt, csrc, inv, proof, uses_simd, proc)
     specs: list[tuple] = [
-        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar", "two_stage"), None, SimdIsa.NONE, True,
-         _affine_rattle(_AFFINE_TWOSTAGE_RT), _c_affine(_AFFINE_TWOSTAGE_C), None, None, False, None),
+        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar", "single_loop"), None, SimdIsa.NONE, True,
+         _affine_rattle(_AFFINE_SCALAR_RT), _c_affine(_AFFINE_SCALAR_C), None, None, False, None),
         ("unrolled_4x", StrategyFamily.UNROLLED, ("unroll4",), None, SimdIsa.NONE, True,
          _affine_rattle(AFFINE_UNROLL4_BODY_RT, extra_helpers=AFFINE_STEP_HELPER_RT), _c_affine(_AFFINE_UNROLL_C),
          None, AFFINE_STEP_PROOF, False, None),
@@ -1070,7 +1040,7 @@ def _affine_candidates(meta: SpecMetadata) -> list[Candidate]:
          _affine_rattle(affine_tiled_body_rt(TILE_LARGE), extra_helpers=AFFINE_TILE_HELPER_RT), _c_affine(_affine_tiled_c(TILE_LARGE)),
          AFFINE_TILED_INV, AFFINE_TILED_PROOF, False, None),
         ("fused_streaming", StrategyFamily.FUSED, ("fused", "streaming"), None, SimdIsa.NONE, True,
-         _affine_rattle(fused_rt), _c_affine(fused_c), None, None, False, None),
+         _affine_rattle(_AFFINE_FUSED_RT), _c_affine(_AFFINE_FUSED_C), None, None, False, None),
         ("unfused_materialized", StrategyFamily.UNFUSED, ("unfused", "materialize_pred"), None, SimdIsa.NONE, True,
          _affine_rattle(AFFINE_UNFUSED_BODY_RT, extra_helpers=AFFINE_UNFUSED_HELPERS_RT), _c_affine(_AFFINE_UNFUSED_C),
          AFFINE_UNFUSED_INV, AFFINE_UNFUSED_PROOF, False, None),
@@ -1106,8 +1076,8 @@ def _affine_candidates(meta: SpecMetadata) -> list[Candidate]:
 def _reduce_candidates(meta: SpecMetadata) -> list[Candidate]:
     sid = meta.spec_id
     specs: list[tuple] = [
-        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar", "two_stage"), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_TWOSTAGE_RT), _c_reduce(_RED_TWOSTAGE_C), None, None, False, None),
+        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar", "single_loop"), None, SimdIsa.NONE, True,
+         _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
         ("unrolled_4x", StrategyFamily.UNROLLED, ("unroll4",), None, SimdIsa.NONE, True,
          _reduce_rattle(REDUCE_UNROLL4_BODY_RT, extra_helpers=REDUCE_STEP_HELPER_RT), _c_reduce(_RED_UNROLL_C),
          None, REDUCE_STEP_PROOF, False, None),
@@ -1122,7 +1092,7 @@ def _reduce_candidates(meta: SpecMetadata) -> list[Candidate]:
          _reduce_rattle(reduce_tiled_body_rt(TILE_LARGE), extra_helpers=REDUCE_TILE_HELPER_RT), _c_reduce(_red_tiled_c(TILE_LARGE)),
          REDUCE_TILED_INV, REDUCE_TILED_PROOF, False, None),
         ("fused_streaming", StrategyFamily.FUSED, ("fused", "streaming"), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
+         _reduce_rattle(_RED_FUSED_RT), _c_reduce(_RED_FUSED_C), None, None, False, None),
         ("unfused_materialized", StrategyFamily.UNFUSED, ("unfused",), None, SimdIsa.NONE, True,
          _reduce_rattle(_RED_UNFUSED_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
         ("unrolled_4x_branchless_v3", StrategyFamily.UNROLLED, ("unroll4", "branchless", "x86-64-v3"), 4, SimdIsa.NONE, True,

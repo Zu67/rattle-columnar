@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from rattle_verified_search import RATTLE_VERDICT_LABEL, SIMULATED_CI_LABEL
-from rattle_verified_search.bench.runner import bench_native_baseline, bench_verified, pick_winner
-from rattle_verified_search.bench.workloads import generate_search_workloads
+from rattle_verified_search.bench.runner import (
+    bench_native_binaries,
+    bench_verified,
+    compile_all_native,
+    pick_winner,
+)
+from rattle_verified_search.bench.workloads import (
+    generate_bench_scale_workloads,
+    generate_search_workloads,
+)
 from rattle_verified_search.cache.reuse import ReuseRow, evaluate_reuse
 from rattle_verified_search.cache.store import put_winner
 from rattle_verified_search.candidates.generator import generate_candidates
@@ -24,6 +32,7 @@ from rattle_verified_search.types import (
 from rattle_verified_search import default_thread_count
 from rattle_verified_search.verifier.gate import (
     audit_negative_controls,
+    audit_scalar_baseline,
     is_audit_negative,
     resolve_mode,
     verify_candidate,
@@ -43,6 +52,7 @@ class SearchConfig:
     spec_root: Path | None = None
     run_reuse: bool = True
     threads: int | None = None
+    include_large_n: bool = True
 
     def __post_init__(self) -> None:
         # F-106: relative --work-dir must not break live rattle paths.
@@ -93,6 +103,7 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
             )
         )
     audit_negative_controls(verified, candidates)
+    audit_scalar_baseline(verified, mode=mode)
 
     accepted = [v for v in verified if v.accepted]
     rejected = [v for v in verified if not v.accepted]
@@ -105,33 +116,63 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
 
     workloads = list(generate_search_workloads(cfg.spec_id))
     primary = workloads[0]
-    benches = bench_verified(
-        accepted,
-        cfg.spec_id,
-        primary,
-        warmup=cfg.warmup,
-        trials=cfg.trials,
-        seed=cfg.seed,
-        spec_root=cfg.spec_root,
+    scale = (
+        list(generate_bench_scale_workloads(cfg.spec_id))
+        if cfg.include_large_n
+        else list(workloads)
     )
-    native_row, native_cc = bench_native_baseline(
-        cfg.spec_id,
-        primary,
-        cfg.work_dir,
-        warmup=cfg.warmup,
-        trials=cfg.trials,
-        seed=cfg.seed,
-        spec_root=cfg.spec_root,
+    native_compiled = compile_all_native(
+        cfg.spec_id, cfg.work_dir, spec_root=cfg.spec_root
     )
-    benches = list(benches) + [native_row]
-    winner = pick_winner(benches)
+    all_benches = []
+    for wl in scale:
+        all_benches.extend(
+            bench_verified(
+                accepted,
+                cfg.spec_id,
+                wl,
+                warmup=cfg.warmup,
+                trials=cfg.trials,
+                seed=cfg.seed,
+                spec_root=cfg.spec_root,
+            )
+        )
+        all_benches.extend(
+            bench_native_binaries(
+                native_compiled,
+                cfg.spec_id,
+                wl,
+                warmup=cfg.warmup,
+                trials=cfg.trials,
+                seed=cfg.seed,
+                spec_root=cfg.spec_root,
+            )
+        )
+    benches = all_benches
+    primary_benches = [
+        b for b in benches if dict(b.workload_signature).get("size") == primary.n
+        and b.workload_signature.get("selectivity_bucket") == primary.signature.selectivity_bucket
+    ]
+    # Fall back to signature cache_key match via size+entropy if buckets missing.
+    if not primary_benches:
+        primary_benches = [b for b in benches if b.workload_signature.get("size") == primary.n]
+    winner = pick_winner(primary_benches or benches)
+    native_cc = native_compiled[0][2].as_dict() if native_compiled else None
     cache_path = None
     if winner is not None:
-        scalar = next((b for b in benches if b.candidate_id == "scalar_baseline"), None)
+        scalar = next(
+            (b for b in primary_benches if b.candidate_id == "scalar_baseline"),
+            None,
+        )
+        if scalar is None:
+            from rattle_verified_search.verifier.gate import VerifierError
+
+            raise VerifierError(
+                "AUDIT FAILED: scalar_baseline missing from primary bench; "
+                "refusing speedup_vs_scalar=1.0 fallback"
+            )
         speedup = (
-            (scalar.stats.p50_ns / winner.stats.p50_ns)
-            if scalar and winner.stats.p50_ns
-            else 1.0
+            (scalar.stats.p50_ns / winner.stats.p50_ns) if winner.stats.p50_ns else 1.0
         )
         w_cand = cand_by_id[winner.candidate_id]
         put_winner(
@@ -143,6 +184,7 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
             transform_tags=list(w_cand.metadata.transform_tags),
             provenance=provenance,
             spec_root=cfg.spec_root,
+            scalar=scalar,
         )
         cache_path = str(cfg.cache_path)
 
@@ -174,7 +216,7 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
         winner=winner,
         cache_path=cache_path,
         simulated=mode is VerifierMode.DRY_RUN_CI,
-        native_compiler=native_cc.as_dict(),
+        native_compiler=native_cc,
     )
     return SearchOutcome(
         report=report,

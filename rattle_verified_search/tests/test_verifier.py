@@ -108,6 +108,26 @@ def test_nested_block_comment_hiding_ensures_is_rejected() -> None:
     assert any("contract" in r or "weakened" in r or "ensures" in r for r in report.reasons)
 
 
+def test_second_ensures_top_on_kernel_is_rejected() -> None:
+    """F-100: a second `ensures { ⊤ }` on the kernel must be REJECTED."""
+    good = candidate_by_id(FILTERED_AFFINE_ID, "scalar_baseline").rattle_kernel
+    locked_ensures = """    ensures {
+        (result ≡ length (specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now)))
+        × (length out.new ≡ length out.old)
+        × (length out_valid.new ≡ length out_valid.old)
+        × (take result out.new ≡ specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now))
+        × (take result out_valid.new ≡ specs.fused_expected_valid a.now b.now c.now b_valid.now (length a.now))
+    }"""
+    assert locked_ensures in good
+    doubled = good.replace(
+        locked_ensures,
+        locked_ensures + "\n    ensures { ⊤ }",
+    )
+    report = check_rattle_ast(doubled, FILTERED_AFFINE_ID)
+    assert not report.ok
+    assert any("exactly one ensures" in r for r in report.reasons)
+
+
 def test_duplicate_kernel_definitions_are_rejected() -> None:
     """A locked copy followed by a weakened copy of the kernel must be REJECTED."""
     good = candidate_by_id(FILTERED_AFFINE_ID, "scalar_baseline").rattle_kernel

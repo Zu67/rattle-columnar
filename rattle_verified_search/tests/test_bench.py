@@ -71,17 +71,24 @@ def test_bench_parity_and_randomized_order(work_dir: Path) -> None:
 
 
 def test_native_o3_march_native_baseline(work_dir: Path) -> None:
-    """F-101: standalone GCC/Clang -O3 -march=native baseline vs locked oracle."""
+    """F-101: GCC/Clang -O3 -march=native baselines timed with op=2."""
     wl = generate_affine_workload(
         size=2048, seed=9, selectivity=0.2, null_rate=0.2, entropy=EntropyClass.RANDOM
     )
-    row, cc = bench_native_baseline(
+    rows, cc = bench_native_baseline(
         FILTERED_AFFINE_ID, wl, work_dir, warmup=1, trials=3, seed=9
     )
-    assert row.candidate_id == NATIVE_BASELINE_ID
-    assert row.parity_ok
-    assert row.compiler
+    assert any(r.candidate_id == NATIVE_BASELINE_ID for r in rows)
+    assert all(r.parity_ok for r in rows)
     assert cc.version
-    assert tuple(row.compiler_flags) == NATIVE_FLAGS
-    assert "-O3" in row.compiler_flags and "-march=native" in row.compiler_flags
-    assert pick_winner([row]) is None, "native baseline must not win the search"
+    primary = next(r for r in rows if r.candidate_id == NATIVE_BASELINE_ID)
+    assert tuple(primary.compiler_flags) == NATIVE_FLAGS
+    assert "-O3" in primary.compiler_flags and "-march=native" in primary.compiler_flags
+    assert pick_winner(rows) is None, "native baseline must not win the search"
+
+
+def test_bench_scale_includes_million_rows() -> None:
+    from rattle_verified_search.bench.workloads import LARGE_N, generate_bench_scale_workloads
+
+    wls = generate_bench_scale_workloads(FILTERED_AFFINE_ID)
+    assert any(w.n == LARGE_N for w in wls)

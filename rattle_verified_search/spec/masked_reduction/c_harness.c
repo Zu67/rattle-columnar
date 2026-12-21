@@ -73,9 +73,57 @@ int main(int argc, char **argv) {
     int trials = 1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "bench")) mode = "bench";
+        else if (!strcmp(argv[i], "pipe")) mode = "pipe";
         else if (!strncmp(argv[i], "--warmup=", 9)) warmup = atoi(argv[i] + 9);
         else if (!strncmp(argv[i], "--trials=", 9)) trials = atoi(argv[i] + 9);
     }
+
+    /* F-101: same in-process op=1 / op=2 protocol as live rattle verdict binaries. */
+    if (!strcmp(mode, "pipe")) {
+        uint8_t op = 0;
+        uint32_t n32 = 0;
+        size_t n = 0, nbytes = 0;
+        int64_t *a = NULL, *b = NULL;
+        uint8_t *av = NULL, *bv = NULL, *flags = NULL;
+        for (;;) {
+            if (read_all(0, &op, 1) != 0) return 0;
+            if (op == 1u) {
+                if (read_all(0, &n32, 4) != 0) return 2;
+                n = (size_t)n32;
+                nbytes = (n + 7) / 8;
+                free(a); free(b); free(av); free(bv); free(flags);
+                a = (int64_t *)malloc(n ? n * 8 : 8);
+                b = (int64_t *)malloc(n ? n * 8 : 8);
+                av = (uint8_t *)malloc(nbytes ? nbytes : 1);
+                bv = (uint8_t *)malloc(nbytes ? nbytes : 1);
+                flags = (uint8_t *)malloc(n ? n : 1);
+                if (!a || !b || !av || !bv || !flags) return 3;
+                if (n && read_all(0, a, n * 8) != 0) return 4;
+                if (n && read_all(0, b, n * 8) != 0) return 4;
+                if (nbytes && read_all(0, av, nbytes) != 0) return 4;
+                if (nbytes && read_all(0, bv, nbytes) != 0) return 4;
+                if (n && read_all(0, flags, n) != 0) return 4;
+                int64_t acc = 0;
+                int ovf = kernel_run(a, b, av, bv, flags, n, &acc);
+                uint8_t ov8 = ovf ? 1 : 0;
+                if (write_all(1, &acc, 8) != 0) return 5;
+                if (write_all(1, &ov8, 1) != 0) return 5;
+            } else if (op == 2u) {
+                uint64_t iters = 0;
+                if (read_all(0, &iters, 8) != 0) return 2;
+                int64_t acc = 0;
+                int ovf = 0;
+                for (uint64_t k = 0; k < iters; k++) {
+                    ovf = kernel_run(a, b, av, bv, flags, n, &acc);
+                }
+                uint64_t last = (uint64_t)ovf;
+                if (write_all(1, &last, 8) != 0) return 5;
+            } else {
+                return 6;
+            }
+        }
+    }
+
     uint32_t n32 = 0;
     if (read_all(0, &n32, 4) != 0) return 2;
     size_t n = (size_t)n32;

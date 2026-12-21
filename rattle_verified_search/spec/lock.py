@@ -45,6 +45,8 @@ SPEC_LOCKED_RELPATHS: tuple[str, ...] = (
 # drifted AnTT proof template or Python oracle cannot silently retarget the wall.
 PACKAGE_LOCKED_RELPATHS: tuple[str, ...] = (
     "verifier/proofs.py",
+    "verifier/ast_check.py",
+    "verifier/gate.py",
     "candidates/contracts.py",
     "bench/oracle.py",
 )

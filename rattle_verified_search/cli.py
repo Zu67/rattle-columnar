@@ -14,10 +14,10 @@ from rattle_verified_search.plugins.mock_ai import MockAIProvider
 from rattle_verified_search.plugins.protocol import AIStrategyPlugin
 from rattle_verified_search.spec.lock import (
     SpecIntegrityError,
-    SpecLockSealedError,
     verify_spec_integrity,
     write_spec_lock,
 )
+from rattle_verified_search.verifier.gate import VerifierError
 from rattle_verified_search.verifier.dry_run import DRY_RUN_LIMITATION
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID, all_spec_ids
 from rattle_verified_search.types import VerifierMode
@@ -143,8 +143,11 @@ def main(argv: list[str] | None = None) -> int:
                 bench_rows = [
                     {
                         "candidate_id": b.candidate_id,
+                        "n": b.workload_signature.get("size"),
                         "p50_ns": b.stats.p50_ns,
+                        "p50_ms": b.stats.p50_ns / 1e6,
                         "gb_per_s": b.stats.gb_per_s,
+                        "mrows_per_s": b.stats.mrows_per_s,
                         "parity_ok": b.parity_ok,
                         "compiler": b.compiler,
                         "compiler_version": b.compiler_version,
@@ -214,14 +217,16 @@ def main(argv: list[str] | None = None) -> int:
                     "",
                     "## Bench (includes native GCC/Clang `-O3 -march=native` baseline)",
                     "",
-                    "| candidate | p50_ns | GB/s | compiler | flags | provenance |",
-                    "|---|---|---|---|---|---|",
+                    "| candidate | n | p50_ns | ms | GB/s | compiler | flags | provenance |",
+                    "|---|---|---|---|---|---|---|---|",
                 ]
                 for b in out.report.bench:
                     flags = " ".join(b.compiler_flags) if b.compiler_flags else ""
+                    n = b.workload_signature.get("size", "")
+                    ms = b.stats.p50_ns / 1e6
                     lines.append(
-                        f"| `{b.candidate_id}` | {b.stats.p50_ns:.0f} | {b.stats.gb_per_s:.3f} | "
-                        f"`{b.compiler or ''}` | `{flags}` | `{b.provenance}` |"
+                        f"| `{b.candidate_id}` | {n} | {b.stats.p50_ns:.0f} | {ms:.3f} | "
+                        f"{b.stats.gb_per_s:.3f} | `{b.compiler or ''}` | `{flags}` | `{b.provenance}` |"
                     )
                 md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             print(json.dumps(reports, indent=2))
@@ -230,6 +235,9 @@ def main(argv: list[str] | None = None) -> int:
     except SpecIntegrityError as e:
         print(str(e), file=sys.stderr)
         return e.exit_code
+    except VerifierError as e:
+        print(str(e), file=sys.stderr)
+        return 2
     except Exception as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

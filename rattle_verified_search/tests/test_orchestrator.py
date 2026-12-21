@@ -23,6 +23,7 @@ def test_search_affine_dry_run(work_dir: Path) -> None:
             seed=4,
             plugins=(AIStrategyPlugin(MockAIProvider()),),
             run_reuse=True,
+            include_large_n=False,
         )
     )
     r = out.report
@@ -56,6 +57,7 @@ def test_search_reduce_dry_run(work_dir: Path) -> None:
             trials=3,
             seed=5,
             run_reuse=False,
+            include_large_n=False,
         )
     )
     assert out.report.winner is not None

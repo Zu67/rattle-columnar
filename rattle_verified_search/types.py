@@ -160,6 +160,7 @@ class BenchResult:
     compiler: str | None = None
     compiler_version: str | None = None
     compiler_flags: tuple[str, ...] = ()
+    executable_path: str | None = None
 
 
 @dataclass(frozen=True)

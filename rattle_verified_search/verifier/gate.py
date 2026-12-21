@@ -22,14 +22,17 @@ from rattle_verified_search.spec.lock import sha256_bytes, sha256_file, verify_s
 from rattle_verified_search.types import Candidate, StrategyFamily, VerifyResult, VerifierMode
 from rattle_verified_search.verifier.assemble import (
     assemble_rattle_crate,
-    instantiate_invariants,
     locked_paths,
 )
 from rattle_verified_search.verifier.ast_check import check_rattle_ast
 from rattle_verified_search.verifier.dry_run import dry_run_verify
 from rattle_verified_search.verifier.forbidden import scan_forbidden
 from rattle_verified_search.verifier.oracle_parity import check_rattle_oracle_parity
-from rattle_verified_search.verifier.proofs import build_invariants_antt, build_proofs_antt
+from rattle_verified_search.verifier.proofs import (
+    InvariantComposeError,
+    build_proofs_antt,
+    compose_invariants_antt,
+)
 
 # Pinned SHA-256 of the unmodified in-tree rattle_simd_lib sources. Drift is a
 # hard error: Track 4 must never silently pick up a different SIMD library.
@@ -298,17 +301,28 @@ def rattle_verify(
     rt_path = crate_dir / "main.rt"
     rt_path.write_text(assembled, encoding="utf-8")
 
-    # Optional candidate-specific proof/invariant hooks (checked for forbidden tokens too!).
-    # Always READ the locked spec/*/invariants.antt (SpecLock) before overlaying.
-    locked_inv = instantiate_invariants(spec_id, crate, spec_root)
+    # Locked spec/*/invariants.antt is the Invariants.antt *base* passed to
+    # `rattle theorem`. Candidate extras may only be appended, and the result
+    # must be a strict superset of the locked kernel fields.
     custom_inv = getattr(candidate, "rattle_invariants", None)
     custom_proof = getattr(candidate, "rattle_proof", None)
-    inv_text = (
-        custom_inv.replace("{{CRATE}}", crate)
-        if custom_inv is not None
-        else build_invariants_antt(spec_id, crate)
-    )
-    if "loop-i" not in locked_inv:
+    try:
+        inv_text = compose_invariants_antt(
+            spec_id, crate, extra=custom_inv, spec_root=spec_root
+        )
+    except InvariantComposeError as e:
+        return VerifyResult(
+            candidate_id=cid,
+            accepted=False,
+            mode=VerifierMode.RATTLE,
+            provenance=RATTLE_VERDICT_LABEL,
+            reason=f"invariants compose rejected: {e}",
+            ast_ok=True,
+            simulated=False,
+            verification_scope=VERIFICATION_SCOPE_RATTLE,
+            rattle_verified=False,
+        )
+    if "loop-i" not in inv_text:
         raise VerifierError("locked invariants.antt missing loop-i")
     proof_text = build_proofs_antt(spec_id, crate, custom_proof=custom_proof)
     proof_hits = scan_forbidden(inv_text + "\n" + proof_text)
@@ -550,6 +564,32 @@ def is_audit_negative(candidate: Candidate) -> bool:
     if "deliberate" in notes and ("bug" in notes or "predicate" in notes):
         return True
     return False
+
+
+def audit_scalar_baseline(
+    results: list[VerifyResult], *, mode: VerifierMode
+) -> None:
+    """F-108: an unproved or missing scalar_baseline is a hard audit failure.
+
+    Never continue to cache/reuse with a degraded `speedup_vs_scalar = 1.0`.
+    """
+    scalar = next((r for r in results if r.candidate_id == "scalar_baseline"), None)
+    if scalar is None:
+        raise VerifierError(
+            "AUDIT FAILED: scalar_baseline missing from verification results"
+        )
+    if not scalar.accepted:
+        raise VerifierError(
+            "AUDIT FAILED: scalar_baseline was not verified "
+            f"(unproved or rejected): {scalar.reason}"
+        )
+    if mode is VerifierMode.RATTLE and not (
+        scalar.theorem_ok and scalar.verdict_ok and scalar.rattle_verified
+    ):
+        raise VerifierError(
+            "AUDIT FAILED: scalar_baseline failed live rattle theorem/verdict: "
+            f"{scalar.reason}"
+        )
 
 
 def audit_negative_controls(results: list[VerifyResult], candidates: list[Candidate]) -> None:

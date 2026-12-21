@@ -14,16 +14,16 @@ import subprocess
 import time
 from pathlib import Path
 
-from rattle_verified_search import SIMULATED_CI_LABEL
 from rattle_verified_search.bench.oracle import filtered_affine_oracle, masked_dot_oracle
 from rattle_verified_search.bench.stats import summarize_trials
 from rattle_verified_search.bench.workloads import AffineWorkload, ReduceWorkload
 from rattle_verified_search.spec.lock import sha256_file, verify_spec_integrity
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
 from rattle_verified_search.bench.native import (
-    NATIVE_BASELINE_ID,
     NativeCompiler,
     compile_native_baseline,
+    is_native_candidate_id,
+    iter_native_jobs,
 )
 from rattle_verified_search.types import BenchResult, VerifyResult
 
@@ -91,22 +91,23 @@ def _read_proc_vmhwm_kb(pid: int) -> int:
     return 0
 
 
-def _run_rattle_parity_and_bench(
+def _run_op2_parity_and_bench(
     binary: Path,
     spec_id: str,
     payload: bytes,
     *,
     warmup: int,
     trials: int,
+    extra_args: tuple[str, ...] = (),
 ) -> tuple[bytes, list[float], int]:
-    """Run a real `rattle verdict -O3` binary via its persistent pipe harness.
+    """In-process op=1 parity + op=2 timed inner loop (rattle or C `pipe`).
 
     Protocol:
       op=1 + payload  -> exact binary output (identical to oracle wire format)
       op=2 + u64(k)   -> run verified kernel k times in-memory, return u64
     """
     proc = subprocess.Popen(
-        [str(binary)],
+        [str(binary), *extra_args],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -183,29 +184,16 @@ def bench_verified(
     results: list[BenchResult] = []
     for v in order:
         binary = Path(v.executable_path)  # type: ignore[arg-type]
-        if v.simulated:
-            got = run_once(binary, payload)
-            got_sha = hashlib.sha256(got).hexdigest()
-            if got != oracle:
-                raise BenchError(
-                    f"AUDIT: accepted candidate {v.candidate_id} failed oracle parity "
-                    f"(got sha={got_sha} oracle sha={oracle_sha})"
-                )
-            js = run_bench_json(binary, payload, warmup=warmup, trials=trials)
-            if js.get("label") != SIMULATED_CI_LABEL:
-                raise BenchError("simulated executable missing SIMULATED_CI_ONLY label")
-            trials_ns = [float(x) for x in js["trials_ns"]]
-            rss = int(js.get("vmhwm_kb") or 0)
-        else:
-            got, trials_ns, rss = _run_rattle_parity_and_bench(
-                binary, spec_id, payload, warmup=warmup, trials=trials
+        extra = ("pipe",) if v.simulated else ()
+        got, trials_ns, rss = _run_op2_parity_and_bench(
+            binary, spec_id, payload, warmup=warmup, trials=trials, extra_args=extra
+        )
+        got_sha = hashlib.sha256(got).hexdigest()
+        if got != oracle:
+            raise BenchError(
+                f"AUDIT: accepted candidate {v.candidate_id} failed oracle parity "
+                f"(got sha={got_sha} oracle sha={oracle_sha})"
             )
-            got_sha = hashlib.sha256(got).hexdigest()
-            if got != oracle:
-                raise BenchError(
-                    f"AUDIT: accepted candidate {v.candidate_id} failed oracle parity "
-                    f"(got sha={got_sha} oracle sha={oracle_sha})"
-                )
 
         stats = summarize_trials(
             trials_ns,
@@ -226,6 +214,83 @@ def bench_verified(
                 executable_sha256=v.executable_sha256 or sha256_file(binary),
                 provenance=v.provenance,
                 workload_signature=workload.signature.as_dict(),
+                executable_path=str(binary),
+            )
+        )
+    return results
+
+
+def compile_all_native(
+    spec_id: str,
+    work_dir: Path,
+    *,
+    spec_root: Path | None = None,
+) -> list[tuple[str, Path, NativeCompiler]]:
+    """Compile every available GCC/Clang × kernel job once."""
+    compiled: list[tuple[str, Path, NativeCompiler]] = []
+    for job_id, kernel_id, compiler in iter_native_jobs():
+        dest = work_dir / spec_id / job_id / "kernel_bin"
+        compile_native_baseline(
+            spec_id, dest, spec_root=spec_root, cc=compiler, kernel_id=kernel_id
+        )
+        compiled.append((job_id, dest, compiler))
+    return compiled
+
+
+def bench_native_binaries(
+    compiled: list[tuple[str, Path, NativeCompiler]],
+    spec_id: str,
+    workload: AffineWorkload | ReduceWorkload,
+    *,
+    warmup: int = 2,
+    trials: int = 7,
+    seed: int = 7,
+    spec_root: Path | None = None,
+) -> list[BenchResult]:
+    """Time compiled native binaries with the op=2 in-process protocol."""
+    verify_spec_integrity(spec_root)
+    payload = workload.to_bytes()
+    oracle = _oracle_bytes(spec_id, workload)
+    oracle_sha = hashlib.sha256(oracle).hexdigest()
+    results: list[BenchResult] = []
+    for job_id, dest, compiler in compiled:
+        got, trials_ns, rss = _run_op2_parity_and_bench(
+            dest,
+            spec_id,
+            payload,
+            warmup=warmup,
+            trials=trials,
+            extra_args=("pipe",),
+        )
+        got_sha = hashlib.sha256(got).hexdigest()
+        if got != oracle:
+            raise BenchError(
+                f"AUDIT: native C baseline {job_id} failed oracle parity "
+                f"(got sha={got_sha} oracle sha={oracle_sha})"
+            )
+        stats = summarize_trials(
+            trials_ns,
+            warmup=warmup,
+            bytes_touched=workload.bytes_touched(),
+            rows=workload.n,
+            peak_rss_kb=rss,
+            seed=seed,
+        )
+        results.append(
+            BenchResult(
+                candidate_id=job_id,
+                spec_id=spec_id,
+                stats=stats,
+                output_sha256=got_sha,
+                oracle_sha256=oracle_sha,
+                parity_ok=True,
+                executable_sha256=sha256_file(dest),
+                provenance=NATIVE_PROVENANCE,
+                workload_signature=workload.signature.as_dict(),
+                compiler=Path(compiler.binary).name,
+                compiler_version=compiler.version,
+                compiler_flags=compiler.flags,
+                executable_path=str(dest),
             )
         )
     return results
@@ -240,56 +305,33 @@ def bench_native_baseline(
     trials: int = 7,
     seed: int = 7,
     spec_root: Path | None = None,
-) -> tuple[BenchResult, NativeCompiler]:
-    """F-101: standalone GCC/Clang -O3 -march=native one-pass C baseline."""
-    verify_spec_integrity(spec_root)
-    dest = work_dir / spec_id / NATIVE_BASELINE_ID / "kernel_bin"
-    compiler = compile_native_baseline(spec_id, dest, spec_root=spec_root)
-    payload = workload.to_bytes()
-    oracle = _oracle_bytes(spec_id, workload)
-    oracle_sha = hashlib.sha256(oracle).hexdigest()
-    got = run_once(dest, payload)
-    got_sha = hashlib.sha256(got).hexdigest()
-    if got != oracle:
-        raise BenchError(
-            f"AUDIT: native C baseline failed oracle parity "
-            f"(got sha={got_sha} oracle sha={oracle_sha})"
-        )
-    js = run_bench_json(dest, payload, warmup=warmup, trials=trials)
-    if js.get("label") != SIMULATED_CI_LABEL:
-        raise BenchError("native baseline harness missing SIMULATED_CI_ONLY timing label")
-    trials_ns = [float(x) for x in js["trials_ns"]]
-    rss = int(js.get("vmhwm_kb") or 0)
-    stats = summarize_trials(
-        trials_ns,
+) -> tuple[list[BenchResult], NativeCompiler]:
+    """F-101: GCC/Clang -O3 -march=native baselines, op=2 timed."""
+    compiled = compile_all_native(spec_id, work_dir, spec_root=spec_root)
+    rows = bench_native_binaries(
+        compiled,
+        spec_id,
+        workload,
         warmup=warmup,
-        bytes_touched=workload.bytes_touched(),
-        rows=workload.n,
-        peak_rss_kb=rss,
+        trials=trials,
         seed=seed,
+        spec_root=spec_root,
     )
-    result = BenchResult(
-        candidate_id=NATIVE_BASELINE_ID,
-        spec_id=spec_id,
-        stats=stats,
-        output_sha256=got_sha,
-        oracle_sha256=oracle_sha,
-        parity_ok=True,
-        executable_sha256=sha256_file(dest),
-        provenance=NATIVE_PROVENANCE,
-        workload_signature=workload.signature.as_dict(),
-        compiler=Path(compiler.binary).name,
-        compiler_version=compiler.version,
-        compiler_flags=compiler.flags,
-    )
-    return result, compiler
+    primary_cc = compiled[0][2] if compiled else detect_native_cc_safe()
+    return rows, primary_cc
+
+
+def detect_native_cc_safe() -> NativeCompiler:
+    from rattle_verified_search.bench.native import detect_native_cc
+
+    return detect_native_cc()
 
 
 def pick_winner(results: list[BenchResult]) -> BenchResult | None:
     ok = [
         r
         for r in results
-        if r.parity_ok and r.candidate_id != NATIVE_BASELINE_ID
+        if r.parity_ok and not is_native_candidate_id(r.candidate_id)
     ]
     if not ok:
         return None

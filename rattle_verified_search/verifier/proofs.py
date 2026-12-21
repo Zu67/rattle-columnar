@@ -12,6 +12,9 @@ overlaying candidate-specific extra loops from this module.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
 
 _HARNESS_INVARIANTS_AFFINE = """
@@ -223,6 +226,154 @@ def build_invariants_antt(
     else:
         raise KeyError(spec_id)
     return base.replace("{{CRATE}}", crate_name)
+
+
+_KERNEL_ABBREV = {
+    FILTERED_AFFINE_ID: "filtered_affine_project_i64",
+    MASKED_REDUCTION_ID: "masked_dot_i64",
+}
+
+_HARNESS_GIVEN_AFFINE = (
+    "h_read_exact_fd-given, h_write_exact_fd-given, "
+    "h_bytes_to_i64_slice-given, h_i64_slice_to_bytes-given, h_bench_loop-given"
+)
+_HARNESS_GIVEN_REDUCE = (
+    "h_read_exact_fd-given, h_write_exact_fd-given, "
+    "h_bytes_to_i64_slice-given, h_bench_loop-given"
+)
+
+
+class InvariantComposeError(ValueError):
+    """Candidate extras dropped locked spec/*/invariants.antt fields."""
+
+
+def _record_span(text: str, name: str) -> tuple[int, int] | None:
+    m = re.search(rf"{re.escape(name)}\s*=\s*record\s*\{{", text)
+    if not m:
+        return None
+    start = m.end() - 1
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return start, i
+    return None
+
+
+def _record_field_names(inner: str) -> set[str]:
+    return set(re.findall(r"^\s*([A-Za-z0-9_-]+)\s*=", inner, flags=re.M))
+
+
+def _parse_record_fields(inner: str) -> dict[str, str]:
+    marks = list(re.finditer(r"^\s*([A-Za-z0-9_-]+)\s*=", inner, flags=re.M))
+    fields: dict[str, str] = {}
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(inner)
+        body = inner[m.start() : end].rstrip().rstrip(";") + ";"
+        fields[m.group(1)] = body
+    return fields
+
+
+def _extra_kernel_fields(extra: str, kernel: str) -> dict[str, str]:
+    span = _record_span(extra, kernel)
+    if span is None:
+        return {}
+    return _parse_record_fields(extra[span[0] + 1 : span[1]])
+
+
+def _strip_kernel_abbrev(extra: str, kernel: str) -> str:
+    """Drop header/mod/kernel-record from extra; keep helper abbrevs."""
+    span = _record_span(extra, kernel)
+    text = extra
+    if span is not None:
+        # Drop `abbrev pub kernel ... record { ... }`
+        abbrev = re.search(
+            rf"abbrev\s+pub\s+{re.escape(kernel)}\b", text
+        )
+        start = abbrev.start() if abbrev else text.rfind("abbrev", 0, span[0])
+        if start < 0:
+            start = span[0]
+        text = text[:start] + text[span[1] + 1 :]
+    # Drop module preamble; keep remaining abbrevs.
+    keep: list[str] = []
+    for block in re.split(r"(?=abbrev\s+pub\s)", text):
+        if "abbrev pub" in block:
+            keep.append(block.strip())
+    return "\n".join(keep)
+
+
+def compose_invariants_antt(
+    spec_id: str,
+    crate_name: str,
+    *,
+    extra: str | None = None,
+    spec_root: Path | None = None,
+) -> str:
+    """Locked `spec/*/invariants.antt` is the Invariants.antt *base*.
+
+    Candidate extras may only be appended (additional record fields and
+    helper abbrevs) and the result must be a strict superset of the locked
+    kernel fields (`loop-i`, `loop-i-measure`).
+    """
+    from rattle_verified_search.verifier.assemble import instantiate_invariants
+
+    locked = instantiate_invariants(spec_id, crate_name, spec_root)
+    kernel = _KERNEL_ABBREV[spec_id]
+    span = _record_span(locked, kernel)
+    if span is None:
+        raise InvariantComposeError(f"locked invariants missing {kernel} record")
+    locked_fields = _record_field_names(locked[span[0] + 1 : span[1]])
+    if "loop-i" not in locked_fields:
+        raise InvariantComposeError("locked invariants.antt missing loop-i")
+
+    extra_text = extra.replace("{{CRATE}}", crate_name) if extra else None
+    to_inject: list[str] = []
+    helper_tail = ""
+    if extra_text:
+        extra_fields = _extra_kernel_fields(extra_text, kernel)
+        if extra_fields and not locked_fields <= set(extra_fields):
+            # Extra redefined the kernel record without locked fields — keep
+            # locked bodies and only take genuinely new field names.
+            extra_fields = {k: v for k, v in extra_fields.items() if k not in locked_fields}
+        for name, body in extra_fields.items():
+            if name not in locked_fields:
+                to_inject.append(body if body.strip().endswith(";") else body + ";")
+        helper_tail = _strip_kernel_abbrev(extra_text, kernel)
+
+    inner_end = span[1]
+    if to_inject:
+        injection = "\n" + "\n".join(to_inject) + "\n"
+        locked = locked[:inner_end] + injection + locked[inner_end:]
+
+    harness = (
+        _HARNESS_INVARIANTS_AFFINE
+        if spec_id == FILTERED_AFFINE_ID
+        else _HARNESS_INVARIANTS_REDUCE
+    )
+    given = _HARNESS_GIVEN_AFFINE if spec_id == FILTERED_AFFINE_ID else _HARNESS_GIVEN_REDUCE
+    pieces = [locked.rstrip()]
+    if helper_tail.strip():
+        pieces.append(helper_tail.strip())
+    composed_so_far = "\n".join(pieces)
+    if "h_bench_loop" not in composed_so_far:
+        pieces.append(
+            f"from Rattle.{crate_name}.crate.given use {given}\n" + harness
+        )
+    composed = "\n".join(pieces) + "\n"
+
+    cspan = _record_span(composed, kernel)
+    if cspan is None:
+        raise InvariantComposeError("composed invariants lost the kernel record")
+    composed_fields = _record_field_names(composed[cspan[0] + 1 : cspan[1]])
+    if not locked_fields <= composed_fields:
+        raise InvariantComposeError(
+            "candidate Invariants.antt is not a strict superset of locked "
+            f"spec/*/invariants.antt (missing {sorted(locked_fields - composed_fields)})"
+        )
+    return composed
 
 
 def build_proofs_antt(spec_id: str, crate_name: str, custom_proof: str | None = None) -> str:

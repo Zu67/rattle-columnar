@@ -21,6 +21,8 @@ def test_lock_covers_every_declared_artifact() -> None:
     assert actual == dict(lock.files)
     for rel in (
         "verifier/proofs.py",
+        "verifier/ast_check.py",
+        "verifier/gate.py",
         "candidates/contracts.py",
         "bench/oracle.py",
         "filtered_affine/invariants.antt",

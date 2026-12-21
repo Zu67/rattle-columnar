@@ -304,12 +304,19 @@ def check_rattle_ast(source: str, spec_id: str, *, spec_root_override: Path | No
         reasons.append("kernel function declaration not found")
         has_requires = has_ensures = False
     else:
-        has_requires = bool(_REQUIRES.search(decl))
-        has_ensures = bool(_ENSURES.search(decl))
-        if not has_requires:
-            reasons.append("missing requires attached to kernel function")
-        if not has_ensures:
-            reasons.append("missing ensures attached to kernel function")
+        n_req = len(_REQUIRES.findall(decl))
+        n_ens = len(_ENSURES.findall(decl))
+        has_requires = n_req == 1
+        has_ensures = n_ens == 1
+        if n_req != 1:
+            reasons.append(
+                f"expected exactly one requires on kernel function, found {n_req}"
+            )
+        if n_ens != 1:
+            reasons.append(
+                f"expected exactly one ensures on kernel function, found {n_ens} "
+                "(a second ensures { ⊤ } is rejected)"
+            )
         # A floating `requires`/`ensures` elsewhere must not satisfy the gate.
         if _REQUIRES.search(stripped) and not has_requires:
             reasons.append("requires clause is not attached to the kernel function")

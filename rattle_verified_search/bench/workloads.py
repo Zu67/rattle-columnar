@@ -283,10 +283,19 @@ SEARCH_WORKLOADS = [
     (16384, 0.80, 0.20, EntropyClass.RANDOM, 3),
 ]
 
+# F-101: apples-to-apples scale includes a large n=1_000_000 row workload.
+LARGE_N = 1_000_000
+BENCH_SCALE_WORKLOADS = SEARCH_WORKLOADS + [
+    (LARGE_N, 0.20, 0.20, EntropyClass.RANDOM, 7),
+]
 
-def generate_search_workloads(spec_id: str) -> Sequence[AffineWorkload | ReduceWorkload]:
-    rows = []
-    for size, sel, null, ent, seed in SEARCH_WORKLOADS:
+
+def _workloads_from(
+    spec_id: str,
+    configs: Sequence[tuple[int, float, float, EntropyClass, int]],
+) -> list[AffineWorkload | ReduceWorkload]:
+    rows: list[AffineWorkload | ReduceWorkload] = []
+    for size, sel, null, ent, seed in configs:
         if spec_id == FILTERED_AFFINE_ID:
             rows.append(
                 generate_affine_workload(
@@ -300,3 +309,12 @@ def generate_search_workloads(spec_id: str) -> Sequence[AffineWorkload | ReduceW
                 )
             )
     return rows
+
+
+def generate_search_workloads(spec_id: str) -> Sequence[AffineWorkload | ReduceWorkload]:
+    return _workloads_from(spec_id, SEARCH_WORKLOADS)
+
+
+def generate_bench_scale_workloads(spec_id: str) -> Sequence[AffineWorkload | ReduceWorkload]:
+    """Full comparison scale, including large n=1_000_000."""
+    return _workloads_from(spec_id, BENCH_SCALE_WORKLOADS)

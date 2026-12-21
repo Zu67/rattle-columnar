@@ -90,12 +90,12 @@ For each spec the generator emits, deterministically:
 
 | id | family |
 |---|---|
-| `scalar_baseline` | two-stage baseline (predicate then project / reduce) |
+| `scalar_baseline` | single-loop if-then (proven by locked `invariants.antt` `loop-i`; unproved is a hard audit failure) |
 | `unrolled_4x` | 4-wide unroll |
 | `branchless_select` | predication / cmov-style |
 | `shift_add_strength_reduced` | `3*x` → `(x+x)+x` |
 | `tiled_l2_small` / `tiled_l2_large` | tiles 256 / 2048 |
-| `fused_streaming` | genuine one-pass filter+project |
+| `fused_streaming` | single-loop streaming (match bound first, still `loop-i`) |
 | `unfused_materialized` | materialize predicate, then project |
 | `unrolled_4x_branchless_v3` | 4× unrolled branchless scalar (`x86-64-v3`) |
 | `simd_avx512` | repo-style `asm fn` + `rattle_simd_lib` (products consumed) |
@@ -154,13 +154,15 @@ git diff origin/main -- rattle_simd_lib/ rattle_simd_compress/ rattle_simd_perf/
 
 ## Live-box rattle notes
 
-`rattle theorem` + `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` is invoked as an external subprocess. After both succeed, the compiled binary is exercised with `op=1` against killer vectors (empty, single-row, nulls, boundary thresholds, overflow) plus a random workload; bit-exact Python-oracle parity is required **before** `accepted=True`. The driver refuses `--unproved` and `.so` / `--image` in the argument list. Spec AnTT (`specs.antt`) and the locked `spec/*/invariants.antt` (with `{{CRATE}}` substituted) are passed as `--spec` / `--antt`, matching `phase1/rattle_driver.py` and `rattle_simd_lib/verify_simd_lib.py`. SpecLock also pins `verifier/proofs.py`, `candidates/contracts.py`, and `bench/oracle.py`.
+`rattle theorem` + `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` is invoked as an external subprocess. After both succeed, the compiled binary is exercised with `op=1` against killer vectors (empty, single-row, nulls, boundary thresholds, overflow) plus a random workload; bit-exact Python-oracle parity is required **before** `accepted=True`. The driver refuses `--unproved` and `.so` / `--image` in the argument list. Spec AnTT (`specs.antt`) and the locked `spec/*/invariants.antt` (with `{{CRATE}}` substituted) are passed as `--spec` / `--antt`, matching `phase1/rattle_driver.py` and `rattle_simd_lib/verify_simd_lib.py`. SpecLock also pins `verifier/proofs.py`, `verifier/ast_check.py`, `verifier/gate.py`, `candidates/contracts.py`, and `bench/oracle.py`. An unproved `scalar_baseline` is a hard audit failure (non-zero exit).
 
 The live/dry-run runner writes per-candidate `theorem_ok`, `verdict_ok`, `oracle_parity_ok`, `binary_sha256`, and `verification_scope` into the JSON stdout and `{work-dir}/{spec}/report.md`. Dry-run-ci is the path that exercises full random workloads, SHA-256 C-twin parity, cache, and reuse on machines without rattle; those results stay labeled `c_twin_only`. **Dry-run mode verifies only the C twin (`c_twin_only`) and AST/contract syntax — it cannot reject Rattle body-semantics bugs. Only `--verifier-mode=rattle` verifies Rattle code.** Relative `--work-dir` paths are resolved to absolute before live/dry-run runs.
 
-The bench table always includes a standalone native GCC/Clang `-O3 -march=native` baseline (`native_c_o3_march_native`) next to the search's scalar Rattle/C kernel, recording compiler binary, version, and flags. That native row is comparison-only and is never selected as the verified winner.
+The bench table always includes standalone native GCC and/or Clang `-O3 -march=native` baselines (fused, plus Clang on `scalar_baseline` / `unrolled_4x_branchless_v3` when Clang is present). Native binaries are timed with the **same in-process `op=2` loop** as live Rattle candidates, across the full workload scale including `n=1_000_000`. Those rows are comparison-only and are never selected as the verified winner.
 
-Strategy-cache reuse keys on the structural feature signature (`spec|size|sel_bucket|null_bucket|entropy`, seed excluded) so held-out workloads in the same family hit; there is no `GLOBAL` fallback. On every cache hit the executable SHA-256 is re-hashed and a mismatch refuses reuse.
+Strategy-cache reuse keys on the structural feature signature (`spec|size|sel_bucket|null_bucket|entropy`, seed excluded) so held-out workloads in the same family hit; there is no `GLOBAL` fallback. The verified binary is copied into `cache_artifacts/`; on every cache hit the SHA-256 of **that cached file** is re-checked (never a rebuild in a different `work_dir`).
+
+`rattle theorem` is passed the locked `spec/*/invariants.antt` as the `Invariants.antt` base; candidate extras may only be appended and must be a strict superset of the locked `loop-i` fields. SpecLock also pins `verifier/ast_check.py` and `verifier/gate.py`. The kernel function must carry **exactly one** `requires` and **exactly one** `ensures`.
 
 ## Layout
 

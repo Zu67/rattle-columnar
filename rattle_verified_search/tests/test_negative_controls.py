@@ -7,7 +7,12 @@ import pytest
 from rattle_verified_search.candidates.generator import NEGATIVE_STRATEGIES, generate_candidates
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
 from rattle_verified_search.types import VerifierMode
-from rattle_verified_search.verifier.gate import VerifierError, audit_negative_controls, verify_candidate
+from rattle_verified_search.verifier.gate import (
+    VerifierError,
+    audit_negative_controls,
+    audit_scalar_baseline,
+    verify_candidate,
+)
 
 
 @pytest.mark.parametrize("spec_id", [FILTERED_AFFINE_ID, MASKED_REDUCTION_ID])
@@ -36,6 +41,22 @@ def test_audit_fails_if_negative_slips_through(work_dir: Path) -> None:
     )
     with pytest.raises(VerifierError, match="AUDIT FAILED"):
         audit_negative_controls([fake], cands)
+
+
+def test_unproved_scalar_baseline_is_hard_audit_failure() -> None:
+    from rattle_verified_search.types import VerifyResult
+
+    fake = VerifyResult(
+        candidate_id="scalar_baseline",
+        accepted=False,
+        mode=VerifierMode.RATTLE,
+        provenance="RATTLE_VERDICT",
+        reason="rattle theorem failed: missing field(s) loop-i-2",
+        theorem_ok=False,
+        simulated=False,
+    )
+    with pytest.raises(VerifierError, match="scalar_baseline"):
+        audit_scalar_baseline([fake], mode=VerifierMode.RATTLE)
 
 
 def test_audit_fails_if_buggy_plugin_slips_through() -> None:

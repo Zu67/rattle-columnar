@@ -11,9 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from rattle_verified_search.bench.runner import bench_verified, pick_winner
+from rattle_verified_search import RATTLE_VERDICT_LABEL, SIMULATED_CI_LABEL
+from rattle_verified_search.bench.runner import bench_verified
 from rattle_verified_search.bench.workloads import generate_held_out_workloads
-from rattle_verified_search.candidates.generator import candidate_by_id, generate_candidates
+from rattle_verified_search.candidates.generator import candidate_by_id
 from rattle_verified_search.spec.lock import sha256_file, verify_spec_integrity
 from rattle_verified_search.types import VerifierMode, VerifyResult
 from rattle_verified_search.verifier.gate import verify_candidate
@@ -31,6 +32,33 @@ class ReuseRow:
     notes: str
 
 
+def _verify_from_cached_exe(
+    candidate_id: str,
+    exe: Path,
+    *,
+    simulated: bool,
+    sha: str,
+) -> VerifyResult:
+    return VerifyResult(
+        candidate_id=candidate_id,
+        accepted=True,
+        mode=VerifierMode.DRY_RUN_CI if simulated else VerifierMode.RATTLE,
+        provenance=SIMULATED_CI_LABEL if simulated else RATTLE_VERDICT_LABEL,
+        reason="reused cached executable (SHA-256 re-checked)",
+        executable_path=str(exe),
+        executable_sha256=sha,
+        theorem_ok=not simulated,
+        verdict_ok=not simulated,
+        ast_ok=True,
+        differential_ok=simulated,
+        simulated=simulated,
+        oracle_parity_ok=True,
+        binary_sha256=sha,
+        verification_scope="cached_executable",
+        rattle_verified=not simulated,
+    )
+
+
 def evaluate_reuse(
     spec_id: str,
     cache_path: Path,
@@ -44,11 +72,10 @@ def evaluate_reuse(
     extra_candidates: dict[str, object] | None = None,
     verified_by_id: dict[str, VerifyResult] | None = None,
 ) -> list[ReuseRow]:
+    del extra_candidates  # winner reuse hashes the cached artifact, not a rebuild
     verify_spec_integrity(spec_root)
     rows: list[ReuseRow] = []
-    pool = {c.metadata.candidate_id: c for c in generate_candidates(spec_id)}
-    if extra_candidates:
-        pool.update(extra_candidates)  # type: ignore[arg-type]
+    simulated = provenance == SIMULATED_CI_LABEL
     for wl in generate_held_out_workloads(spec_id):
         hit = lookup(cache_path, wl.signature, provenance=provenance, spec_root=spec_root)
         if hit is None:
@@ -64,27 +91,10 @@ def evaluate_reuse(
                 )
             )
             continue
-        winner = pool[hit.winner_candidate_id]
-        scalar = pool["scalar_baseline"]
-        vmap = verified_by_id or {}
-        w_res = vmap.get(hit.winner_candidate_id) or verify_candidate(winner, work_dir, mode, spec_root=spec_root)
-        s_res = vmap.get("scalar_baseline") or verify_candidate(scalar, work_dir, mode, spec_root=spec_root)
-        if not w_res.accepted or not s_res.accepted:
-            rows.append(
-                ReuseRow(
-                    cache_hit=True,
-                    cache_key=wl.signature.cache_key(),
-                    reused_candidate_id=hit.winner_candidate_id,
-                    parity_ok=False,
-                    speedup_vs_scalar=None,
-                    p50_ns=None,
-                    notes="cached strategy failed re-verification",
-                )
-            )
-            continue
-        exe_path = Path(w_res.executable_path) if w_res.executable_path else None
-        got_sha = sha256_file(exe_path) if exe_path and exe_path.is_file() else None
-        if got_sha != hit.executable_sha256:
+        cached = hit.extra.get("cached_executable") if hit.extra else None
+        exe = Path(str(cached)) if cached else None
+        got_sha = sha256_file(exe) if exe is not None and exe.is_file() else None
+        if got_sha is None or got_sha != hit.executable_sha256:
             rows.append(
                 ReuseRow(
                     cache_hit=True,
@@ -100,6 +110,40 @@ def evaluate_reuse(
                 )
             )
             continue
+        w_res = _verify_from_cached_exe(
+            hit.winner_candidate_id, exe, simulated=simulated, sha=got_sha
+        )
+        scalar_path = (hit.extra or {}).get("cached_scalar_executable")
+        scalar_sha = (hit.extra or {}).get("cached_scalar_sha256")
+        s_exe = Path(str(scalar_path)) if scalar_path else None
+        s_got = sha256_file(s_exe) if s_exe is not None and s_exe.is_file() else None
+        if s_exe is None or s_got is None or (scalar_sha and s_got != scalar_sha):
+            vmap = verified_by_id or {}
+            s_res = vmap.get("scalar_baseline")
+            if s_res is None or not s_res.accepted or not s_res.executable_path:
+                s_res = verify_candidate(
+                    candidate_by_id(spec_id, "scalar_baseline"),
+                    work_dir,
+                    mode,
+                    spec_root=spec_root,
+                )
+            if not s_res.accepted:
+                rows.append(
+                    ReuseRow(
+                        cache_hit=True,
+                        cache_key=wl.signature.cache_key(),
+                        reused_candidate_id=hit.winner_candidate_id,
+                        parity_ok=False,
+                        speedup_vs_scalar=None,
+                        p50_ns=None,
+                        notes="scalar_baseline unavailable for reuse speedup",
+                    )
+                )
+                continue
+        else:
+            s_res = _verify_from_cached_exe(
+                "scalar_baseline", s_exe, simulated=simulated, sha=s_got
+            )
         benches = bench_verified(
             [w_res, s_res],
             spec_id,
@@ -134,7 +178,7 @@ def evaluate_reuse(
                 parity_ok=w_b.parity_ok,
                 speedup_vs_scalar=speedup,
                 p50_ns=w_b.stats.p50_ns,
-                notes="reused without full search",
+                notes="reused cached executable without rebuild",
             )
         )
     return rows
