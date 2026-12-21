@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Milestone G2-B Pillar 5 Benchmark Suite:
-Compares formally verified AVX-512 rattle_simd_compress (vpcompressq / vpcompressd)
-batch Filter against hand-tuned GCC -O3 -march=native C AVX-512 vpcompressq/vpcompressd,
-C scalar (-fno-tree-vectorize), PyArrow, and DuckDB (1-thread).
+"""Milestone G2-B Pillar 5 Benchmark Suite (Revised for F-047, F-048, F-050):
+Compares formally verified branchless AVX-512 rattle_simd_compress (vpcompressq / vpcompressd)
+batch Filter against:
+  - Hand-tuned GCC -O3 -march=native C AVX-512 branchless & branchy (8-lane i64, 8-lane & 16-lane i32)
+  - C scalar branchless & branchy (-O3 -march=native -fno-tree-vectorize)
+  - PyArrow (pyarrow.compute.filter)
+  - DuckDB (1-thread)
 
 Rigor invariants (Pillar 5):
   - Pre-loaded in-memory buffers (no file I/O or marshaling inside timed loops)
-  - Alternated paired execution order (Rattle vs C AVX-512 interleaved under one clock)
+  - Rotated/alternated execution order across ALL engines under one clock
   - Outside-timing ordered SHA-256 verification of compacted outputs across ALL engines
     (including post-timing cached-buffer SHA-256 check on the Rattle worker)
-  - Zero forbidden tokens audit + objdump -d disassembly audit on compress_worker
+  - Zero forbidden tokens audit + objdump -d disassembly audit on compress_worker and C scalar branchless
+  - Binary SHA-256 provenance (worker_sha256, c_baseline_sha256, c_baseline_novec_sha256)
 """
 import argparse
 import ctypes
@@ -44,6 +48,18 @@ RESULTS_DIR = HERE / "results"
 PROC = "x86-64-v4+vbmi2+vnni+vpopcntdq"
 
 FORBIDDEN_TOKENS = ["axiom", "admit", "sorry", "postulate", "unsafe", "trusted"]
+
+
+def sha256_hex(buf) -> str:
+    return hashlib.sha256(buf).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def audit_zero_escape_hatches() -> dict:
@@ -122,11 +138,43 @@ def audit_objdump(binary: Path) -> dict:
     assert counts["vpcmpltd"] >= 1, f"Missing vpcmpltd: {counts}"
     assert counts["unsigned_vec_cmp"] == 0, f"Found unsigned vector compare: {counts}"
     assert counts["panicking_abort"] == 0, f"Found panicking abort: {counts}"
+
+    # Verify branchless hot loops: at every call site (whether outlined or inlined into main),
+    # there is no conditional jump between v_cmp_lt_* and v_compress_*.
+    branchless_hot_loops = {}
+    for label, cmp_sym, comp_sym in [
+        ("i64", "rattle_simd_lib::v_cmp_lt_i64", "rattle_simd_compress::v_compress_i64"),
+        ("i32", "rattle_simd_lib::v_cmp_lt_i32", "rattle_simd_compress::v_compress_i32"),
+    ]:
+        segs = re.findall(
+            rf"call\s+[0-9a-f]+\s+<{re.escape(cmp_sym)}>([\s\S]*?)call\s+[0-9a-f]+\s+<{re.escape(comp_sym)}>",
+            dis,
+        )
+        assert len(segs) >= 1, f"Could not find {cmp_sym} -> {comp_sym} call sequence in disassembly"
+        for seg in segs:
+            jumps_between = re.findall(r"\b(je|jne|jz|jnz|jg|jge|jl|jle|ja|jae|jb|jbe)\b", seg)
+            assert len(jumps_between) == 0, f"Found unexpected branch between {cmp_sym} and {comp_sym}: {jumps_between}"
+        branchless_hot_loops[label] = {"call_sites_checked": len(segs), "branches_between_cmp_and_compress": 0}
+    counts["branchless_hot_loops"] = branchless_hot_loops
     return counts
 
 
-def sha256_hex(buf) -> str:
-    return hashlib.sha256(buf).hexdigest()
+def audit_c_scalar_branchless(so_novec: Path) -> dict:
+    audit = {}
+    for fn in ["c_scalar_branchless_i64", "c_scalar_branchless_i32"]:
+        dis = subprocess.run(
+            ["objdump", "-d", f"--disassemble={fn}", str(so_novec)],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        has_simd = bool(re.search(r"\b(zmm|ymm|xmm|vpcompress|vpcmp)\w*", dis))
+        has_setcc = bool(re.search(r"\bset(g|l|ge|le)\b", dis))
+        # Expect only 1 entry-guard jump (n==0) and 1 loop back-edge jump (jne)
+        cond_jumps = re.findall(r"\b(je|jne|jg|jge|jl|jle|ja|jae|jb|jbe)\b", dis)
+        assert not has_simd, f"{fn} unexpectedly vectorized!"
+        assert has_setcc, f"{fn} missing branchless setcc instruction!"
+        assert len(cond_jumps) <= 2, f"{fn} has extra conditional branches: {cond_jumps}"
+        audit[fn] = {"scalar_only": not has_simd, "branchless_setcc": has_setcc, "cond_jumps": cond_jumps}
+    return audit
 
 
 def summarize(ms_list: list[float], n_rows: int) -> dict:
@@ -145,40 +193,27 @@ def summarize(ms_list: list[float], n_rows: int) -> dict:
     }
 
 
-def bench_paired(fn_a, fn_b, warmup: int, iters: int):
+def bench_rotated(engines: list[tuple[str, object]], warmup: int, iters: int) -> tuple[dict[str, list[float]], dict[str, object]]:
+    """Run all engines in rotated + alternated direction order under one clock."""
+    names = [name for name, _ in engines]
+    fn_map = dict(engines)
     for _ in range(warmup):
-        fn_a()
-        fn_b()
-    ms_a, ms_b = [], []
-    res_a = res_b = None
+        for name in names:
+            fn_map[name]()
+    samples = {name: [] for name in names}
+    last_res = {}
+    k = len(names)
     for idx in range(iters):
-        if idx % 2 == 0:
+        shift = idx % k
+        order = names[shift:] + names[:shift]
+        if idx % 2 == 1:
+            order = list(reversed(order))
+        for name in order:
             t0 = time.perf_counter()
-            res_a = fn_a()
-            ms_a.append((time.perf_counter() - t0) * 1e3)
-            t1 = time.perf_counter()
-            res_b = fn_b()
-            ms_b.append((time.perf_counter() - t1) * 1e3)
-        else:
-            t0 = time.perf_counter()
-            res_b = fn_b()
-            ms_b.append((time.perf_counter() - t0) * 1e3)
-            t1 = time.perf_counter()
-            res_a = fn_a()
-            ms_a.append((time.perf_counter() - t1) * 1e3)
-    return ms_a, ms_b, res_a, res_b
-
-
-def bench_single(fn, warmup: int, iters: int):
-    for _ in range(warmup):
-        fn()
-    ms = []
-    res = None
-    for _ in range(iters):
-        t0 = time.perf_counter()
-        res = fn()
-        ms.append((time.perf_counter() - t0) * 1e3)
-    return ms, res
+            res = fn_map[name]()
+            samples[name].append((time.perf_counter() - t0) * 1e3)
+            last_res[name] = res
+    return samples, last_res
 
 
 class CompressWorkerClient:
@@ -235,43 +270,26 @@ def arrow_raw_bytes(arr: pa.Array, elem_bytes: int) -> bytes:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Milestone G2-B Pillar 5 vpcompressq/vpcompressd benchmark")
     ap.add_argument("--work-dir", default="/tmp/rattle-g2b-work")
+    ap.add_argument("--out", default=str(RESULTS_DIR / "g2b_results.json"), help="Output JSON path")
     ap.add_argument("--n", type=int, default=1_000_000)
     ap.add_argument("--warmup", type=int, default=3)
-    ap.add_argument("--iters", type=int, default=9)
+    ap.add_argument("--iters", type=int, default=15)
     args = ap.parse_args()
 
     trust_audit = audit_zero_escape_hatches()
     worker_bin, verify_timings = build_and_verify_worker(Path(args.work_dir))
+    worker_sha256 = sha256_file(worker_bin)
     objdump_counts = audit_objdump(worker_bin)
     print("Verification OK:", json.dumps(verify_timings["compress_worker"]))
+    print("worker_sha256:", worker_sha256)
     print("objdump -d audit OK:", json.dumps(objdump_counts))
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     gcc_ver = subprocess.run(["gcc", "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0]
     cpu_model = ""
     for line in Path("/proc/cpuinfo").read_text().splitlines():
         if line.startswith("model name"):
             cpu_model = line.split(":", 1)[1].strip()
             break
-
-    results = {
-        "meta": {
-            "n_rows": args.n,
-            "warmup": args.warmup,
-            "iters": args.iters,
-            "cpu_model": cpu_model,
-            "platform": platform.platform(),
-            "gcc_version": gcc_ver,
-            "pyarrow_version": pa.__version__,
-            "duckdb_version": duckdb.__version__ if HAS_DUCKDB else None,
-            "processor": PROC,
-            "trust_audit": trust_audit,
-            "verify_timings": verify_timings,
-            "objdump_counts": objdump_counts,
-        },
-        "i64": {},
-        "i32": {},
-    }
 
     selectivities = [
         ("1pct", 490_000),
@@ -284,9 +302,41 @@ def main() -> None:
         td_p = Path(td)
         so_vec = td_p / "libcompress_vec.so"
         so_novec = td_p / "libcompress_novec.so"
-        c_src = str(HERE / "c_compress_baseline.c")
-        subprocess.run(["gcc", "-O3", "-march=native", "-shared", "-fPIC", "-o", str(so_vec), c_src], check=True)
-        subprocess.run(["gcc", "-O3", "-march=native", "-fno-tree-vectorize", "-shared", "-fPIC", "-o", str(so_novec), c_src], check=True)
+        c_src_path = HERE / "c_compress_baseline.c"
+        subprocess.run(["gcc", "-O3", "-march=native", "-shared", "-fPIC", "-o", str(so_vec), str(c_src_path)], check=True)
+        subprocess.run(["gcc", "-O3", "-march=native", "-fno-tree-vectorize", "-shared", "-fPIC", "-o", str(so_novec), str(c_src_path)], check=True)
+
+        c_baseline_sha256 = sha256_file(so_vec)
+        c_baseline_novec_sha256 = sha256_file(so_novec)
+        c_baseline_src_sha256 = sha256_file(c_src_path)
+        c_scalar_audit = audit_c_scalar_branchless(so_novec)
+        print("c_baseline_sha256:", c_baseline_sha256)
+        print("C scalar branchless audit OK:", json.dumps(c_scalar_audit))
+
+        results = {
+            "meta": {
+                "n_rows": args.n,
+                "warmup": args.warmup,
+                "iters": args.iters,
+                "sampling_protocol": "rotated_alternated_all_engines",
+                "cpu_model": cpu_model,
+                "platform": platform.platform(),
+                "gcc_version": gcc_ver,
+                "pyarrow_version": pa.__version__,
+                "duckdb_version": duckdb.__version__ if HAS_DUCKDB else None,
+                "processor": PROC,
+                "worker_sha256": worker_sha256,
+                "c_baseline_sha256": c_baseline_sha256,
+                "c_baseline_novec_sha256": c_baseline_novec_sha256,
+                "c_baseline_src_sha256": c_baseline_src_sha256,
+                "trust_audit": trust_audit,
+                "verify_timings": verify_timings,
+                "objdump_counts": objdump_counts,
+                "c_scalar_branchless_audit": c_scalar_audit,
+            },
+            "i64": {},
+            "i32": {},
+        }
 
         c_vec = ctypes.CDLL(str(so_vec))
         c_novec = ctypes.CDLL(str(so_novec))
@@ -294,17 +344,23 @@ def main() -> None:
 
         c_vec.gen_pcg64_i64.argtypes = [vp, sz, u64_t]
         c_vec.gen_pcg64_i32.argtypes = [vp, sz, u64_t]
-        c_vec.c_avx512_vpcompressq_i64.argtypes = [vp, i64_t, vp, sz]
-        c_vec.c_avx512_vpcompressq_i64.restype = sz
-        c_novec.c_scalar_filter_i64.argtypes = [vp, i64_t, vp, sz]
-        c_novec.c_scalar_filter_i64.restype = sz
 
-        c_vec.c_avx512_vpcompressd_8_i32.argtypes = [vp, i32_t, vp, sz]
-        c_vec.c_avx512_vpcompressd_8_i32.restype = sz
-        c_vec.c_avx512_vpcompressd_16_i32.argtypes = [vp, i32_t, vp, sz]
-        c_vec.c_avx512_vpcompressd_16_i32.restype = sz
-        c_novec.c_scalar_filter_i32.argtypes = [vp, i32_t, vp, sz]
-        c_novec.c_scalar_filter_i32.restype = sz
+        for fn_name in ["c_avx512_branchless_i64", "c_avx512_branchy_i64"]:
+            getattr(c_vec, fn_name).argtypes = [vp, i64_t, vp, sz]
+            getattr(c_vec, fn_name).restype = sz
+        for fn_name in ["c_scalar_branchless_i64", "c_scalar_branchy_i64"]:
+            getattr(c_novec, fn_name).argtypes = [vp, i64_t, vp, sz]
+            getattr(c_novec, fn_name).restype = sz
+
+        for fn_name in [
+            "c_avx512_branchless_i32_8", "c_avx512_branchy_i32_8",
+            "c_avx512_branchless_i32_16", "c_avx512_branchy_i32_16",
+        ]:
+            getattr(c_vec, fn_name).argtypes = [vp, i32_t, vp, sz]
+            getattr(c_vec, fn_name).restype = sz
+        for fn_name in ["c_scalar_branchless_i32", "c_scalar_branchy_i32"]:
+            getattr(c_novec, fn_name).argtypes = [vp, i32_t, vp, sz]
+            getattr(c_novec, fn_name).restype = sz
 
         n = args.n
         a64 = (ctypes.c_int64 * n)()
@@ -335,168 +391,225 @@ def main() -> None:
             assert worker.call(12, n, 0) == 0xFFFF_FFFF_FFFF_FFFF, "Uncached op 12 must fail"
 
             # ==================== i64 BENCHMARK ====================
-            print("\n=== i64 Batch Filter (N = 1,000,000, a[i] > thresh) ===")
+            print("\n=== i64 Batch Filter (N = 1,000,000, a[i] > thresh, rotated all-engine order) ===")
             pa_ptr64 = ctypes.addressof(a64)
             po_ptr64 = ctypes.addressof(out64)
             for label, thresh in selectivities:
                 thresh_u64 = struct.unpack("<Q", struct.pack("<q", thresh))[0]
 
-                # 1. Reference & outside-timing ordered SHA-256 across ALL engines
-                w_c512 = c_vec.c_avx512_vpcompressq_i64(pa_ptr64, thresh, po_ptr64, n)
-                ref_hash = sha256_hex(memoryview(out64).cast("B")[: w_c512 * 8])
+                # 1. Outside-timing exact match count + ordered SHA-256 across EVERY engine
+                w_ref = c_vec.c_avx512_branchless_i64(pa_ptr64, thresh, po_ptr64, n)
+                ref_hash = sha256_hex(memoryview(out64).cast("B")[: w_ref * 8])
 
-                w_cscal = c_novec.c_scalar_filter_i64(pa_ptr64, thresh, po_ptr64, n)
-                assert w_cscal == w_c512 and sha256_hex(memoryview(out64).cast("B")[: w_cscal * 8]) == ref_hash
+                for cname, cfn in [
+                    ("c_avx512_branchy_i64", c_vec.c_avx512_branchy_i64),
+                    ("c_scalar_branchless_i64", c_novec.c_scalar_branchless_i64),
+                    ("c_scalar_branchy_i64", c_novec.c_scalar_branchy_i64),
+                ]:
+                    wc = cfn(pa_ptr64, thresh, po_ptr64, n)
+                    assert wc == w_ref and sha256_hex(memoryview(out64).cast("B")[: wc * 8]) == ref_hash, f"{cname} SHA mismatch on {label}"
 
                 w_rt, out_rt = worker.load_and_run(1, raw_a64, n, 8, thresh_u64)
-                assert w_rt == w_c512 and sha256_hex(out_rt) == ref_hash, f"Rattle i64 SHA mismatch on {label}"
+                assert w_rt == w_ref and sha256_hex(out_rt) == ref_hash, f"Rattle i64 SHA mismatch on {label}"
 
                 # Cross-mode guard check: cached_mode is 1 (i64), so op 12 (i32) must reject!
                 assert worker.call(12, n, 0) == 0xFFFF_FFFF_FFFF_FFFF, "Cross-mode op 12 must fail when cached_mode==1"
 
                 pa_res = pc.filter(pa_a64, pc.greater(pa_a64, thresh))
-                assert len(pa_res) == w_c512 and sha256_hex(arrow_raw_bytes(pa_res, 8)) == ref_hash
+                assert len(pa_res) == w_ref and sha256_hex(arrow_raw_bytes(pa_res, 8)) == ref_hash
 
                 if HAS_DUCKDB:
                     dk_res = con.sql(f"SELECT a FROM t64 WHERE a > {thresh}").to_arrow_table()["a"].combine_chunks()
-                    assert len(dk_res) == w_c512 and sha256_hex(arrow_raw_bytes(dk_res, 8)) == ref_hash
+                    assert len(dk_res) == w_ref and sha256_hex(arrow_raw_bytes(dk_res, 8)) == ref_hash
 
-                # 2. Alternated paired timing: Verified Rattle (cached op 11) vs C AVX-512 vpcompressq
-                ms_rt, ms_c512, w_rt_p, w_c512_p = bench_paired(
-                    lambda: worker.call(11, n, 0),
-                    lambda: c_vec.c_avx512_vpcompressq_i64(pa_ptr64, thresh, po_ptr64, n),
-                    args.warmup,
-                    args.iters,
-                )
-                assert w_rt_p == w_c512 and w_c512_p == w_c512
+                # 2. Rotated + alternated timing across ALL engines under one clock
+                engines_i64 = [
+                    ("rattle_avx512_branchless_i64", lambda: worker.call(11, n, 0)),
+                    ("c_avx512_branchless_i64", lambda: c_vec.c_avx512_branchless_i64(pa_ptr64, thresh, po_ptr64, n)),
+                    ("c_avx512_branchy_i64", lambda: c_vec.c_avx512_branchy_i64(pa_ptr64, thresh, po_ptr64, n)),
+                    ("c_scalar_branchless_i64", lambda: c_novec.c_scalar_branchless_i64(pa_ptr64, thresh, po_ptr64, n)),
+                    ("c_scalar_branchy_i64", lambda: c_novec.c_scalar_branchy_i64(pa_ptr64, thresh, po_ptr64, n)),
+                    ("pyarrow", lambda: pc.filter(pa_a64, pc.greater(pa_a64, thresh))),
+                ]
+                if HAS_DUCKDB:
+                    engines_i64.append(
+                        ("duckdb_1t", lambda: con.sql(f"SELECT a FROM t64 WHERE a > {thresh}").to_arrow_table())
+                    )
+
+                samples, last_res = bench_rotated(engines_i64, args.warmup, args.iters)
+                for k_cnt in [
+                    "rattle_avx512_branchless_i64",
+                    "c_avx512_branchless_i64",
+                    "c_avx512_branchy_i64",
+                    "c_scalar_branchless_i64",
+                    "c_scalar_branchy_i64",
+                ]:
+                    assert last_res[k_cnt] == w_ref, f"Post-timing count mismatch on {k_cnt}"
 
                 # Post-timing SHA-256 verification on cached Rattle output buffer (op 21)
                 w_dump, out_dump = worker.dump_cached(21, n, 8)
-                assert w_dump == w_c512 and sha256_hex(out_dump) == ref_hash
+                assert w_dump == w_ref and sha256_hex(out_dump) == ref_hash
 
-                # 3. Other baselines
-                ms_cscal, _ = bench_single(lambda: c_novec.c_scalar_filter_i64(pa_ptr64, thresh, po_ptr64, n), args.warmup, args.iters)
-                ms_pa, _ = bench_single(lambda: pc.filter(pa_a64, pc.greater(pa_a64, thresh)), args.warmup, args.iters)
-                ms_dk = None
-                if HAS_DUCKDB:
-                    ms_dk, _ = bench_single(lambda: con.sql(f"SELECT a FROM t64 WHERE a > {thresh}").to_arrow_table(), args.warmup, args.iters)
-
-                s_rt = summarize(ms_rt, n)
-                s_c512 = summarize(ms_c512, n)
-                s_cscal = summarize(ms_cscal, n)
-                s_pa = summarize(ms_pa, n)
-                s_dk = summarize(ms_dk, n) if ms_dk else None
-
-                ratio_vs_c512 = round(s_rt["median_ms"] / s_c512["median_ms"], 3)
+                variants = {name: summarize(samples[name], n) for name, _ in engines_i64}
+                rt_med = variants["rattle_avx512_branchless_i64"]["median_ms"]
+                strongest_c_avx512 = min(
+                    variants["c_avx512_branchless_i64"]["median_ms"],
+                    variants["c_avx512_branchy_i64"]["median_ms"],
+                )
+                strongest_c_scalar = min(
+                    variants["c_scalar_branchless_i64"]["median_ms"],
+                    variants["c_scalar_branchy_i64"]["median_ms"],
+                )
+                ratios = {
+                    "rattle_vs_strongest_c_avx512": round(rt_med / strongest_c_avx512, 3),
+                    "rattle_vs_c_avx512_branchless": round(rt_med / variants["c_avx512_branchless_i64"]["median_ms"], 3),
+                    "rattle_vs_c_avx512_branchy": round(rt_med / variants["c_avx512_branchy_i64"]["median_ms"], 3),
+                    "rattle_vs_strongest_c_scalar": round(rt_med / strongest_c_scalar, 3),
+                    "rattle_vs_c_scalar_branchless": round(rt_med / variants["c_scalar_branchless_i64"]["median_ms"], 3),
+                    "rattle_vs_pyarrow": round(rt_med / variants["pyarrow"]["median_ms"], 3),
+                    "rattle_vs_duckdb_1t": round(rt_med / variants["duckdb_1t"]["median_ms"], 3) if HAS_DUCKDB else None,
+                }
                 results["i64"][label] = {
                     "thresh": thresh,
-                    "matched": int(w_c512),
-                    "actual_sel_pct": round(100.0 * w_c512 / n, 3),
+                    "matched": int(w_ref),
+                    "actual_sel_pct": round(100.0 * w_ref / n, 3),
                     "sha256": ref_hash,
                     "sha256_verified_all_engines": True,
-                    "rattle_vs_c_avx512_ratio": ratio_vs_c512,
-                    "variants": {
-                        "rattle_avx512_vpcompressq": s_rt,
-                        "c_avx512_vpcompressq": s_c512,
-                        "c_scalar_novec": s_cscal,
-                        "pyarrow": s_pa,
-                        "duckdb_1t": s_dk,
-                    },
+                    "strongest_c_avx512_ms": round(strongest_c_avx512, 4),
+                    "strongest_c_scalar_ms": round(strongest_c_scalar, 4),
+                    "ratios": ratios,
+                    "variants": variants,
                 }
                 print(
-                    f"  {label:5s} (sel={100*w_c512/n:5.2f}%, sha={ref_hash[:12]}): "
-                    f"Rattle={s_rt['median_ms']:.3f}ms ({s_rt['mrows_per_s']:.0f} M/s) | "
-                    f"C_AVX512={s_c512['median_ms']:.3f}ms ({s_c512['mrows_per_s']:.0f} M/s) | "
-                    f"ratio={ratio_vs_c512:.2f}x | C_scal={s_cscal['median_ms']:.3f}ms | "
-                    f"PyArrow={s_pa['median_ms']:.3f}ms | DuckDB={s_dk['median_ms'] if s_dk else -1:.3f}ms"
+                    f"  {label:5s} (sel={100*w_ref/n:5.2f}%, sha={ref_hash[:12]}): "
+                    f"Rattle={rt_med:.3f}ms ({variants['rattle_avx512_branchless_i64']['mrows_per_s']:.0f} M/s) | "
+                    f"C512_BL={variants['c_avx512_branchless_i64']['median_ms']:.3f}ms | "
+                    f"C512_BR={variants['c_avx512_branchy_i64']['median_ms']:.3f}ms | "
+                    f"vs_bestC512={ratios['rattle_vs_strongest_c_avx512']:.2f}x | "
+                    f"Csc_BL={variants['c_scalar_branchless_i64']['median_ms']:.3f}ms | "
+                    f"Csc_BR={variants['c_scalar_branchy_i64']['median_ms']:.3f}ms | "
+                    f"PyArrow={variants['pyarrow']['median_ms']:.3f}ms | "
+                    f"DuckDB={variants['duckdb_1t']['median_ms'] if HAS_DUCKDB else -1:.3f}ms"
                 )
 
             # ==================== i32 BENCHMARK ====================
-            print("\n=== i32 Batch Filter (N = 1,000,000, a[i] > thresh) ===")
+            print("\n=== i32 Batch Filter (N = 1,000,000, a[i] > thresh, rotated all-engine order) ===")
             pa_ptr32 = ctypes.addressof(a32)
             po_ptr32 = ctypes.addressof(out32)
             for label, thresh in selectivities:
                 thresh_u64 = struct.unpack("<I", struct.pack("<i", thresh))[0]
 
-                w_c8 = c_vec.c_avx512_vpcompressd_8_i32(pa_ptr32, thresh, po_ptr32, n)
-                ref_hash = sha256_hex(memoryview(out32).cast("B")[: w_c8 * 4])
+                w_ref = c_vec.c_avx512_branchless_i32_8(pa_ptr32, thresh, po_ptr32, n)
+                ref_hash = sha256_hex(memoryview(out32).cast("B")[: w_ref * 4])
 
-                w_c16 = c_vec.c_avx512_vpcompressd_16_i32(pa_ptr32, thresh, po_ptr32, n)
-                assert w_c16 == w_c8 and sha256_hex(memoryview(out32).cast("B")[: w_c16 * 4]) == ref_hash
-
-                w_cscal = c_novec.c_scalar_filter_i32(pa_ptr32, thresh, po_ptr32, n)
-                assert w_cscal == w_c8 and sha256_hex(memoryview(out32).cast("B")[: w_cscal * 4]) == ref_hash
+                for cname, cfn in [
+                    ("c_avx512_branchy_i32_8", c_vec.c_avx512_branchy_i32_8),
+                    ("c_avx512_branchless_i32_16", c_vec.c_avx512_branchless_i32_16),
+                    ("c_avx512_branchy_i32_16", c_vec.c_avx512_branchy_i32_16),
+                    ("c_scalar_branchless_i32", c_novec.c_scalar_branchless_i32),
+                    ("c_scalar_branchy_i32", c_novec.c_scalar_branchy_i32),
+                ]:
+                    wc = cfn(pa_ptr32, thresh, po_ptr32, n)
+                    assert wc == w_ref and sha256_hex(memoryview(out32).cast("B")[: wc * 4]) == ref_hash, f"{cname} SHA mismatch on {label}"
 
                 w_rt, out_rt = worker.load_and_run(2, raw_a32, n, 4, thresh_u64)
-                assert w_rt == w_c8 and sha256_hex(out_rt) == ref_hash, f"Rattle i32 SHA mismatch on {label}"
+                assert w_rt == w_ref and sha256_hex(out_rt) == ref_hash, f"Rattle i32 SHA mismatch on {label}"
 
                 # Cross-mode guard check: cached_mode is 2 (i32), so op 11 (i64) must reject!
                 assert worker.call(11, n, 0) == 0xFFFF_FFFF_FFFF_FFFF, "Cross-mode op 11 must fail when cached_mode==2"
 
                 pa_res = pc.filter(pa_a32, pc.greater(pa_a32, thresh))
-                assert len(pa_res) == w_c8 and sha256_hex(arrow_raw_bytes(pa_res, 4)) == ref_hash
+                assert len(pa_res) == w_ref and sha256_hex(arrow_raw_bytes(pa_res, 4)) == ref_hash
 
                 if HAS_DUCKDB:
                     dk_res = con.sql(f"SELECT a FROM t32 WHERE a > {thresh}").to_arrow_table()["a"].combine_chunks()
-                    assert len(dk_res) == w_c8 and sha256_hex(arrow_raw_bytes(dk_res, 4)) == ref_hash
+                    assert len(dk_res) == w_ref and sha256_hex(arrow_raw_bytes(dk_res, 4)) == ref_hash
 
-                # Alternated paired timing: Verified Rattle 8-lane (cached op 12) vs C AVX-512 8-lane vpcompressd
-                ms_rt, ms_c8, w_rt_p, w_c8_p = bench_paired(
-                    lambda: worker.call(12, n, 0),
-                    lambda: c_vec.c_avx512_vpcompressd_8_i32(pa_ptr32, thresh, po_ptr32, n),
-                    args.warmup,
-                    args.iters,
-                )
-                assert w_rt_p == w_c8 and w_c8_p == w_c8
+                engines_i32 = [
+                    ("rattle_avx512_branchless_i32_8", lambda: worker.call(12, n, 0)),
+                    ("c_avx512_branchless_i32_8", lambda: c_vec.c_avx512_branchless_i32_8(pa_ptr32, thresh, po_ptr32, n)),
+                    ("c_avx512_branchy_i32_8", lambda: c_vec.c_avx512_branchy_i32_8(pa_ptr32, thresh, po_ptr32, n)),
+                    ("c_avx512_branchless_i32_16", lambda: c_vec.c_avx512_branchless_i32_16(pa_ptr32, thresh, po_ptr32, n)),
+                    ("c_avx512_branchy_i32_16", lambda: c_vec.c_avx512_branchy_i32_16(pa_ptr32, thresh, po_ptr32, n)),
+                    ("c_scalar_branchless_i32", lambda: c_novec.c_scalar_branchless_i32(pa_ptr32, thresh, po_ptr32, n)),
+                    ("c_scalar_branchy_i32", lambda: c_novec.c_scalar_branchy_i32(pa_ptr32, thresh, po_ptr32, n)),
+                    ("pyarrow", lambda: pc.filter(pa_a32, pc.greater(pa_a32, thresh))),
+                ]
+                if HAS_DUCKDB:
+                    engines_i32.append(
+                        ("duckdb_1t", lambda: con.sql(f"SELECT a FROM t32 WHERE a > {thresh}").to_arrow_table())
+                    )
+
+                samples, last_res = bench_rotated(engines_i32, args.warmup, args.iters)
+                for k_cnt in [
+                    "rattle_avx512_branchless_i32_8",
+                    "c_avx512_branchless_i32_8",
+                    "c_avx512_branchy_i32_8",
+                    "c_avx512_branchless_i32_16",
+                    "c_avx512_branchy_i32_16",
+                    "c_scalar_branchless_i32",
+                    "c_scalar_branchy_i32",
+                ]:
+                    assert last_res[k_cnt] == w_ref, f"Post-timing count mismatch on {k_cnt}"
 
                 # Post-timing SHA-256 verification on cached Rattle output buffer (op 22)
                 w_dump, out_dump = worker.dump_cached(22, n, 4)
-                assert w_dump == w_c8 and sha256_hex(out_dump) == ref_hash
+                assert w_dump == w_ref and sha256_hex(out_dump) == ref_hash
 
-                ms_c16, _ = bench_single(lambda: c_vec.c_avx512_vpcompressd_16_i32(pa_ptr32, thresh, po_ptr32, n), args.warmup, args.iters)
-                ms_cscal, _ = bench_single(lambda: c_novec.c_scalar_filter_i32(pa_ptr32, thresh, po_ptr32, n), args.warmup, args.iters)
-                ms_pa, _ = bench_single(lambda: pc.filter(pa_a32, pc.greater(pa_a32, thresh)), args.warmup, args.iters)
-                ms_dk = None
-                if HAS_DUCKDB:
-                    ms_dk, _ = bench_single(lambda: con.sql(f"SELECT a FROM t32 WHERE a > {thresh}").to_arrow_table(), args.warmup, args.iters)
-
-                s_rt = summarize(ms_rt, n)
-                s_c8 = summarize(ms_c8, n)
-                s_c16 = summarize(ms_c16, n)
-                s_cscal = summarize(ms_cscal, n)
-                s_pa = summarize(ms_pa, n)
-                s_dk = summarize(ms_dk, n) if ms_dk else None
-
-                ratio_vs_c8 = round(s_rt["median_ms"] / s_c8["median_ms"], 3)
-                ratio_vs_c16 = round(s_rt["median_ms"] / s_c16["median_ms"], 3)
+                variants = {name: summarize(samples[name], n) for name, _ in engines_i32}
+                rt_med = variants["rattle_avx512_branchless_i32_8"]["median_ms"]
+                strongest_c8 = min(
+                    variants["c_avx512_branchless_i32_8"]["median_ms"],
+                    variants["c_avx512_branchy_i32_8"]["median_ms"],
+                )
+                strongest_c16 = min(
+                    variants["c_avx512_branchless_i32_16"]["median_ms"],
+                    variants["c_avx512_branchy_i32_16"]["median_ms"],
+                )
+                strongest_c_scalar = min(
+                    variants["c_scalar_branchless_i32"]["median_ms"],
+                    variants["c_scalar_branchy_i32"]["median_ms"],
+                )
+                ratios = {
+                    "rattle_vs_strongest_c_avx512_8lane": round(rt_med / strongest_c8, 3),
+                    "rattle_vs_c_avx512_branchless_8lane": round(rt_med / variants["c_avx512_branchless_i32_8"]["median_ms"], 3),
+                    "rattle_vs_strongest_c_avx512_16lane": round(rt_med / strongest_c16, 3),
+                    "rattle_vs_c_avx512_branchless_16lane": round(rt_med / variants["c_avx512_branchless_i32_16"]["median_ms"], 3),
+                    "rattle_vs_strongest_c_scalar": round(rt_med / strongest_c_scalar, 3),
+                    "rattle_vs_c_scalar_branchless": round(rt_med / variants["c_scalar_branchless_i32"]["median_ms"], 3),
+                    "rattle_vs_pyarrow": round(rt_med / variants["pyarrow"]["median_ms"], 3),
+                    "rattle_vs_duckdb_1t": round(rt_med / variants["duckdb_1t"]["median_ms"], 3) if HAS_DUCKDB else None,
+                }
                 results["i32"][label] = {
                     "thresh": thresh,
-                    "matched": int(w_c8),
-                    "actual_sel_pct": round(100.0 * w_c8 / n, 3),
+                    "matched": int(w_ref),
+                    "actual_sel_pct": round(100.0 * w_ref / n, 3),
                     "sha256": ref_hash,
                     "sha256_verified_all_engines": True,
-                    "rattle_vs_c_avx512_8lane_ratio": ratio_vs_c8,
-                    "rattle_vs_c_avx512_16lane_ratio": ratio_vs_c16,
-                    "variants": {
-                        "rattle_avx512_vpcompressd_8lane": s_rt,
-                        "c_avx512_vpcompressd_8lane": s_c8,
-                        "c_avx512_vpcompressd_16lane": s_c16,
-                        "c_scalar_novec": s_cscal,
-                        "pyarrow": s_pa,
-                        "duckdb_1t": s_dk,
-                    },
+                    "strongest_c_avx512_8lane_ms": round(strongest_c8, 4),
+                    "strongest_c_avx512_16lane_ms": round(strongest_c16, 4),
+                    "strongest_c_scalar_ms": round(strongest_c_scalar, 4),
+                    "ratios": ratios,
+                    "variants": variants,
                 }
                 print(
-                    f"  {label:5s} (sel={100*w_c8/n:5.2f}%, sha={ref_hash[:12]}): "
-                    f"Rattle8={s_rt['median_ms']:.3f}ms ({s_rt['mrows_per_s']:.0f} M/s) | "
-                    f"C8={s_c8['median_ms']:.3f}ms | C16={s_c16['median_ms']:.3f}ms | "
-                    f"ratio8={ratio_vs_c8:.2f}x | C_scal={s_cscal['median_ms']:.3f}ms | "
-                    f"PyArrow={s_pa['median_ms']:.3f}ms | DuckDB={s_dk['median_ms'] if s_dk else -1:.3f}ms"
+                    f"  {label:5s} (sel={100*w_ref/n:5.2f}%, sha={ref_hash[:12]}): "
+                    f"Rattle8={rt_med:.3f}ms ({variants['rattle_avx512_branchless_i32_8']['mrows_per_s']:.0f} M/s) | "
+                    f"C8_BL={variants['c_avx512_branchless_i32_8']['median_ms']:.3f}ms | "
+                    f"C8_BR={variants['c_avx512_branchy_i32_8']['median_ms']:.3f}ms | "
+                    f"C16_BL={variants['c_avx512_branchless_i32_16']['median_ms']:.3f}ms | "
+                    f"C16_BR={variants['c_avx512_branchy_i32_16']['median_ms']:.3f}ms | "
+                    f"vs_bestC8={ratios['rattle_vs_strongest_c_avx512_8lane']:.2f}x | "
+                    f"vs_bestC16={ratios['rattle_vs_strongest_c_avx512_16lane']:.2f}x | "
+                    f"Csc_BL={variants['c_scalar_branchless_i32']['median_ms']:.3f}ms | "
+                    f"PyArrow={variants['pyarrow']['median_ms']:.3f}ms | "
+                    f"DuckDB={variants['duckdb_1t']['median_ms'] if HAS_DUCKDB else -1:.3f}ms"
                 )
         finally:
             worker.close()
 
-    out_json = RESULTS_DIR / "g2b_results.json"
+    out_json = Path(args.out)
+    out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(results, indent=2) + "\n")
     print(f"\nWrote {out_json}")
 

@@ -78,11 +78,9 @@ pub fn batch_filter_gt_i64(a: &[i64], thresh: i64, out: &mut [i64], n: usize) ->
         let (_, a_tail) = a.split_at(row_base);
         let a_tile = match a_tail.first_chunk::<8>() { Some(ch) => ch, None => return written };
         let mask = rattle_simd_lib::v_cmp_gt_i64(a_tile, &thresh_tile);
-        if mask != 0 {
-            let out_tile = chunk_at_mut::<i64, 8>(out, written);
-            let cnt = compress_into_i64(out_tile, a_tile, mask);
-            written = written + cnt;
-        }
+        let out_tile = chunk_at_mut::<i64, 8>(out, written);
+        let cnt = compress_into_i64(out_tile, a_tile, mask);
+        written = written + cnt;
         t = t + 1;
     }
     let mut i: usize = full_tiles * 8;
@@ -122,11 +120,9 @@ pub fn batch_filter_gt_i32(a: &[i32], thresh: i32, out: &mut [i32], n: usize) ->
         let (_, a_tail) = a.split_at(row_base);
         let a_tile = match a_tail.first_chunk::<8>() { Some(ch) => ch, None => return written };
         let mask = rattle_simd_lib::v_cmp_gt_i32(a_tile, &thresh_tile);
-        if mask != 0 {
-            let out_tile = chunk_at_mut::<i32, 8>(out, written);
-            let cnt = compress_into_i32(out_tile, a_tile, mask);
-            written = written + cnt;
-        }
+        let out_tile = chunk_at_mut::<i32, 8>(out, written);
+        let cnt = compress_into_i32(out_tile, a_tile, mask);
+        written = written + cnt;
         t = t + 1;
     }
     let mut i: usize = full_tiles * 8;

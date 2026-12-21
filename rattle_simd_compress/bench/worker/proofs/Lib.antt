@@ -207,45 +207,32 @@ batch_filter_gt_i64-loop-t-preserved = λ way.
         λ k hk.
           let hth : lane_z (replicate 8 way.args.thresh) k ≡ way.args.thresh = get_or_replicate way.args.thresh 8 k hk in
           rw (h_gt.1 k hk, hth, ha k hk) refl in
-    elim way.if-mask-ne0.branch [
-    | inl b ↦
-        let h_ens = b.compress_into_i64-cnt.ensures.value in
-        let h_tile_len = h_ens.0 in
-        let h_comp = h_ens.1 in
-        let h_after = b.chunk_at_mut-out_tile.ensures.after h_tile_len in
-        let h_pref = prefix_n_eq_take b.chunk_at_mut-out_tile.result.new b.compress_into_i64-cnt.result
-            (grind only (h_comp.1, h_tile_len)) in
-        let h_splice = take_splice_prefix way.loop-t.out b.chunk_at_mut-out_tile.result.new
-            (drop (way.loop-t.written + 8) way.loop-t.out)
-            way.loop-t.written b.compress_into_i64-cnt.result
-            omega (grind only (h_comp.1, h_tile_len)) in
-        let h_new : take (way.loop-t.written + b.compress_into_i64-cnt.result) b.borrow-chunk_at_mut.new
-                    ≡ take way.loop-t.written way.loop-t.out ++ filter_lanes way.in-Some.field-0.now way.v_cmp_gt_i64-mask.result =
-            ap (take (way.loop-t.written + b.compress_into_i64-cnt.result)) h_after
-            ∙ h_splice
-            ∙ ap (λ xs. take way.loop-t.written way.loop-t.out ++ xs) (sym h_pref ∙ h_comp.2) in
-        let core = tile_step_core way.args.a.now way.in-Some.field-0.now way.loop-t.out b.borrow-chunk_at_mut.new
-            way.args.thresh way.loop-t.t way.full_tiles.result way.loop-t.written
-            way.v_cmp_gt_i64-mask.result b.compress_into_i64-cnt.result
-            ht inv.1 inv.2 inv.4 ha hm h_comp.0 h_comp.1 h_new in
-        (grind only (way.t.is, ht),
-         grind only (b.written-is, b.written.is, way.t.is, core.0),
-         grind only (b.written-is, b.written.is, way.t.is, core.1),
-         grind only (way.if-mask-ne0.out-keeps_length, inv.3),
-         grind only (b.out-is, b.written-is, b.written.is, way.t.is, core.2))
-    | inr b ↦
-        let hstep = filter_gt_step8 way.args.a.now way.in-Some.field-0.now way.args.thresh
-            (way.loop-t.t * 8) 0 ha (λ k hk. ap (λ m. test_bit m k) (sym b.if-mask-ne0.is) ∙ hm k hk) in
-        let hfl0 = filter_lanes_zero way.in-Some.field-0.now in
-        let heq : filter_gt_expected way.args.a.now way.args.thresh ((way.loop-t.t + 1) * 8)
-                  ≡ filter_gt_expected way.args.a.now way.args.thresh (way.loop-t.t * 8) =
-            ap (filter_gt_expected way.args.a.now way.args.thresh) omega ∙ hstep ∙ ap (λ ys. filter_gt_expected way.args.a.now way.args.thresh (way.loop-t.t * 8) ++ ys) hfl0 ∙ append_nil _ in
-        (grind only (way.t.is, ht),
-         grind only (b.written-is, way.t.is, inv.1),
-         grind only (b.written-is, way.t.is, inv.2, heq),
-         grind only (b.out-is, inv.3),
-         grind only (b.out-is, b.written-is, way.t.is, inv.4, heq))
-    ]
+    let h_ens = way.compress_into_i64-cnt.ensures.value in
+    let h_tile_len = h_ens.0 in
+    let h_comp = h_ens.1 in
+    let h_after = way.chunk_at_mut-out_tile.ensures.after h_tile_len in
+    let h_pref = prefix_n_eq_take way.chunk_at_mut-out_tile.result.new way.compress_into_i64-cnt.result
+        (grind only (h_comp.1, h_tile_len)) in
+    let h_splice = take_splice_prefix way.loop-t.out way.chunk_at_mut-out_tile.result.new
+        (drop (way.loop-t.written + 8) way.loop-t.out)
+        way.loop-t.written way.compress_into_i64-cnt.result
+        omega (grind only (h_comp.1, h_tile_len)) in
+    let h_new : take (way.loop-t.written + way.compress_into_i64-cnt.result) way.borrow-chunk_at_mut.new
+                ≡ take way.loop-t.written way.loop-t.out ++ filter_lanes way.in-Some.field-0.now way.v_cmp_gt_i64-mask.result =
+        ap (take (way.loop-t.written + way.compress_into_i64-cnt.result)) h_after
+        ∙ h_splice
+        ∙ ap (λ xs. take way.loop-t.written way.loop-t.out ++ xs) (sym h_pref ∙ h_comp.2) in
+    let core = tile_step_core way.args.a.now way.in-Some.field-0.now way.loop-t.out way.borrow-chunk_at_mut.new
+        way.args.thresh way.loop-t.t way.full_tiles.result way.loop-t.written
+        way.v_cmp_gt_i64-mask.result way.compress_into_i64-cnt.result
+        ht inv.1 inv.2 inv.4 ha hm h_comp.0 h_comp.1 h_new in
+    let h_len_out : length way.borrow-chunk_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_tile_len) in
+    (grind only (way.t.is, ht),
+     grind only (way.written.is, way.t.is, core.0),
+     grind only (way.written.is, way.t.is, core.1),
+     h_len_out,
+     grind only (way.written.is, way.t.is, core.2))
 
 pub batch_filter_gt_i64-loop-i-preserved {𝓁} : batch_filter_gt_i64-loop-i-preserved-goal {𝓁}
 batch_filter_gt_i64-loop-i-preserved = λ way.
@@ -276,45 +263,32 @@ batch_filter_gt_i32-loop-t-preserved = λ way.
         λ k hk.
           let hth : lane_z (replicate 8 way.args.thresh) k ≡ way.args.thresh = get_or_replicate way.args.thresh 8 k hk in
           rw (h_gt.1 k hk, hth, ha k hk) refl in
-    elim way.if-mask-ne0.branch [
-    | inl b ↦
-        let h_ens = b.compress_into_i32-cnt.ensures.value in
-        let h_tile_len = h_ens.0 in
-        let h_comp = h_ens.1 in
-        let h_after = b.chunk_at_mut-out_tile.ensures.after h_tile_len in
-        let h_pref = prefix_n_eq_take b.chunk_at_mut-out_tile.result.new b.compress_into_i32-cnt.result
-            (grind only (h_comp.1, h_tile_len)) in
-        let h_splice = take_splice_prefix way.loop-t.out b.chunk_at_mut-out_tile.result.new
-            (drop (way.loop-t.written + 8) way.loop-t.out)
-            way.loop-t.written b.compress_into_i32-cnt.result
-            omega (grind only (h_comp.1, h_tile_len)) in
-        let h_new : take (way.loop-t.written + b.compress_into_i32-cnt.result) b.borrow-chunk_at_mut.new
-                    ≡ take way.loop-t.written way.loop-t.out ++ filter_lanes way.in-Some.field-0.now way.v_cmp_gt_i32-mask.result =
-            ap (take (way.loop-t.written + b.compress_into_i32-cnt.result)) h_after
-            ∙ h_splice
-            ∙ ap (λ xs. take way.loop-t.written way.loop-t.out ++ xs) (sym h_pref ∙ h_comp.2) in
-        let core = tile_step_core way.args.a.now way.in-Some.field-0.now way.loop-t.out b.borrow-chunk_at_mut.new
-            way.args.thresh way.loop-t.t way.full_tiles.result way.loop-t.written
-            way.v_cmp_gt_i32-mask.result b.compress_into_i32-cnt.result
-            ht inv.1 inv.2 inv.4 ha hm h_comp.0 h_comp.1 h_new in
-        (grind only (way.t.is, ht),
-         grind only (b.written-is, b.written.is, way.t.is, core.0),
-         grind only (b.written-is, b.written.is, way.t.is, core.1),
-         grind only (way.if-mask-ne0.out-keeps_length, inv.3),
-         grind only (b.out-is, b.written-is, b.written.is, way.t.is, core.2))
-    | inr b ↦
-        let hstep = filter_gt_step8 way.args.a.now way.in-Some.field-0.now way.args.thresh
-            (way.loop-t.t * 8) 0 ha (λ k hk. ap (λ m. test_bit m k) (sym b.if-mask-ne0.is) ∙ hm k hk) in
-        let hfl0 = filter_lanes_zero way.in-Some.field-0.now in
-        let heq : filter_gt_expected way.args.a.now way.args.thresh ((way.loop-t.t + 1) * 8)
-                  ≡ filter_gt_expected way.args.a.now way.args.thresh (way.loop-t.t * 8) =
-            ap (filter_gt_expected way.args.a.now way.args.thresh) omega ∙ hstep ∙ ap (λ ys. filter_gt_expected way.args.a.now way.args.thresh (way.loop-t.t * 8) ++ ys) hfl0 ∙ append_nil _ in
-        (grind only (way.t.is, ht),
-         grind only (b.written-is, way.t.is, inv.1),
-         grind only (b.written-is, way.t.is, inv.2, heq),
-         grind only (b.out-is, inv.3),
-         grind only (b.out-is, b.written-is, way.t.is, inv.4, heq))
-    ]
+    let h_ens = way.compress_into_i32-cnt.ensures.value in
+    let h_tile_len = h_ens.0 in
+    let h_comp = h_ens.1 in
+    let h_after = way.chunk_at_mut-out_tile.ensures.after h_tile_len in
+    let h_pref = prefix_n_eq_take way.chunk_at_mut-out_tile.result.new way.compress_into_i32-cnt.result
+        (grind only (h_comp.1, h_tile_len)) in
+    let h_splice = take_splice_prefix way.loop-t.out way.chunk_at_mut-out_tile.result.new
+        (drop (way.loop-t.written + 8) way.loop-t.out)
+        way.loop-t.written way.compress_into_i32-cnt.result
+        omega (grind only (h_comp.1, h_tile_len)) in
+    let h_new : take (way.loop-t.written + way.compress_into_i32-cnt.result) way.borrow-chunk_at_mut.new
+                ≡ take way.loop-t.written way.loop-t.out ++ filter_lanes way.in-Some.field-0.now way.v_cmp_gt_i32-mask.result =
+        ap (take (way.loop-t.written + way.compress_into_i32-cnt.result)) h_after
+        ∙ h_splice
+        ∙ ap (λ xs. take way.loop-t.written way.loop-t.out ++ xs) (sym h_pref ∙ h_comp.2) in
+    let core = tile_step_core way.args.a.now way.in-Some.field-0.now way.loop-t.out way.borrow-chunk_at_mut.new
+        way.args.thresh way.loop-t.t way.full_tiles.result way.loop-t.written
+        way.v_cmp_gt_i32-mask.result way.compress_into_i32-cnt.result
+        ht inv.1 inv.2 inv.4 ha hm h_comp.0 h_comp.1 h_new in
+    let h_len_out : length way.borrow-chunk_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_tile_len) in
+    (grind only (way.t.is, ht),
+     grind only (way.written.is, way.t.is, core.0),
+     grind only (way.written.is, way.t.is, core.1),
+     h_len_out,
+     grind only (way.written.is, way.t.is, core.2))
 
 pub batch_filter_gt_i32-loop-i-preserved {𝓁} : batch_filter_gt_i32-loop-i-preserved-goal {𝓁}
 batch_filter_gt_i32-loop-i-preserved = λ way.
