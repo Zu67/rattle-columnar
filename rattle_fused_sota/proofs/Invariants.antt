@@ -1,0 +1,65 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌, ◌*◌, ◌+◌
+from Rattle.rattle_fused_sota.crate.given use
+    read_exact_fd-given, write_exact_fd-given, pread_exact-given, pwrite_exact-given,
+    copy_i64_slice_to_le_bytes-given, filter_project_page-given,
+    stream_decompress_and_query-given, main-given
+from Rattle.rattle_fused_sota.specs use page_expected_prefix, stream_expected, stream_expected_from
+from native.List use length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
+read_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub write_exact_fd {𝓁} : write_exact_fd-given {𝓁, _}
+write_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total); }
+
+abbrev pub pread_exact {𝓁} : pread_exact-given {𝓁, _}
+pread_exact = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub pwrite_exact {𝓁} : pwrite_exact-given {𝓁, _}
+pwrite_exact = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total); }
+
+abbrev pub copy_i64_slice_to_le_bytes {𝓁} : copy_i64_slice_to_le_bytes-given {𝓁, _}
+copy_i64_slice_to_le_bytes = record {
+  loop-i = λ now. (now.i ≤ now.args.count) × (length now.dst.old ≡ length now.args.dst.old);
+  loop-i-measure = λ now. now.args.count - now.i;
+}
+
+abbrev pub filter_project_page {𝓁} : filter_project_page-given {𝓁, _}
+filter_project_page = record {
+  loop-i = λ now.
+    let pref = page_expected_prefix now.args.page.now now.args.rows now.args.thresh_a now.args.thresh_c now.i in
+    (now.i ≤ now.args.rows)
+    × (now.written ≡ now.args.written_start + length pref)
+    × (now.written ≤ now.args.written_start + now.i)
+    × (take now.written now.out.old ≡ take now.args.written_start now.args.out.old ++ pref)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.rows - now.i;
+}
+
+abbrev pub stream_decompress_and_query {𝓁} : stream_decompress_and_query-given {𝓁, _}
+stream_decompress_and_query = record {
+  loop-p = λ now.
+    (now.p ≤ now.args.n_pages)
+    × (now.pos ≤ now.slen)
+    × (now.written ≤ now.p * 2048)
+    × (take now.written now.out.old ++ stream_expected_from now.args.stream.now now.pos (now.args.n_pages - now.p) now.args.thresh_a now.args.thresh_c
+       ≡ stream_expected now.args.stream.now now.args.n_pages now.args.thresh_a now.args.thresh_c)
+    × (length now.scratch.old ≡ length now.args.scratch.old)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-p-measure = λ now. now.args.n_pages - now.p;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-hdr = λ now. (49408 ≤ length now.scratch);
+  loop-k = λ now.
+    (now.k ≤ now.iters)
+    × (49408 ≤ length now.scratch)
+    × (now.n_pages * 2048 ≤ length now.out_i64)
+    × (now.clen ≤ length now.comp_buf);
+}

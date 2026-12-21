@@ -1,0 +1,367 @@
+//! Controlled Ablation Binary: Unfused Materialize + Filter & Projection.
+//! Decompresses ALL pages into a full uncompressed DRAM buffer first, then scans all pages
+//! for filter+projection. Isolates our L2-resident streaming fusion impact on compute, RSS, and DRAM traffic.
+#![never_panics]
+
+use std::io;
+use std::os::linux;
+
+const STDIN: u32 = 0;
+const STDOUT: u32 = 1;
+const MAX_PAGE_ROWS: usize = 2048;
+const MAX_PAGE_BYTES: usize = MAX_PAGE_ROWS * 24 + (MAX_PAGE_ROWS + 7) / 8;
+
+#[unconfined]
+fn read_exact_fd(fd: u32, buf: &mut [u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::read(fd, buf.split_at_mut(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn write_exact_fd(fd: u32, buf: &[u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::write(fd, buf.split_at(off).1) {
+            Ok(0) => return false,
+            Ok(put) => {
+                if put > total - off { return false; }
+                off = off + put;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn pread_exact(fd: u32, buf: &mut [u8], file_off: usize) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let rc = linux::pread64(fd, buf.split_at_mut(off).1, file_off.wrapping_add(off));
+        if rc <= 0 { return false; }
+        let got = rc as usize;
+        if got > total - off { return false; }
+        off = off + got;
+    }
+    true
+}
+
+#[unconfined]
+fn pwrite_exact(fd: u32, buf: &[u8], file_off: usize) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let rc = linux::pwrite64(fd, buf.split_at(off).1, file_off.wrapping_add(off));
+        if rc <= 0 { return false; }
+        let put = rc as usize;
+        if put > total - off { return false; }
+        off = off + put;
+    }
+    true
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_u32_le(b: &[u8], off: usize) -> u32
+    requires { off + 4 ≤ length b.now }
+{
+    u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_u64_le(b: &[u8], off: usize) -> u64
+    requires { off + 8 ≤ length b.now }
+{
+    u64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3],
+        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_i64_le(b: &[u8], off: usize) -> i64
+    requires { off + 8 ≤ length b.now }
+{
+    i64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3],
+        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_u64_le(b: &mut [u8], off: usize, v: u64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0]; b[off + 1] = bytes[1]; b[off + 2] = bytes[2]; b[off + 3] = bytes[3];
+    b[off + 4] = bytes[4]; b[off + 5] = bytes[5]; b[off + 6] = bytes[6]; b[off + 7] = bytes[7];
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_i64_le(b: &mut [u8], off: usize, v: i64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0]; b[off + 1] = bytes[1]; b[off + 2] = bytes[2]; b[off + 3] = bytes[3];
+    b[off + 4] = bytes[4]; b[off + 5] = bytes[5]; b[off + 6] = bytes[6]; b[off + 7] = bytes[7];
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn copy_i64_slice_to_le_bytes(src: &[i64], count: usize, dst: &mut [u8])
+    requires { (count ≤ length src.now) × (count * 8 ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < count {
+        write_i64_le(dst, i * 8, src[i]);
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn filter_project_page_unfused(
+    page: &[u8],
+    out: &mut [i64],
+    written_start: usize,
+    rows: usize,
+    thresh_a: i64,
+    thresh_c: i64,
+) -> usize
+    requires {
+        (rows ≤ 2048)
+        × (rows * 24 + (rows + 7) / 8 ≤ length page.now)
+        × (written_start + rows ≤ length out.old)
+    }
+    ensures {
+        (result ≥ written_start)
+        × (result ≤ written_start + rows)
+        × (length out.new ≡ length out.old)
+    }
+{
+    let mut written = written_start;
+    let mut i: usize = 0;
+    while i < rows {
+        let ai = read_i64_le(page, i * 8);
+        let ci = read_i64_le(page, rows * 16 + i * 8);
+        let valid = ((page[rows * 24 + (i >> 3)] >> (i % 8)) % 2) != 0;
+        if ai > thresh_a && ci < thresh_c && valid {
+            let bi = read_i64_le(page, rows * 8 + i * 8);
+            out[written] = ai.wrapping_mul(3).wrapping_add(bi);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Pass 1: decompress all pages into full_raw[p * 49408 ..] and record page_rows[p].
+/// Pass 2: scan full_raw across all materialized pages and filter+project into out.
+#[total]
+#[never_panics]
+fn unfused_decompress_then_query(
+    stream: &[u8],
+    n_pages: usize,
+    full_raw: &mut [u8],
+    page_rows_arr: &mut [usize],
+    out: &mut [i64],
+    thresh_a: i64,
+    thresh_c: i64,
+) -> usize
+    requires {
+        (n_pages * 49408 ≤ length full_raw.old)
+        × (n_pages ≤ length page_rows_arr.old)
+        × (n_pages * 2048 ≤ length out.old)
+    }
+    ensures {
+        (result ≤ n_pages * 2048)
+        × (length full_raw.new ≡ length full_raw.old)
+        × (length page_rows_arr.new ≡ length page_rows_arr.old)
+        × (length out.new ≡ length out.old)
+    }
+{
+    let slen = stream.len();
+    let mut pos: usize = 0;
+    let mut valid_pages: usize = 0;
+    let mut p: usize = 0;
+    while p < n_pages {
+        if slen < pos + 8 { break; }
+        let rows = read_u32_le(stream, pos) as usize;
+        let clen = read_u32_le(stream, pos + 4) as usize;
+        if rows > MAX_PAGE_ROWS { break; }
+        let next_pos = pos + 8;
+        if clen > slen - next_pos { break; }
+        let comp_slice = stream.split_at(next_pos).1.split_at(clen).0;
+        pos = next_pos + clen;
+        let dst_off = p * MAX_PAGE_BYTES;
+        let dst_slice = full_raw.split_at_mut(dst_off).1.split_at_mut(MAX_PAGE_BYTES).0;
+        match zip::decompress(comp_slice, dst_slice) {
+            Ok(got) => {
+                let expected_bytes = rows * 24 + (rows + 7) / 8;
+                if got != expected_bytes { break; }
+                page_rows_arr[p] = rows;
+                valid_pages = p + 1;
+            }
+            Err(_) => { break; }
+        }
+        p = p + 1;
+    }
+
+    // Pass 2: scan materialized full_raw buffer
+    let mut written: usize = 0;
+    let mut q: usize = 0;
+    while q < valid_pages {
+        let rows = page_rows_arr[q];
+        if rows <= MAX_PAGE_ROWS {
+            let src_off = q * MAX_PAGE_BYTES;
+            let page_slice = full_raw.split_at(src_off).1.split_at(MAX_PAGE_BYTES).0;
+            written = filter_project_page_unfused(page_slice, out, written, rows, thresh_a, thresh_c);
+        }
+        q = q + 1;
+    }
+    written
+}
+
+fn ensure_u8(v: &mut Vec<u8>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0);
+    }
+    true
+}
+
+fn ensure_i64(v: &mut Vec<i64>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0);
+    }
+    true
+}
+
+fn ensure_usize(v: &mut Vec<usize>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0);
+    }
+    true
+}
+
+#[never_panics]
+#[unconfined]
+fn main() -> u8 {
+    let mut hdr = [0u8; 40];
+    let mut resp = [0u8; 8];
+    let mut comp_buf: Vec<u8> = Vec::new();
+    let mut full_raw: Vec<u8> = Vec::new();
+    let mut page_rows_arr: Vec<usize> = Vec::new();
+    let mut out_i64: Vec<i64> = Vec::new();
+    let mut out_bytes: Vec<u8> = Vec::new();
+    let mut loaded_pages: usize = 0;
+    let mut loaded_clen: usize = 0;
+
+    loop {
+        if !read_exact_fd(STDIN, &mut hdr) { return 0; }
+        let op_raw = read_u64_le(&hdr, 0);
+        let op = op_raw & 0xFFFF_FFFF;
+        let arg2 = (op_raw >> 32) as u32;
+        let comp_len_u64 = read_u64_le(&hdr, 8);
+        let n_pages_u64 = read_u64_le(&hdr, 16);
+        let thresh_a = read_i64_le(&hdr, 24);
+        let thresh_c = read_i64_le(&hdr, 32);
+
+        if op == 1 {
+            if comp_len_u64 > 512_000_000 || n_pages_u64 > 16384 { return 3; }
+            let clen = comp_len_u64 as usize;
+            let n_pages = n_pages_u64 as usize;
+            if !ensure_u8(&mut comp_buf, clen)
+                || !ensure_u8(&mut full_raw, n_pages * MAX_PAGE_BYTES)
+                || !ensure_usize(&mut page_rows_arr, n_pages)
+                || !ensure_i64(&mut out_i64, n_pages * MAX_PAGE_ROWS)
+            { return 4; }
+            let fd = arg2;
+            if clen > 0 {
+                if !pread_exact(fd, comp_buf.split_at_mut(clen).0, 0) { return 5; }
+            }
+            loaded_pages = n_pages;
+            loaded_clen = clen;
+            let written = unfused_decompress_then_query(
+                comp_buf.split_at(clen).0,
+                n_pages,
+                &mut full_raw,
+                &mut page_rows_arr,
+                &mut out_i64,
+                thresh_a,
+                thresh_c,
+            );
+            let nbytes = written * 8;
+            if nbytes > 0 {
+                if !ensure_u8(&mut out_bytes, nbytes) { return 8; }
+                copy_i64_slice_to_le_bytes(&out_i64, written, &mut out_bytes);
+                if !pwrite_exact(fd, out_bytes.split_at(nbytes).0, clen) { return 6; }
+            }
+            write_u64_le(&mut resp, 0, written as u64);
+            if !write_exact_fd(STDOUT, &resp) { return 1; }
+            continue;
+        }
+        if op == 11 {
+            let iters = arg2 as usize;
+            let clen = loaded_clen;
+            let n_pages = loaded_pages;
+            if n_pages > 16384 || clen > comp_buf.len()
+                || n_pages * MAX_PAGE_BYTES > full_raw.len()
+                || n_pages > page_rows_arr.len()
+                || n_pages * MAX_PAGE_ROWS > out_i64.len()
+            { return 7; }
+            let mut last_w: usize = 0;
+            let mut k: usize = 0;
+            while k < iters {
+                last_w = unfused_decompress_then_query(
+                    comp_buf.split_at(clen).0,
+                    n_pages,
+                    &mut full_raw,
+                    &mut page_rows_arr,
+                    &mut out_i64,
+                    thresh_a,
+                    thresh_c,
+                );
+                k = k + 1;
+            }
+            write_u64_le(&mut resp, 0, last_w as u64);
+            if !write_exact_fd(STDOUT, &resp) { return 1; }
+            continue;
+        }
+        return 0;
+    }
+}

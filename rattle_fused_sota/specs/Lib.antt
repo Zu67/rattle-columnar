@@ -1,0 +1,117 @@
+-- Level-5 Functional Correctness Specifications for rattle_fused_sota.
+-- Proves exact output values, exact ordering, exact completeness, exact NULL/validity
+-- semantics, and exact RFC 1950 zlib decompression across arbitrary pages & tail lengths.
+-- Zero axiom / admit / sorry / postulate / unsafe / trusted.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌
+from RattleIntegers.Integer use ltb_ℤ
+from RattleGenerated.Prelude use Bool, eqb, false, true, not, pos, ℤ, ◌+ℤ◌, ◌*ℤ◌, ◌&&◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Numbers.Int use signed, wrapped
+from Rattle.format.specs.Zlib use decode as zlib_decode
+from native.Bool use ltb, leb
+from native.List use drop, get_or, length, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- Exact uncompressed byte size of a page with `rows` rows:
+-- 3 columns of i64 (24 bytes/row) + Arrow LSB-first validity bitmap ((rows + 7) / 8 bytes).
+abbrev pub page_bytes : ℕ → ℕ
+page_bytes rows = rows * 24 + (rows + 7) / 8
+
+-- 4-byte little-endian unsigned 32-bit integer at byte offset `off`.
+abbrev pub u32_le_at : List ℕ → ℕ → ℕ
+u32_le_at bs off =
+    of_little_endian
+      (get_or bs off 0
+       ∷ get_or bs (off + 1) 0
+       ∷ get_or bs (off + 2) 0
+       ∷ get_or bs (off + 3) 0
+       ∷ [])
+
+-- 8-byte little-endian signed 64-bit two's-complement integer at byte offset `off`.
+abbrev pub i64_le_at : List ℕ → ℕ → ℤ
+i64_le_at bs off =
+    signed 64
+      (of_little_endian
+        (get_or bs off 0
+         ∷ get_or bs (off + 1) 0
+         ∷ get_or bs (off + 2) 0
+         ∷ get_or bs (off + 3) 0
+         ∷ get_or bs (off + 4) 0
+         ∷ get_or bs (off + 5) 0
+         ∷ get_or bs (off + 6) 0
+         ∷ get_or bs (off + 7) 0
+         ∷ []))
+
+-- Column A, B, C accessors in an uncompressed page of `rows` rows.
+abbrev pub page_a : List ℕ → ℕ → ℤ
+page_a page i = i64_le_at page (i * 8)
+
+abbrev pub page_b : List ℕ → ℕ → ℕ → ℤ
+page_b page rows i = i64_le_at page (rows * 8 + i * 8)
+
+abbrev pub page_c : List ℕ → ℕ → ℕ → ℤ
+page_c page rows i = i64_le_at page (rows * 16 + i * 8)
+
+-- Arrow LSB-first validity bitmap check at row `i` in a page of `rows` rows.
+abbrev pub page_bit_valid : List ℕ → ℕ → ℕ → Bool
+page_bit_valid page rows i =
+    not (eqb ((get_or page (rows * 24 + i / 8) 0 / (2 ^ (i % 8))) % 2) 0)
+
+-- Filter predicate: (a[i] > thresh_a) && (c[i] < thresh_c) && valid[i].
+abbrev pub page_row_matches : List ℕ → ℕ → ℤ → ℤ → ℕ → Bool
+page_row_matches page rows ta tc i =
+    ltb_ℤ ta (page_a page i) && ltb_ℤ (page_c page rows i) tc && page_bit_valid page rows i
+
+-- Projection formula: wrapping_i64(wrapping_i64(a[i] * 3) + b[i]).
+abbrev pub page_row_proj : List ℕ → ℕ → ℕ → ℤ
+page_row_proj page rows i =
+    wrapped 64 (wrapped 64 (page_a page i *ℤ pos 3) +ℤ page_b page rows i)
+
+-- Exact order-preserving expected output for rows 0..k-1 of one decompressed page.
+unfoldable pub page_expected_prefix : List ℕ → ℕ → ℤ → ℤ → ℕ → List ℤ
+page_expected_prefix _ _ _ _ zero = []
+page_expected_prefix page rows ta tc (suc i) =
+    cond (page_row_matches page rows ta tc i)
+         (page_expected_prefix page rows ta tc i ++ (page_row_proj page rows i ∷ []))
+         (page_expected_prefix page rows ta tc i)
+
+-- Exact expected output for one decompressed page of `rows` rows.
+abbrev pub page_expected : List ℕ → ℕ → ℤ → ℤ → List ℤ
+page_expected page rows ta tc = page_expected_prefix page rows ta tc rows
+
+-- Exact end-to-end expected output for a length-framed RFC 1950 zlib stream
+-- starting at byte offset `pos` with `pages_left` pages remaining.
+-- Frame format per page: [rows: u32 LE][clen: u32 LE][zlib_bytes: clen bytes].
+unfoldable pub stream_expected_from : List ℕ → ℕ → ℕ → ℤ → ℤ → List ℤ
+stream_expected_from _ _ zero _ _ = []
+stream_expected_from stream off (suc rem) ta tc =
+    cond (ltb (length stream) (off + 8))
+      []
+      (let rows = u32_le_at stream off in
+       let clen = u32_le_at stream (off + 4) in
+       cond (ltb 2048 rows)
+         []
+         (cond (ltb (length stream - (off + 8)) clen)
+           []
+           (let comp = take clen (drop (off + 8) stream) in
+            elim (zlib_decode comp) [
+              | none ↦ []
+              | some raw ↦
+                  cond (eqb (length raw) (page_bytes rows))
+                    (page_expected raw rows ta tc ++ stream_expected_from stream (off + 8 + clen) rem ta tc)
+                    []
+            ])))
+
+abbrev pub stream_expected : List ℕ → ℕ → ℤ → ℤ → List ℤ
+stream_expected stream n_pages ta tc = stream_expected_from stream 0 n_pages ta tc
+
+-- Front-cons expected output for `count` rows starting at `first` (for 8-lane AVX-512 tiles).
+unfoldable pub page_expected_range : List ℕ → ℕ → ℤ → ℤ → ℕ → ℕ → List ℤ
+page_expected_range _ _ _ _ _ zero = []
+page_expected_range page rows ta tc first (suc count) =
+    cond (page_row_matches page rows ta tc first)
+         (page_row_proj page rows first ∷ page_expected_range page rows ta tc (suc first) count)
+         (page_expected_range page rows ta tc (suc first) count)
