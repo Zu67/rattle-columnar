@@ -1,0 +1,87 @@
+from Prim.Native.Nat use ◌*◌, ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_simd_perf.crate.given use
+    v_filter_gt_loop_i32_16-given,
+    v_filter_gt_loop_i32_8-given,
+    v_filter_gt_loop_i64-given,
+    v_filter_gt_loop_nobcast_i32_8-given,
+    v_filter_gt_loop_nobcast_i64-given,
+    v_filter_gt_loop_u2_i32_16-given,
+    v_filter_gt_loop_u2_i64-given,
+    v_filter_gt_loop_u4_i64-given
+from Rattle.rattle_simd_perf.specs use run_tiles_state
+from std.Path use ◌≡◌
+
+abbrev pub v_filter_gt_loop_nobcast_i64 {𝓁} : v_filter_gt_loop_nobcast_i64-given {𝓁, _}
+v_filter_gt_loop_nobcast_i64 = record {
+  loop-t = λ s.
+      (s.t ≤ s.full_tiles)
+      × (s.w ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.full_tiles - s.t;
+}
+
+abbrev pub v_filter_gt_loop_i64 {𝓁} : v_filter_gt_loop_i64-given {𝓁, _}
+v_filter_gt_loop_i64 = record {
+  loop-t = λ s.
+      (s.t ≤ s.full_tiles)
+      × (s.w ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.full_tiles - s.t;
+}
+
+abbrev pub v_filter_gt_loop_u2_i64 {𝓁} : v_filter_gt_loop_u2_i64-given {𝓁, _}
+v_filter_gt_loop_u2_i64 = record {
+  loop-t = λ s.
+      (s.t ≤ s.total_tiles)
+      × (s.w ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.total_tiles - s.t;
+}
+
+abbrev pub v_filter_gt_loop_u4_i64 {𝓁} : v_filter_gt_loop_u4_i64-given {𝓁, _}
+v_filter_gt_loop_u4_i64 = record {
+  loop-t = λ s.
+      (s.t ≤ s.total_tiles)
+      × (s.w ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.total_tiles - s.t;
+}
+
+abbrev pub v_filter_gt_loop_nobcast_i32_8 {𝓁} : v_filter_gt_loop_nobcast_i32_8-given {𝓁, _}
+v_filter_gt_loop_nobcast_i32_8 = record {
+  loop-t = λ s.
+      (s.t ≤ s.full_tiles)
+      × (s.w ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.full_tiles - s.t;
+}
+
+abbrev pub v_filter_gt_loop_i32_8 {𝓁} : v_filter_gt_loop_i32_8-given {𝓁, _}
+v_filter_gt_loop_i32_8 = record {
+  loop-t = λ s.
+      (s.t ≤ s.full_tiles)
+      × (s.w ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 8 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.full_tiles - s.t;
+}
+
+abbrev pub v_filter_gt_loop_i32_16 {𝓁} : v_filter_gt_loop_i32_16-given {𝓁, _}
+v_filter_gt_loop_i32_16 = record {
+  loop-t = λ s.
+      (s.t ≤ s.full_tiles16)
+      × (s.w ≡ (run_tiles_state 16 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 16 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.full_tiles16 - s.t;
+}
+
+abbrev pub v_filter_gt_loop_u2_i32_16 {𝓁} : v_filter_gt_loop_u2_i32_16-given {𝓁, _}
+v_filter_gt_loop_u2_i32_16 = record {
+  loop-t = λ s.
+      (s.t ≤ s.total_tiles)
+      × (s.w ≡ (run_tiles_state 16 s.args.out.old s.a.now s.thresh s.t).0)
+      × (s.out.old ≡ (run_tiles_state 16 s.args.out.old s.a.now s.thresh s.t).1);
+  loop-t-measure = λ s. s.total_tiles - s.t;
+}

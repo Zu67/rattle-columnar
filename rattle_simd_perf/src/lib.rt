@@ -1,0 +1,676 @@
+//! rattle_simd_perf: Verified AVX-512 performance-gap ablation & tile-size sweep library.
+//!
+//! Ablation ladder (i64 & i32):
+//!   - L1 (Verified Operation Fusion):         v_filter_gt_tile8_i64, v_filter_gt_tile8_i32
+//!   - L2 (Eliminate Call Boundaries):         v_filter_gt_loop_nobcast_i64, v_filter_gt_loop_nobcast_i32_8
+//!   - L3 (Register Reuse - Hoisted Broadcast):v_filter_gt_loop_i64, v_filter_gt_loop_i32_8
+//!   - L4 (Multi-Tile & 16-Lane ZMM):          v_filter_gt_loop_u2_i64, v_filter_gt_loop_u4_i64,
+//!                                             v_filter_gt_loop_i32_16, v_filter_gt_loop_u2_i32_16
+//!
+//! Every primitive is #[total] #[never_panics] and formally proved under
+//! rattle theorem + rattle verdict -O3 with zero forbidden tokens.
+
+#![never_panics]
+
+ghost { from Rattle.rattle_simd_perf.specs use done, turn };
+ghost {
+    from RattleAssembly.Mnemonics use
+        add, and, at, cmp, edx, imm, indexed, jb, je, k1, k2, k3, k4, kmovq, label,
+        machine_code, mov, popcnt, r10, r11, r8, r8d, r9, rax, rcx, rdi, rdx, ret, rsi, shl,
+        vmovdqu32, vmovdqu64, vpbroadcastd, vpbroadcastq, vpcmpltd, vpcmpltq,
+        vpcompressd, vpcompressq, vzeroupper,
+        ymm0, ymm1, ymm2, zmm0, zmm1, zmm2, zmm3, zmm4, zmm5, zmm6, zmm7, zmm8
+};
+ghost { from Prim.Native.Nat use ◌*◌, ◌+◌, ◌<◌, ◌≤◌ };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+// ============================================================================
+// Pure-Rattle Reference Helpers (i64 8-lane, i32 8-lane, i32 16-lane)
+// ============================================================================
+
+#[total]
+#[never_panics]
+fn filter_step_i64(out: &mut [i64], base: usize, a: &[i64], row_base: usize, thresh: i64, i: usize, c: usize) -> usize
+    requires {
+        (i < 8)
+        × (c ≤ i)
+        × (row_base + 8 ≤ length a.now)
+        × (base + 8 ≤ length out.old)
+        × specs.tile_step_pre 8 out.old base a.now row_base thresh i c
+    }
+    ensures {
+        (result ≤ i + 1)
+        × (length out.new ≡ length out.old)
+        × specs.tile_step_pre 8 out.new base a.now row_base thresh (i + 1) result
+        × specs.tile_step_frame 8 out.old base out.new
+    }
+{
+    let v = a[row_base + i];
+    if v > thresh {
+        out[base + c] = v;
+        c + 1
+    } else {
+        c
+    }
+}
+
+#[total]
+#[never_panics]
+fn zero_lane_i64(out: &mut [i64], base: usize, c: usize, k: usize)
+    requires { (k < 8) × (base + 8 ≤ length out.old) }
+    ensures {
+        (length out.new ≡ length out.old)
+        × specs.zero_lane_post out.old base c k out.new
+    }
+{
+    if k >= c {
+        out[base + k] = 0;
+    }
+}
+
+#[total]
+#[never_panics]
+fn apply_tile8_i64(out: &mut [i64], w: usize, a: &[i64], row_base: usize, thresh: i64) -> usize
+    requires {
+        (row_base + 8 ≤ length a.now)
+        × (w + 8 ≤ length out.old)
+    }
+    ensures { specs.apply_tile_post 8 out.old w a.now row_base thresh out.new result }
+{
+    let c0 = filter_step_i64(out, w, a, row_base, thresh, 0, 0);
+    let c1 = filter_step_i64(out, w, a, row_base, thresh, 1, c0);
+    let c2 = filter_step_i64(out, w, a, row_base, thresh, 2, c1);
+    let c3 = filter_step_i64(out, w, a, row_base, thresh, 3, c2);
+    let c4 = filter_step_i64(out, w, a, row_base, thresh, 4, c3);
+    let c5 = filter_step_i64(out, w, a, row_base, thresh, 5, c4);
+    let c6 = filter_step_i64(out, w, a, row_base, thresh, 6, c5);
+    let c7 = filter_step_i64(out, w, a, row_base, thresh, 7, c6);
+    zero_lane_i64(out, w, c7, 0);
+    zero_lane_i64(out, w, c7, 1);
+    zero_lane_i64(out, w, c7, 2);
+    zero_lane_i64(out, w, c7, 3);
+    zero_lane_i64(out, w, c7, 4);
+    zero_lane_i64(out, w, c7, 5);
+    zero_lane_i64(out, w, c7, 6);
+    zero_lane_i64(out, w, c7, 7);
+    w + c7
+}
+
+#[total]
+#[never_panics]
+fn filter_step_i32(out: &mut [i32], base: usize, a: &[i32], row_base: usize, thresh: i32, i: usize, c: usize, width: usize) -> usize
+    requires {
+        (i < width)
+        × (c ≤ i)
+        × (row_base + width ≤ length a.now)
+        × (base + width ≤ length out.old)
+        × specs.tile_step_pre width out.old base a.now row_base thresh i c
+    }
+    ensures {
+        (result ≤ i + 1)
+        × (length out.new ≡ length out.old)
+        × specs.tile_step_pre width out.new base a.now row_base thresh (i + 1) result
+        × specs.tile_step_frame width out.old base out.new
+    }
+{
+    let v = a[row_base + i];
+    if v > thresh {
+        out[base + c] = v;
+        c + 1
+    } else {
+        c
+    }
+}
+
+#[total]
+#[never_panics]
+fn zero_lane_i32(out: &mut [i32], base: usize, c: usize, k: usize, width: usize)
+    requires { (k < width) × (base + width ≤ length out.old) }
+    ensures {
+        (length out.new ≡ length out.old)
+        × specs.zero_lane_post out.old base c k out.new
+    }
+{
+    if k >= c {
+        out[base + k] = 0;
+    }
+}
+
+#[total]
+#[never_panics]
+fn apply_tile8_i32(out: &mut [i32], w: usize, a: &[i32], row_base: usize, thresh: i32) -> usize
+    requires {
+        (row_base + 8 ≤ length a.now)
+        × (w + 8 ≤ length out.old)
+    }
+    ensures { specs.apply_tile_post 8 out.old w a.now row_base thresh out.new result }
+{
+    let c0 = filter_step_i32(out, w, a, row_base, thresh, 0, 0, 8);
+    let c1 = filter_step_i32(out, w, a, row_base, thresh, 1, c0, 8);
+    let c2 = filter_step_i32(out, w, a, row_base, thresh, 2, c1, 8);
+    let c3 = filter_step_i32(out, w, a, row_base, thresh, 3, c2, 8);
+    let c4 = filter_step_i32(out, w, a, row_base, thresh, 4, c3, 8);
+    let c5 = filter_step_i32(out, w, a, row_base, thresh, 5, c4, 8);
+    let c6 = filter_step_i32(out, w, a, row_base, thresh, 6, c5, 8);
+    let c7 = filter_step_i32(out, w, a, row_base, thresh, 7, c6, 8);
+    zero_lane_i32(out, w, c7, 0, 8);
+    zero_lane_i32(out, w, c7, 1, 8);
+    zero_lane_i32(out, w, c7, 2, 8);
+    zero_lane_i32(out, w, c7, 3, 8);
+    zero_lane_i32(out, w, c7, 4, 8);
+    zero_lane_i32(out, w, c7, 5, 8);
+    zero_lane_i32(out, w, c7, 6, 8);
+    zero_lane_i32(out, w, c7, 7, 8);
+    w + c7
+}
+
+#[total]
+#[never_panics]
+fn apply_tile16_i32(out: &mut [i32], w: usize, a: &[i32], row_base: usize, thresh: i32) -> usize
+    requires {
+        (row_base + 16 ≤ length a.now)
+        × (w + 16 ≤ length out.old)
+    }
+    ensures { specs.apply_tile_post 16 out.old w a.now row_base thresh out.new result }
+{
+    let c0  = filter_step_i32(out, w, a, row_base, thresh, 0,  0,  16);
+    let c1  = filter_step_i32(out, w, a, row_base, thresh, 1,  c0, 16);
+    let c2  = filter_step_i32(out, w, a, row_base, thresh, 2,  c1, 16);
+    let c3  = filter_step_i32(out, w, a, row_base, thresh, 3,  c2, 16);
+    let c4  = filter_step_i32(out, w, a, row_base, thresh, 4,  c3, 16);
+    let c5  = filter_step_i32(out, w, a, row_base, thresh, 5,  c4, 16);
+    let c6  = filter_step_i32(out, w, a, row_base, thresh, 6,  c5, 16);
+    let c7  = filter_step_i32(out, w, a, row_base, thresh, 7,  c6, 16);
+    let c8  = filter_step_i32(out, w, a, row_base, thresh, 8,  c7, 16);
+    let c9  = filter_step_i32(out, w, a, row_base, thresh, 9,  c8, 16);
+    let c10 = filter_step_i32(out, w, a, row_base, thresh, 10, c9, 16);
+    let c11 = filter_step_i32(out, w, a, row_base, thresh, 11, c10, 16);
+    let c12 = filter_step_i32(out, w, a, row_base, thresh, 12, c11, 16);
+    let c13 = filter_step_i32(out, w, a, row_base, thresh, 13, c12, 16);
+    let c14 = filter_step_i32(out, w, a, row_base, thresh, 14, c13, 16);
+    let c15 = filter_step_i32(out, w, a, row_base, thresh, 15, c14, 16);
+    zero_lane_i32(out, w, c15, 0,  16);
+    zero_lane_i32(out, w, c15, 1,  16);
+    zero_lane_i32(out, w, c15, 2,  16);
+    zero_lane_i32(out, w, c15, 3,  16);
+    zero_lane_i32(out, w, c15, 4,  16);
+    zero_lane_i32(out, w, c15, 5,  16);
+    zero_lane_i32(out, w, c15, 6,  16);
+    zero_lane_i32(out, w, c15, 7,  16);
+    zero_lane_i32(out, w, c15, 8,  16);
+    zero_lane_i32(out, w, c15, 9,  16);
+    zero_lane_i32(out, w, c15, 10, 16);
+    zero_lane_i32(out, w, c15, 11, 16);
+    zero_lane_i32(out, w, c15, 12, 16);
+    zero_lane_i32(out, w, c15, 13, 16);
+    zero_lane_i32(out, w, c15, 14, 16);
+    zero_lane_i32(out, w, c15, 15, 16);
+    w + c15
+}
+
+// ============================================================================
+// i64 Ablation Ladder: L1 -> L2 -> L3 -> L4 (u2, u4)
+// ============================================================================
+
+/// L1 (i64) / B=8: Verified fused 8-lane compare+compress primitive (single tile).
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_tile8_i64(out: &mut [i64; 8], a: &[i64; 8], thresh: i64) -> usize
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh 1 out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: rdi, a: rsi, thresh: rdx
+            vpbroadcastq zmm1 rdx,
+            vmovdqu64 zmm0 (at rsi 0),
+            vpcmpltq k1 zmm1 zmm0,
+            vpcompressq zmm2 k1 zmm0,
+            vmovdqu64 (at rdi 0) zmm2,
+            kmovq rax k1,
+            popcnt rax rax,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    apply_tile8_i64(out, 0, a, 0, thresh)
+}
+
+/// L2 (i64): Eliminates per-tile call boundaries (verified loop), WITHOUT hoisted broadcast.
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_nobcast_i64(out: &mut [i64], a: &[i64], thresh: i64, full_tiles: usize) -> usize
+    requires {
+        (full_tiles * 8 ≤ length a.now)
+        × (full_tiles * 8 + 8 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh full_tiles out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8, full_tiles: r9
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 3,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vpbroadcastq zmm1 r8,
+            vmovdqu64 zmm0 (indexed rdx r10 8 0),
+            vpcmpltq k1 zmm1 zmm0,
+            vpcompressq zmm2 k1 zmm0,
+            vmovdqu64 (indexed rdi rax 8 0) zmm2,
+            kmovq r11 k1,
+            popcnt r11 r11,
+            add rax r11,
+            add r10 (imm 8),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        w = apply_tile8_i64(out, w, a, t * 8, thresh);
+        t = t + 1;
+    }
+    w
+}
+
+/// L3 (i64): Register reuse — hoists vpbroadcastq zmm1 r8 once outside the verified loop.
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_i64(out: &mut [i64], a: &[i64], thresh: i64, full_tiles: usize) -> usize
+    requires {
+        (full_tiles * 8 ≤ length a.now)
+        × (full_tiles * 8 + 8 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh full_tiles out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8, full_tiles: r9
+            vpbroadcastq zmm1 r8,
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 3,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vmovdqu64 zmm0 (indexed rdx r10 8 0),
+            vpcmpltq k1 zmm1 zmm0,
+            vpcompressq zmm2 k1 zmm0,
+            vmovdqu64 (indexed rdi rax 8 0) zmm2,
+            kmovq r11 k1,
+            popcnt r11 r11,
+            add rax r11,
+            add r10 (imm 8),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        w = apply_tile8_i64(out, w, a, t * 8, thresh);
+        t = t + 1;
+    }
+    w
+}
+
+/// L4-u2 (i64): Multi-tile execution — 2x unrolled 8-lane ZMM tiles (16 rows/iteration).
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_u2_i64(out: &mut [i64], a: &[i64], thresh: i64, full_pairs: usize) -> usize
+    requires {
+        (full_pairs * 16 ≤ length a.now)
+        × (full_pairs * 16 + 8 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh (full_pairs * 2) out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8, full_pairs: r9
+            vpbroadcastq zmm1 r8,
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 4,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vmovdqu64 zmm0 (indexed rdx r10 8 0),
+            vmovdqu64 zmm3 (indexed rdx r10 8 64),
+            vpcmpltq k1 zmm1 zmm0,
+            vpcmpltq k2 zmm1 zmm3,
+            vpcompressq zmm2 k1 zmm0,
+            vpcompressq zmm4 k2 zmm3,
+            kmovq r11 k1,
+            popcnt r11 r11,
+            vmovdqu64 (indexed rdi rax 8 0) zmm2,
+            add rax r11,
+            kmovq r11 k2,
+            popcnt r11 r11,
+            vmovdqu64 (indexed rdi rax 8 0) zmm4,
+            add rax r11,
+            add r10 (imm 16),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    let total_tiles = full_pairs * 2;
+    while t < total_tiles {
+        w = apply_tile8_i64(out, w, a, t * 8, thresh);
+        t = t + 1;
+    }
+    w
+}
+
+/// L4-u4 (i64): Multi-tile execution — 4x unrolled 8-lane ZMM tiles (32 rows/iteration).
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_u4_i64(out: &mut [i64], a: &[i64], thresh: i64, full_quads: usize) -> usize
+    requires {
+        (full_quads * 32 ≤ length a.now)
+        × (full_quads * 32 + 8 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh (full_quads * 4) out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8, full_quads: r9
+            vpbroadcastq zmm1 r8,
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 5,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vmovdqu64 zmm0 (indexed rdx r10 8 0),
+            vmovdqu64 zmm3 (indexed rdx r10 8 64),
+            vmovdqu64 zmm5 (indexed rdx r10 8 128),
+            vmovdqu64 zmm7 (indexed rdx r10 8 192),
+            vpcmpltq k1 zmm1 zmm0,
+            vpcmpltq k2 zmm1 zmm3,
+            vpcmpltq k3 zmm1 zmm5,
+            vpcmpltq k4 zmm1 zmm7,
+            vpcompressq zmm2 k1 zmm0,
+            vpcompressq zmm4 k2 zmm3,
+            vpcompressq zmm6 k3 zmm5,
+            vpcompressq zmm8 k4 zmm7,
+            kmovq r11 k1,
+            popcnt r11 r11,
+            vmovdqu64 (indexed rdi rax 8 0) zmm2,
+            add rax r11,
+            kmovq r11 k2,
+            popcnt r11 r11,
+            vmovdqu64 (indexed rdi rax 8 0) zmm4,
+            add rax r11,
+            kmovq r11 k3,
+            popcnt r11 r11,
+            vmovdqu64 (indexed rdi rax 8 0) zmm6,
+            add rax r11,
+            kmovq r11 k4,
+            popcnt r11 r11,
+            vmovdqu64 (indexed rdi rax 8 0) zmm8,
+            add rax r11,
+            add r10 (imm 32),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    let total_tiles = full_quads * 4;
+    while t < total_tiles {
+        w = apply_tile8_i64(out, w, a, t * 8, thresh);
+        t = t + 1;
+    }
+    w
+}
+
+// ============================================================================
+// i32 Ablation Ladder: L1 -> L2 (8-lane) -> L3 (8-lane) -> L4 (16-lane, 2x16)
+// ============================================================================
+
+/// L1 (i32) / B=8: Verified fused 8-lane YMM compare+compress primitive (single tile).
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_tile8_i32(out: &mut [i32; 8], a: &[i32; 8], thresh: i32) -> usize
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh 1 out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: rdi, a: rsi, thresh: edx
+            vpbroadcastd zmm1 edx,
+            vmovdqu32 ymm0 (at rsi 0),
+            vpcmpltd k1 zmm1 zmm0,
+            kmovq rax k1,
+            and rax (imm 255),
+            kmovq k1 rax,
+            vpcompressd zmm2 k1 zmm0,
+            vmovdqu32 (at rdi 0) ymm2,
+            popcnt rax rax,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    apply_tile8_i32(out, 0, a, 0, thresh)
+}
+
+/// L2 (i32, 8-lane): Eliminates per-tile call boundaries, WITHOUT hoisted broadcast.
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_nobcast_i32_8(out: &mut [i32], a: &[i32], thresh: i32, full_tiles: usize) -> usize
+    requires {
+        (full_tiles * 8 ≤ length a.now)
+        × (full_tiles * 8 + 8 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh full_tiles out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8d, full_tiles: r9
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 3,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vpbroadcastd zmm1 r8d,
+            vmovdqu32 ymm0 (indexed rdx r10 4 0),
+            vpcmpltd k1 zmm1 zmm0,
+            kmovq r11 k1,
+            and r11 (imm 255),
+            kmovq k1 r11,
+            vpcompressd zmm2 k1 zmm0,
+            vmovdqu32 (indexed rdi rax 4 0) ymm2,
+            popcnt r11 r11,
+            add rax r11,
+            add r10 (imm 8),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        w = apply_tile8_i32(out, w, a, t * 8, thresh);
+        t = t + 1;
+    }
+    w
+}
+
+/// L3 (i32, 8-lane): Register reuse — hoists vpbroadcastd zmm1 r8d once outside the loop.
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_i32_8(out: &mut [i32], a: &[i32], thresh: i32, full_tiles: usize) -> usize
+    requires {
+        (full_tiles * 8 ≤ length a.now)
+        × (full_tiles * 8 + 8 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 8 out.old a.now thresh full_tiles out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8d, full_tiles: r9
+            vpbroadcastd zmm1 r8d,
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 3,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vmovdqu32 ymm0 (indexed rdx r10 4 0),
+            vpcmpltd k1 zmm1 zmm0,
+            kmovq r11 k1,
+            and r11 (imm 255),
+            kmovq k1 r11,
+            vpcompressd zmm2 k1 zmm0,
+            vmovdqu32 (indexed rdi rax 4 0) ymm2,
+            popcnt r11 r11,
+            add rax r11,
+            add r10 (imm 8),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        w = apply_tile8_i32(out, w, a, t * 8, thresh);
+        t = t + 1;
+    }
+    w
+}
+
+/// L4-16 (i32, 16-lane ZMM): Full 512-bit ZMM width (16 i32 rows/iteration, no mask truncation).
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_i32_16(out: &mut [i32], a: &[i32], thresh: i32, full_tiles16: usize) -> usize
+    requires {
+        (full_tiles16 * 16 ≤ length a.now)
+        × (full_tiles16 * 16 + 16 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 16 out.old a.now thresh full_tiles16 out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8d, full_tiles16: r9
+            vpbroadcastd zmm1 r8d,
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 4,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vmovdqu32 zmm0 (indexed rdx r10 4 0),
+            vpcmpltd k1 zmm1 zmm0,
+            vpcompressd zmm2 k1 zmm0,
+            vmovdqu32 (indexed rdi rax 4 0) zmm2,
+            kmovq r11 k1,
+            popcnt r11 r11,
+            add rax r11,
+            add r10 (imm 16),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    while t < full_tiles16 {
+        w = apply_tile16_i32(out, w, a, t * 16, thresh);
+        t = t + 1;
+    }
+    w
+}
+
+/// L4-16-u2 (i32, 2x16-lane ZMM): Multi-tile 32-row/iteration AVX-512 ZMM filter.
+#[total]
+#[never_panics]
+pub asm fn v_filter_gt_loop_u2_i32_16(out: &mut [i32], a: &[i32], thresh: i32, full_pairs32: usize) -> usize
+    requires {
+        (full_pairs32 * 32 ≤ length a.now)
+        × (full_pairs32 * 32 + 16 ≤ length out.old)
+    }
+    ensures { specs.v_filter_tiles_post 16 out.old a.now thresh (full_pairs32 * 2) out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- out: (rdi, rsi), a: (rdx, rcx), thresh: r8d, full_pairs32: r9
+            vpbroadcastd zmm1 r8d,
+            mov rax (imm 0),
+            mov r10 (imm 0),
+            shl r9 5,
+            cmp r9 (imm 0),
+            je done,
+
+          label turn,
+            vmovdqu32 zmm0 (indexed rdx r10 4 0),
+            vmovdqu32 zmm3 (indexed rdx r10 4 64),
+            vpcmpltd k1 zmm1 zmm0,
+            vpcmpltd k2 zmm1 zmm3,
+            vpcompressd zmm2 k1 zmm0,
+            vpcompressd zmm4 k2 zmm3,
+            kmovq r11 k1,
+            popcnt r11 r11,
+            vmovdqu32 (indexed rdi rax 4 0) zmm2,
+            add rax r11,
+            kmovq r11 k2,
+            popcnt r11 r11,
+            vmovdqu32 (indexed rdi rax 4 0) zmm4,
+            add rax r11,
+            add r10 (imm 32),
+            cmp r10 r9,
+            jb turn,
+
+          label done,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut w: usize = 0;
+    let mut t: usize = 0;
+    let total_tiles = full_pairs32 * 2;
+    while t < total_tiles {
+        w = apply_tile16_i32(out, w, a, t * 16, thresh);
+        t = t + 1;
+    }
+    w
+}
