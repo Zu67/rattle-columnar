@@ -120,11 +120,36 @@ def _stage_and_verify(
     return staged_path, _artifact_dest(cache_path, label, expected_sha256)
 
 
-def _commit_staged(staged_path: Path, dest: Path, created: list[Path]) -> str:
-    """Publish a verified staging copy. Never overwrite an existing dest."""
+def _commit_staged(
+    staged_path: Path, dest: Path, created: list[Path], expected_sha256: str
+) -> str:
+    """Publish a verified staging copy.
+
+    If dest already exists, hash it before keeping it:
+      * matching digest → keep dest, delete the staged copy
+      * mismatch (corrupt dest on disk) → atomically replace dest with the
+        staged copy that already matched ``expected_sha256`` (self-heal).
+        Dest already existed, so it is not recorded in ``created`` for
+        rollback (a later failure must not delete a pre-existing path).
+    """
+    if not expected_sha256:
+        raise CacheIntegrityError(
+            "missing expected artifact SHA-256; refusing cache commit"
+        )
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
-        staged_path.unlink(missing_ok=True)
+        dest_digest = sha256_file(dest)
+        if dest_digest == expected_sha256:
+            staged_path.unlink(missing_ok=True)
+            return str(dest)
+        staged_digest = sha256_file(staged_path)
+        if staged_digest != expected_sha256:
+            raise CacheIntegrityError(
+                f"staged artifact SHA-256 mismatch; refusing dest replace "
+                f"(recorded={expected_sha256} staged={staged_digest})"
+            )
+        # F-112 / P3: dest is corrupt; replace it with the verified staged copy.
+        os.replace(staged_path, dest)
         return str(dest)
     os.replace(staged_path, dest)
     created.append(dest)
@@ -161,7 +186,7 @@ def materialize_cached_executable(
         if verified is None:
             return None, None
         staged_path, dest = verified
-        cached_path = _commit_staged(staged_path, dest, created)
+        cached_path = _commit_staged(staged_path, dest, created, digest_hint)
         return digest_hint, cached_path
     except BaseException:
         for p in staged:
@@ -243,11 +268,11 @@ def put_winner(
         }
         if winner_copy is not None:
             extra["cached_executable"] = _commit_staged(
-                winner_copy[0], winner_copy[1], created
+                winner_copy[0], winner_copy[1], created, expected_winner
             )
         if scalar is not None and scalar_copy is not None:
             extra["cached_scalar_executable"] = _commit_staged(
-                scalar_copy[0], scalar_copy[1], created
+                scalar_copy[0], scalar_copy[1], created, expected_scalar or ""
             )
             extra["cached_scalar_sha256"] = expected_scalar
 

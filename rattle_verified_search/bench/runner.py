@@ -25,6 +25,7 @@ from rattle_verified_search.bench.native import (
     is_native_candidate_id,
     iter_native_jobs,
 )
+from rattle_verified_search.cache.store import CacheIntegrityError
 from rattle_verified_search.types import BenchResult, VerifyResult
 
 NATIVE_PROVENANCE = "NATIVE_C_O3_MARCH_NATIVE"
@@ -32,6 +33,34 @@ NATIVE_PROVENANCE = "NATIVE_C_O3_MARCH_NATIVE"
 
 class BenchError(Exception):
     pass
+
+
+def _is_sha256_hex(value: str | None) -> bool:
+    if not isinstance(value, str) or len(value) != 64:
+        return False
+    return all(c in "0123456789abcdefABCDEF" for c in value)
+
+
+def _assert_pre_bench_digest(v: VerifyResult, binary: Path) -> str:
+    """Re-hash the on-disk binary immediately before bench. Fail closed (F-112)."""
+    recorded = v.executable_sha256
+    if not _is_sha256_hex(recorded):
+        raise CacheIntegrityError(
+            f"AUDIT FAILED: missing or malformed executable SHA-256 for "
+            f"{v.candidate_id}; refusing bench"
+        )
+    if not binary.is_file():
+        raise CacheIntegrityError(
+            f"AUDIT FAILED: missing executable for {v.candidate_id} at {binary}; "
+            f"refusing bench"
+        )
+    got = sha256_file(binary)
+    if got != recorded.lower():
+        raise CacheIntegrityError(
+            f"AUDIT FAILED: pre-bench executable SHA-256 mismatch for "
+            f"{v.candidate_id} (recorded={recorded} on_disk={got})"
+        )
+    return got
 
 
 def _oracle_bytes(spec_id: str, workload: AffineWorkload | ReduceWorkload) -> bytes:
@@ -185,6 +214,9 @@ def bench_verified(
     for v in order:
         binary = Path(v.executable_path)  # type: ignore[arg-type]
         extra = ("pipe",) if v.simulated else ()
+        # F-112: re-hash immediately before bench, including the no-cache case.
+        # Never treat on-disk bytes as the recorded digest.
+        exe_sha = _assert_pre_bench_digest(v, binary)
         got, trials_ns, rss = _run_op2_parity_and_bench(
             binary, spec_id, payload, warmup=warmup, trials=trials, extra_args=extra
         )
@@ -211,7 +243,7 @@ def bench_verified(
                 output_sha256=got_sha,
                 oracle_sha256=oracle_sha,
                 parity_ok=True,
-                executable_sha256=v.executable_sha256 or sha256_file(binary),
+                executable_sha256=exe_sha,
                 provenance=v.provenance,
                 workload_signature=workload.signature.as_dict(),
                 executable_path=str(binary),

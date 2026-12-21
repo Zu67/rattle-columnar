@@ -9,6 +9,7 @@ from pathlib import Path
 
 from rattle_verified_search import PACKAGE_ROOT, __version__, default_thread_count
 from rattle_verified_search.bench.oracle import check_acceptance_self_test
+from rattle_verified_search.cache.store import CacheIntegrityError
 from rattle_verified_search.orchestrator import SearchConfig, run_search
 from rattle_verified_search.plugins.mock_ai import MockAIProvider
 from rattle_verified_search.plugins.protocol import AIStrategyPlugin
@@ -235,6 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     except SpecIntegrityError as e:
         print(str(e), file=sys.stderr)
         return e.exit_code
+    except CacheIntegrityError as e:
+        # F-112: pre-bench / cache digest mismatch is a hard audit failure.
+        # Do not emit a verified winner, speedup, or report.md.
+        print(str(e), file=sys.stderr)
+        return 2
     except VerifierError as e:
         print(str(e), file=sys.stderr)
         return 2
