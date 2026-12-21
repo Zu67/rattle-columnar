@@ -139,7 +139,24 @@ def _failed(status: str) -> bool:
     return str(status).startswith("FAIL")
 
 
+def _threads_from_argv(default: int = 8) -> int:
+    """Honor `--threads N` / `--threads=N` (or RATTLE_VERIFY_THREADS) to limit proof parallelism."""
+    argv = sys.argv[1:]
+    val = os.environ.get("RATTLE_VERIFY_THREADS")
+    for i, a in enumerate(argv):
+        if a == "--threads" and i + 1 < len(argv):
+            val = argv[i + 1]
+        elif a.startswith("--threads="):
+            val = a.split("=", 1)[1]
+    try:
+        n = int(val) if val else default
+    except ValueError:
+        n = default
+    return max(1, n)
+
+
 def main() -> int:
+    threads = _threads_from_argv()
     status = {
         "rattle_available": False,
         "trust_audit": "pending",
@@ -194,6 +211,29 @@ def main() -> int:
 
     import rattle_driver as d
 
+    # W6 calls the proved RFC 1950 `zip::decompress` from Rattle's zlib example
+    # crates, so link those verified library deps (same set as rattle_fused_sota).
+    def _dep(sub: str, name: str) -> dict:
+        base = d.BAZEL_BIN / sub / name
+        return {k: str(base.with_suffix("." + k)) for k in ("rti", "rtc", "rtb", "contracts", "theorem")}
+
+    zip_deps = [
+        _dep("examples/zlib/format", "format"),
+        _dep("examples/zlib/lemmas", "lemmas"),
+        _dep("examples/zlib/bytes", "bytes"),
+        _dep("examples/zlib/common", "common"),
+        _dep("examples/zlib/blocks", "blocks"),
+        _dep("examples/zlib/inflate", "inflate"),
+        _dep("examples/zlib/deflate", "deflate"),
+        _dep("examples/zlib/variants/assembly", "codec"),
+        _dep("third_party/adler2/checksum", "checksum"),
+        _dep("examples/zlib/zip", "zip"),
+    ]
+    missing = [f for dep in zip_deps for f in dep.values() if not Path(f).is_file()]
+    if missing:
+        print(json.dumps({"error": "missing zip dependency artifacts", "missing": missing}, indent=2))
+        return 1
+
     scalar_bin = None
     simd_bin = None
     try:
@@ -201,22 +241,101 @@ def main() -> int:
             crate_name=SCALAR_BIN,
             root_rt=str(HERE / "scalar/src/main.rt"),
             out_dir=str(work / "scalar"),
-            proofs=[("invariants", str(scalar_th))],
+            proofs=[("Invariants.antt", str(scalar_th)), ("Lib.antt", str(HERE / "scalar/Lib.antt"))],
+            deps=zip_deps,
             o3=True,
+            threads=threads,
         )
         scalar_bin = _find_binary(work / "scalar", SCALAR_BIN)
         status["scalar"] = "PASS" if scalar_bin else "FAIL: binary not produced"
     except Exception as e:  # noqa: BLE001
         status["scalar"] = f"FAIL: {e}"
 
+    # The SIMD crate is compiled with `--processor x86-64-v4...`, and `rattle verdict`
+    # requires every linked crate to have been proved for that processor. Bazel builds
+    # the zlib crates for the default processor, so re-prove the same (unmodified,
+    # upstream) zlib sources here with the AVX-512 processor into work/zip_v4.
+    def _v4_files(pkg: Path, folder: str) -> list:
+        base = pkg / folder
+        if not base.is_dir():
+            return []
+        return [(str(f.relative_to(base)), str(f)) for f in sorted(base.rglob("*.antt"))]
+
+    _rr = d.RATTLE_ROOT if hasattr(d, "RATTLE_ROOT") else Path("/workspace/rattle-eval/prebuilt/x/rattle/rattle")
+    _v4_crates = [
+        ("format", "examples/zlib/format", []),
+        ("lemmas", "examples/zlib/lemmas", ["format"]),
+        ("bytes", "examples/zlib/bytes", ["format", "lemmas"]),
+        ("common", "examples/zlib/common", ["bytes", "format", "lemmas"]),
+        ("blocks", "examples/zlib/blocks", ["bytes", "common", "format", "lemmas"]),
+        ("inflate", "examples/zlib/inflate", ["bytes", "common", "format", "lemmas"]),
+        ("deflate", "examples/zlib/deflate", ["blocks", "bytes", "common", "lemmas"]),
+        ("codec", "examples/zlib/variants/assembly", ["common", "deflate", "inflate"]),
+        ("checksum", "third_party/adler2/checksum", ["format", "lemmas"]),
+        ("zip", "examples/zlib/zip", ["codec", "bytes", "common", "format", "lemmas", "checksum"]),
+    ]
+    zip_v4: dict = {}
+    zip_v4_err = None
+    for _name, _sub, _deps in _v4_crates:
+        _pkg = _rr / _sub
+        _specs = _v4_files(_pkg, "specs")
+        _lem = _pkg / "lemmas"
+        if _lem.is_dir():
+            _specs += [("Lemmas/" + str(f.relative_to(_lem)), str(f)) for f in sorted(_lem.rglob("*.antt"))]
+        try:
+            zip_v4[_name] = d.verify_library(
+                crate_name=_name,
+                root_rt=str(_pkg / "src/lib.rt"),
+                out_dir=str(work / "zip_v4" / _name),
+                deps=[zip_v4[x] for x in _deps],
+                specs=_specs,
+                proofs=_v4_files(_pkg, "proofs"),
+                processor="x86-64-v4+vbmi2+vnni+vpopcntdq",
+                threads=threads,
+            )
+        except Exception as e:  # noqa: BLE001
+            zip_v4_err = f"FAIL: zlib v4 dep {_name}: {e}"
+            break
+    simd_deps = [zip_v4[n] for n, _, _ in _v4_crates] if zip_v4_err is None else []
     try:
+        # Link the repo's already-proved AVX-512 libraries (unmodified) instead of
+        # re-proving local asm fns: rattle_simd_lib (add/mul/cmp) and
+        # rattle_simd_compress (vpcompressq v_compress_i64).
+        lib_g1 = d.verify_library(
+            crate_name="rattle_simd_lib",
+            root_rt=str(REPO / "rattle_simd_lib/src/lib.rt"),
+            out_dir=str(work / "rattle_simd_lib"),
+            specs=[("Lib.antt", str(REPO / "rattle_simd_lib/specs/Lib.antt"))],
+            proofs=[("Lib.antt", str(REPO / "rattle_simd_lib/proofs/Lib.antt"))],
+            processor="x86-64-v4+vbmi2+vnni+vpopcntdq",
+            threads=threads,
+        )
+        lib_g2 = d.verify_library(
+            crate_name="rattle_simd_compress",
+            root_rt=str(REPO / "rattle_simd_compress/src/lib.rt"),
+            out_dir=str(work / "rattle_simd_compress"),
+            specs=[("Lib.antt", str(REPO / "rattle_simd_compress/specs/Lib.antt"))],
+            proofs=[("Lib.antt", str(REPO / "rattle_simd_compress/proofs/Lib.antt"))],
+            processor="x86-64-v4+vbmi2+vnni+vpopcntdq",
+            threads=threads,
+        )
+        simd_deps = simd_deps + [lib_g1, lib_g2]
+    except Exception as e:  # noqa: BLE001
+        status["simd"] = f"FAIL: simd library dep: {e}"
+    try:
+        if zip_v4_err is not None:
+            raise RuntimeError(zip_v4_err)
+        if str(status["simd"]).startswith("FAIL: simd library dep"):
+            raise RuntimeError(status["simd"])
         d.verify_and_build_binary(
             crate_name=SIMD_BIN,
             root_rt=str(HERE / "simd/src/main.rt"),
             out_dir=str(work / "simd"),
-            proofs=[("invariants", str(simd_th))],
+            proofs=[("Invariants.antt", str(simd_th)), ("Lib.antt", str(HERE / "simd/Lib.antt"))],
+            deps=simd_deps,
             o3=True,
             processor="x86-64-v4+vbmi2+vnni+vpopcntdq",
+            threads=threads,
         )
         simd_bin = _find_binary(work / "simd", SIMD_BIN)
         status["simd"] = "PASS" if simd_bin else "FAIL: binary not produced"

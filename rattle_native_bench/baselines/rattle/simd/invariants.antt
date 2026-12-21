@@ -1,9 +1,11 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, ◌≥◌, ◌≢◌
+from RattleGenerated.Prelude use ⊤
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Prim.Native.Nat use ◌≤◌, ◌-◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌
 from Rattle.track1_rattle_simd.crate.given use
-    read_exact_fd-given, write_exact_fd-given, load8-given, store8-given, main-given
+    read_exact_fd-given, write_exact_fd-given, load8-given, store8-given,
+    w1_simd-given, w2_simd-given, w3_simd-given, w4_reduce-given, w5_bits-given, w6_page-given, main-given
 from native.List use length
 from std.Path use ◌≡◌
 
@@ -29,18 +31,53 @@ store8 = record {
   loop-k-measure = λ now. 8 - now.k;
 }
 
+abbrev pub w1_simd {𝓁} : w1_simd-given {𝓁, _}
+w1_simd = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub w2_simd {𝓁} : w2_simd-given {𝓁, _}
+w2_simd = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (now.w ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-k = λ now. now.k ≤ 8;
+  loop-i-measure = λ now. now.args.n - now.i;
+  loop-k-measure = λ now. 8 - now.k;
+  loop-k-2-measure = λ now. now.c - now.k;
+  loop-k-2 = λ now. (now.k ≤ now.c) × (now.c ≤ 8) × (now.w + now.c ≤ now.i + 8) × (now.i + 8 ≤ now.args.n) × (now.w ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+}
+
+abbrev pub w3_simd {𝓁} : w3_simd-given {𝓁, _}
+w3_simd = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-k = λ now. (now.k ≤ 8) × (now.i + 8 ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub w4_reduce {𝓁} : w4_reduce-given {𝓁, _}
+w4_reduce = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (now.count ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub w5_bits {𝓁} : w5_bits-given {𝓁, _}
+w5_bits = record {
+  loop-i = λ now. (now.i ≤ now.args.n);
+  loop-i-measure = λ now. now.args.n - now.i;
+  loop-g = λ now. (now.g ≤ now.groups) × (now.w ≤ 4 * now.g) × (4 * now.groups ≤ now.args.n) × (now.args.n * 4 ≤ length now.out.old) × (length now.out.old ≡ length now.args.out.old);
+  loop-g-measure = λ now. now.groups - now.g;
+}
+
+abbrev pub w6_page {𝓁} : w6_page-given {𝓁, _}
+w6_page = record {
+  loop-i = λ now. (now.i ≤ now.args.page_rows) × (now.w ≥ now.args.written) × (now.w ≤ now.args.written + now.i)
+                  × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.page_rows - now.i;
+}
+
 abbrev pub main {𝓁} : main-given {𝓁, _}
 main = record {
   loop-r = λ now. now.r ≤ now.rounds;
-  loop-r-measure = λ now. now.rounds - now.r;
-  loop-i = λ now. ⊤;
-  loop-i-measure = λ now. 0;
-  loop-k = λ now. ⊤;
-  loop-k-measure = λ now. 0;
-  loop-g = λ now. ⊤;
-  loop-g-measure = λ now. 0;
-  loop-p = λ now. ⊤;
-  loop-p-measure = λ now. 0;
-  loop-j = λ now. ⊤;
-  loop-j-measure = λ now. 0;
+  loop-p = λ now. now.p ≤ now.n_pages;
 }

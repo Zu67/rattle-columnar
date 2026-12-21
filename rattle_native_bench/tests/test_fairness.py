@@ -90,7 +90,9 @@ def test_verify_rattle_writes_manifest_and_exits_0_without_toolchain():
         [sys.executable, str(BENCH / "baselines/rattle/verify_rattle.py")],
         capture_output=True,
         text=True,
-        timeout=60,
+        # The SIMD path re-proves the upstream zlib crates for the AVX-512 processor
+        # (verdict requires processor-matched deps), so allow several minutes.
+        timeout=900,
     )
     assert p.returncode == 0, p.stdout + p.stderr
     status = json.loads(p.stdout)

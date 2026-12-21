@@ -44,6 +44,15 @@ def build_all(out: dict) -> dict:
         for name in ("cpp_gcc", "cpp_clang"):
             p = cpp_dir / "build" / name
             builds[name] = {"ok": p.is_file(), "path": str(p) if p.is_file() else None}
+    elif shutil.which("clang++") and shutil.which("clang") and shutil.which("make"):
+        # g++ missing: still build cpp_clang. The Makefile discovers libstdc++
+        # paths via $(CXX_GCC), so point it at clang++ (which reports the same
+        # libstdc++ dirs); otherwise an empty `-L` swallows `-c` and linking fails.
+        target = cpp_dir / "build" / "cpp_clang"
+        ok, msg = _run(["make", str(target), "CXX_GCC=clang++"], cpp_dir)
+        builds["cpp_make"] = {"ok": ok, "log": (msg if not ok else "ok") + " (g++ missing; cpp_clang only)"}
+        builds["cpp_gcc"] = {"ok": False, "path": None, "log": "g++ missing"}
+        builds["cpp_clang"] = {"ok": ok and target.is_file(), "path": str(target) if target.is_file() else None}
     else:
         builds["cpp_make"] = {"ok": False, "log": "g++ missing"}
 

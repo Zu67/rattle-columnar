@@ -1,7 +1,8 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, ◌≥◌, ◌≢◌
+from RattleGenerated.Prelude use ⊤
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Prim.Native.Nat use ◌≤◌, ◌-◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌
 from Rattle.track1_rattle_scalar.crate.given use
     read_exact_fd-given, write_exact_fd-given, w1_horner-given, w2_filter-given,
     w3_cond-given, w4_reduce-given, w5_bits-given, w6_page-given, main-given
@@ -38,7 +39,7 @@ w3_cond = record {
 
 abbrev pub w4_reduce {𝓁} : w4_reduce-given {𝓁, _}
 w4_reduce = record {
-  loop-i = λ now. (now.i ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i = λ now. (now.i ≤ now.args.n) × (now.count ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
   loop-i-measure = λ now. now.args.n - now.i;
 }
 
@@ -46,7 +47,7 @@ abbrev pub w5_bits {𝓁} : w5_bits-given {𝓁, _}
 w5_bits = record {
   loop-i = λ now. (now.i ≤ now.args.n);
   loop-i-measure = λ now. now.args.n - now.i;
-  loop-g = λ now. (now.g ≤ now.groups) × (now.w ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-g = λ now. (now.g ≤ now.groups) × (now.w ≤ 4 * now.g) × (4 * now.groups ≤ now.args.n) × (now.args.n * 4 ≤ length now.out.old) × (length now.out.old ≡ length now.args.out.old);
   loop-g-measure = λ now. now.groups - now.g;
 }
 
@@ -60,7 +61,5 @@ w6_page = record {
 abbrev pub main {𝓁} : main-given {𝓁, _}
 main = record {
   loop-r = λ now. now.r ≤ now.rounds;
-  loop-r-measure = λ now. now.rounds - now.r;
   loop-p = λ now. now.p ≤ now.n_pages;
-  loop-p-measure = λ now. now.n_pages - now.p;
 }
