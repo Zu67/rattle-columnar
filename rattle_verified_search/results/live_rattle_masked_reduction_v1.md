@@ -91,3 +91,9 @@
 | `native_clang_o3_fused_streaming` | 1000000 | 5625421 | 5.625 | 3.066 | `clang` | `-O3 -march=native -std=c11` | `NATIVE_C_O3_MARCH_NATIVE` |
 | `native_clang_o3_scalar_baseline` | 1000000 | 5706367 | 5.706 | 3.023 | `clang` | `-O3 -march=native -std=c11` | `NATIVE_C_O3_MARCH_NATIVE` |
 | `native_clang_o3_unrolled_4x_branchless_v3` | 1000000 | 1759815 | 1.760 | 9.802 | `clang` | `-O3 -march=native -std=c11` | `NATIVE_C_O3_MARCH_NATIVE` |
+
+## Disclosure / Caveats
+
+- **`simd_avx512` is a scalar-fallback, non-consuming wrapper.** The 8-lane chunk invokes `rattle_simd_lib::v_mul_i64_checked`, which is itself implemented with eight scalar `overflowing_mul`s. Each lane product `prods[k]` is passed to `step_reduce_prod`, which binds it (`let _simd_prod = prod;` and `let _simd_mul_ovf = mul_o;`) and discards it; `step_reduce_row` returns the scalar result that becomes the new `(acc, ovf)`. The SIMD lane products are therefore **not** accumulated. Direct accumulation of the SIMD product did not discharge `rattle theorem`'s tactic, so the verified candidate keeps the scalar fallback. The candidate passes `rattle theorem` + `rattle verdict -O3` + op=1 oracle parity, but it is not a SIMD-product-consuming AVX-512 reduction. The chunk call is also guarded by an `if i % 8 == 0` branch (8 scalar steps otherwise) so the locked `loop-i` needs no alignment conjunct.
+- **1M-row comparison (honest):** at `n=1_000_000`, the Clang `-O3 -march=native` `native_clang_o3_unrolled_4x_branchless_v3` baseline (1,759.815 µs p50) beats the best verified Rattle candidate, `shift_add_strength_reduced` (3,601.683 µs p50), by about 2.0x. Best verified Rattle candidates beat the other Clang and GCC `-O3 -march=native` baselines at this size. Timings use the in-process `op=2` loop.
+- The numeric values in this report and in `live_rattle_search.json` are unchanged from the live run.

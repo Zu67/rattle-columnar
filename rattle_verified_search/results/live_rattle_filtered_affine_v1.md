@@ -92,3 +92,8 @@
 | `native_clang_o3_fused_streaming` | 1000000 | 6502513 | 6.503 | 3.710 | `clang` | `-O3 -march=native -std=c11` | `NATIVE_C_O3_MARCH_NATIVE` |
 | `native_clang_o3_scalar_baseline` | 1000000 | 7178299 | 7.178 | 3.361 | `clang` | `-O3 -march=native -std=c11` | `NATIVE_C_O3_MARCH_NATIVE` |
 | `native_clang_o3_unrolled_4x_branchless_v3` | 1000000 | 1435010 | 1.435 | 16.812 | `clang` | `-O3 -march=native -std=c11` | `NATIVE_C_O3_MARCH_NATIVE` |
+
+## Disclosure / Caveats
+
+- **1M-row comparison (honest):** at `n=1_000_000`, the Clang `-O3 -march=native` `native_clang_o3_unrolled_4x_branchless_v3` baseline (1,435.009 µs p50) beats the best verified Rattle candidate, `tiled_l2_small` (6,751.771 µs p50), by about 4.7x. Best verified Rattle candidates beat the GCC `-O3 -march=native` baselines at this size (GCC fused 8,117.645 µs, GCC scalar 7,905.865 µs). Timings use the in-process `op=2` loop.
+- The numeric values in this report and in `live_rattle_search.json` are unchanged from the live run.

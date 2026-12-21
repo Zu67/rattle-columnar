@@ -2,7 +2,7 @@
 
 Bounded, deterministic prototype of an **immutable-spec, formally-gated superoptimizer** for the Rattle columnar kernels in this repository. All code in this directory is **additive**: it does not modify `rattle_simd_lib/`, `rattle_simd_compress/`, `rattle_simd_perf/`, or any other existing tree.
 
-Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total]` / `#[never_panics]`, `requires` / `ensures` with `length` / `take` / `≡`, Arrow LSB-first validity bitmaps, `overflowing_*` ANSI arithmetic, AnTT `loop-i` / `loop-i-measure` invariants, and `asm fn` SIMD only on the true AVX-512 candidates (`rattle_simd_lib` `vpcmpgtq` / `vpcmpltq` / `v_mul_i64_checked`, `x86-64-v4+vbmi2+vnni+vpopcntdq`). The `unrolled_4x_branchless_v3` family is 4× unrolled branchless **scalar** targeting `x86-64-v3` — it is not SIMD.
+Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total]` / `#[never_panics]`, `requires` / `ensures` with `length` / `take` / `≡`, Arrow LSB-first validity bitmaps, `overflowing_*` ANSI arithmetic, AnTT `loop-i` / `loop-i-measure` invariants, and `asm fn` SIMD only on the `simd_avx512` candidates (`rattle_simd_lib` `vpcmpgtq` / `vpcmpltq` / `v_mul_i64_checked`, `x86-64-v4+vbmi2+vnni+vpopcntdq`; note `v_mul_i64_checked` is itself a scalar implementation, and see the masked_reduction caveat below). The `unrolled_4x_branchless_v3` family is 4× unrolled branchless **scalar** targeting `x86-64-v3` — it is not SIMD.
 
 ## Architecture
 
@@ -98,7 +98,7 @@ For each spec the generator emits, deterministically:
 | `fused_streaming` | single-loop streaming (match bound first, still `loop-i`) |
 | `unfused_materialized` | materialize predicate, then project |
 | `unrolled_4x_branchless_v3` | 4× unrolled branchless scalar (`x86-64-v3`) |
-| `simd_avx512` | repo-style `asm fn` + `rattle_simd_lib` (products consumed) |
+| `simd_avx512` | repo-style `asm fn` + `rattle_simd_lib` (filtered_affine: AVX-512 predicate asm; masked_reduction: see caveat below, scalar-fallback wrapper, SIMD lane products not accumulated) |
 | `neg_wrong_predicate` | `>=` vs `>` (or inverted flag) |
 | `neg_off_by_one` | drops the last element |
 | `neg_broken_null_or_overflow` | skips validity / wraps without a flag |
@@ -178,3 +178,8 @@ rattle_verified_search/
 ├── cli.py                  python3 -m rattle_verified_search
 └── tests/                  pytest (tamper, negatives, plugins, e2e)
 ```
+
+## Disclosure / caveats
+
+- **`masked_reduction_v1/simd_avx512` is a scalar-fallback, non-consuming wrapper.** The 8-lane chunk calls `rattle_simd_lib::v_mul_i64_checked`, which is itself implemented with eight scalar `overflowing_mul`s. Each lane product `prods[k]` is passed into `step_reduce_prod`, which binds it (`let _simd_prod = prod; let _simd_mul_ovf = mul_o;`) and discards it, returning the scalar `step_reduce_row` result. The SIMD lane products are **not** accumulated into the accumulator or overflow flag. Versions that accumulated the SIMD product directly did not discharge `rattle theorem`'s tactic, so the verified candidate keeps this scalar fallback. It passes `rattle theorem` + `rattle verdict -O3` + op=1 oracle parity, but it should not be read as a SIMD-product-consuming AVX-512 reduction. Both SIMD loops also guard the chunk call with an `if i % 8 == 0` branch (8 scalar steps in the else branch) so the locked `loop-i` invariant does not need an alignment conjunct.
+- **1M-row comparison:** in the committed live run (`results/`), at `n=1_000_000` the Clang `-O3 -march=native` `unrolled_4x_branchless_v3` baseline beats the best verified Rattle candidate on **both** specs: filtered_affine_v1 1,435.009 µs vs `tiled_l2_small` 6,751.771 µs; masked_reduction_v1 1,759.815 µs vs `shift_add_strength_reduced` 3,601.683 µs (p50, in-process `op=2` loop).

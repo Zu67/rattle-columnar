@@ -1003,7 +1003,15 @@ process_reduce_tile-loop-i-preserved known =
 )
 
 # ---------------------------------------------------------------------------
-# 7. Masked Reduction: simd_avx512 (REAL Level-5 proved AVX-512 via rattle_simd_lib!)
+# 7. Masked Reduction: simd_avx512 (proved; SIMD-product scalar-fallback wrapper)
+#
+# Honest disclosure: the chunk calls rattle_simd_lib::v_mul_i64_checked, which is
+# itself implemented as eight scalar overflowing_muls. Each lane product is passed
+# to step_reduce_prod, which binds it (_simd_prod, _simd_mul_ovf) but returns
+# the scalar step_reduce_row result. The SIMD lane products are NOT accumulated.
+# Direct accumulation of the SIMD product did not discharge rattle theorem's
+# tactic, so the verified candidate keeps the scalar fallback. Its semantics are
+# scalar; it is not a SIMD-product-consuming AVX-512 reduction.
 # ---------------------------------------------------------------------------
 
 REDUCE_AVX512_HELPER_RT = REDUCE_STEP_HELPER_RT + """
@@ -1041,8 +1049,9 @@ fn step_reduce_prod(
     }
 {
     let p = step_reduce_row(a, b, a_valid, b_valid, flags, i, acc, ovf);
-    // The SIMD lane product is read here; the wrapping product it carries is the
-    // one the scalar step adds when the row is selected.
+    // Scalar fallback: the lane product computed by v_mul_i64_checked (itself
+    // scalar) is bound and discarded; the returned (acc, ovf) is the scalar
+    // step_reduce_row result. Direct SIMD-product accumulation did not prove.
     let _simd_prod = prod;
     let _simd_mul_ovf = mul_o;
     p
