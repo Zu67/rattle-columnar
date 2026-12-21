@@ -1,0 +1,603 @@
+-- Zero-assembly Level-5 proofs for perf_worker (AVX-512 performance gap study).
+-- ZERO RattleAssembly imports — proves all 14 verified filter functions (L0..L4 + B in {8,16,64,256,1024})
+-- purely from rattle_simd_lib.specs, rattle_simd_compress.specs, and rattle_simd_perf.specs!
+
+from RattleGenerated.Prelude use ThisTarget, inl, inr
+
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use ltb_ℤ, pos, ℤ
+from native.Bits use test_bit
+from native.List use
+    drop, get_elem?-eq-get_or, get_or, get_or-drop, get_or-take, length, length-append,
+    length-drop, length-take, replicate, set, take, take_of_length-le, take-take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rattle_simd_lib.specs use v_cmp_gt_post
+from Rattle.rattle_simd_compress.specs use
+    filter_lanes, filter_lanes_from, lane_z, popcount8_spec, prefix_n,
+    prefix_n_from, v_compress_post
+from Rattle.rattle_simd_perf.specs use filter_gt_range, v_filter_tiles_post
+from Rattle.perf_worker.specs use at_z, filter_gt_expected
+from Rattle.perf_worker.crate.needs use
+    scalar_tail_i64-loop-i-preserved-goal,
+    scalar_tail_i32-loop-i-preserved-goal,
+    filter_l0_i64-overflow_add-written-goal,
+    filter_l0_i64-loop-t-preserved-goal,
+    filter_l0_i32-overflow_add-written-goal,
+    filter_l0_i32-loop-t-preserved-goal,
+    tile8_into_i64-returns-then-lt8-goal,
+    tile8_into_i32-returns-then-lt8-goal,
+    filter_l1_tile8_i64-loop-t-preserved-goal,
+    filter_l1_tile8_i32-loop-t-preserved-goal,
+    filter_l2_nobcast_i64-scalar_tail_i64-requires-goal,
+    filter_l3_loop_i64-scalar_tail_i64-requires-goal,
+    filter_l4_u2_i64-scalar_tail_i64-requires-goal,
+    filter_l4_u4_i64-scalar_tail_i64-requires-goal,
+    filter_l2_nobcast_i32_8-scalar_tail_i32-requires-goal,
+    filter_l3_loop_i32_8-scalar_tail_i32-requires-goal,
+    filter_l4_loop_i32_16-scalar_tail_i32-requires-goal,
+    filter_l4_u2_i32_16-scalar_tail_i32-requires-goal,
+    filter_chunked_i64-overflow_add-written-goal,
+    filter_chunked_i64-loop-c-preserved-goal,
+    filter_chunked_i32-overflow_add-written-goal,
+    filter_chunked_i32-loop-c-preserved-goal
+
+-- ============================================================================
+-- List & specification equivalence lemmas
+-- ============================================================================
+
+take_set_append : (xs : List ℤ) (w : ℕ) (val : ℤ)
+    → w < length xs
+    → take (suc w) (set xs w val) ≡ take w xs ++ (val ∷ [])
+take_set_append [] w _ hw = absurd (omega hw)
+take_set_append (_ ∷ _) zero _ _ = refl
+take_set_append (x ∷ xs) (suc w) val hw =
+    ap (x ∷◌) (take_set_append xs w val (omega hw))
+
+take_append_exact : (xs ys : List ℤ) (k : ℕ)
+    → take (length xs + k) (xs ++ ys) ≡ xs ++ take k ys
+take_append_exact [] ys k = grind
+take_append_exact (x ∷ xs) ys k =
+    ap (λ m. take m ((x ∷ xs) ++ ys)) (suc_add (length xs) k) ∙ ap (x ∷◌) (take_append_exact xs ys k)
+  where
+    suc_add : (a b : ℕ) → suc a + b ≡ suc (a + b)
+    suc_add _ _ = omega
+
+take_append_le : (xs ys : List ℤ) (k : ℕ)
+    → k ≤ length xs
+    → take k (xs ++ ys) ≡ take k xs
+take_append_le _ _ zero _ = refl
+take_append_le [] _ (suc _) hk = absurd (omega hk)
+take_append_le (x ∷ xs) ys (suc k) hk = ap (x ∷◌) (take_append_le xs ys k (omega hk))
+
+append_nil : (xs : List ℤ) → xs ++ [] ≡ xs
+append_nil [] = refl
+append_nil (x ∷ xs) = ap (x ∷◌) (append_nil xs)
+
+append_snoc : (zs ws : List ℤ) (v : ℤ) → (zs ++ (v ∷ [])) ++ ws ≡ zs ++ (v ∷ ws)
+append_snoc [] ws v = refl
+append_snoc (z ∷ zs) ws v = ap (z ∷◌) (append_snoc zs ws v)
+
+prefix_n_from_eq_take_drop : (xs : List ℤ) (n first : ℕ)
+    → first + n ≤ length xs
+    → prefix_n_from xs n first ≡ take n (drop first xs)
+unfolding prefix_n_from
+prefix_n_from_eq_take_drop xs zero first _ = refl
+prefix_n_from_eq_take_drop xs (suc n) first h =
+    let ih = prefix_n_from_eq_take_drop xs n (suc first) (omega h) in
+    let hhead : lane_z xs first ∷ take n (drop (suc first) xs) ≡ take (suc n) (drop first xs) =
+        drop_suc_take xs first n (omega h) in
+    ap (lane_z xs first ∷◌) ih ∙ hhead
+  where
+    drop_suc_take : (ys : List ℤ) (f k : ℕ) → f < length ys
+        → get_or ys f (pos 0) ∷ take k (drop (suc f) ys) ≡ take (suc k) (drop f ys)
+    drop_suc_take [] _ _ hf = absurd (omega hf)
+    drop_suc_take (y ∷ ys) zero k _ = refl
+    drop_suc_take (_ ∷ ys) (suc f) k hf = drop_suc_take ys f k (omega hf)
+
+prefix_n_eq_take : (xs : List ℤ) (n : ℕ)
+    → n ≤ length xs
+    → prefix_n xs n ≡ take n xs
+prefix_n_eq_take xs n h = prefix_n_from_eq_take_drop xs n 0 omega
+
+take_splice_prefix : (out tile rest : List ℤ) (w c : ℕ)
+    → w ≤ length out
+    → c ≤ length tile
+    → take (w + c) ((take w out ++ tile) ++ rest) ≡ take w out ++ take c tile
+take_splice_prefix out tile rest w c hw hc =
+    let lw : length (take w out) ≡ w = grind only (length-take, hw) in
+    let h1 : take (w + c) ((take w out ++ tile) ++ rest) ≡ take (w + c) (take w out ++ tile) =
+        take_append_le (take w out ++ tile) rest (w + c) (grind only (length-append, lw, hc)) in
+    let h2 : take (w + c) (take w out ++ tile) ≡ take w out ++ take c tile =
+        ap (λ m. take (m + c) (take w out ++ tile)) (sym lw) ∙ take_append_exact (take w out) tile c in
+    h1 ∙ h2
+
+-- Core bridge: filter_gt_expected a th (base + count) == filter_gt_expected a th base ++ filter_gt_range b th count start
+filter_gt_expected_append_range : (a b : List ℤ) (th : ℤ) (base count start : ℕ)
+    → ((k : ℕ) → k < count → at_z b (start + k) ≡ at_z a (base + k))
+    → filter_gt_expected a th (base + count) ≡ filter_gt_expected a th base ++ filter_gt_range b th count start
+unfolding filter_gt_range
+filter_gt_expected_append_range a b th base zero start _ =
+    ap (filter_gt_expected a th) omega ∙ sym (append_nil (filter_gt_expected a th base))
+filter_gt_expected_append_range a b th base (suc count) start ha =
+    let h0 : at_z b start ≡ at_z a base = rw (← add_zero start, ← add_zero base) (ha 0 omega) in
+    let ih = filter_gt_expected_append_range a b th (suc base) count (suc start)
+        (λ k hk. rw (suc_add start k, suc_add base k) (ha (suc k) (omega hk))) in
+    let h_assoc : filter_gt_expected a th (base + suc count) ≡ filter_gt_expected a th (suc base + count) =
+        ap (filter_gt_expected a th) omega in
+    h_assoc ∙ ih ∙ step_join (filter_gt_expected a th base) (at_z a base) (at_z b start)
+        (ltb_ℤ th (at_z a base)) (ltb_ℤ th (at_z b start)) (filter_gt_range b th count (suc start))
+        (sym h0) (ap (ltb_ℤ th) (sym h0))
+  where
+    add_zero : (n : ℕ) → n + 0 ≡ n
+    add_zero _ = omega
+    suc_add : (n k : ℕ) → suc n + k ≡ n + suc k
+    suc_add _ _ = omega
+    step_join : (xs : List ℤ) (x y : ℤ) (b1 b2 : Bool) (rest : List ℤ)
+        → x ≡ y → b1 ≡ b2
+        → cond b1 (xs ++ (x ∷ [])) xs ++ rest ≡ xs ++ cond b2 (y ∷ rest) rest
+    step_join xs x y false false rest _ _ = refl
+    step_join xs x y true true rest hxy _ = rw hxy (append_snoc xs rest y)
+    step_join _ _ _ false true _ _ h = absurd (grind h)
+    step_join _ _ _ true false _ _ h = absurd (grind h)
+
+filter_gt_range_eq_expected : (a : List ℤ) (th : ℤ) (n : ℕ)
+    → filter_gt_range a th n 0 ≡ filter_gt_expected a th n
+filter_gt_range_eq_expected a th n =
+    sym (ap (filter_gt_expected a th) (zero_add n) ∙ filter_gt_expected_append_range a a th 0 n 0 (λ _ _. refl))
+  where
+    zero_add : (k : ℕ) → k ≡ 0 + k
+    zero_add _ = omega
+
+filter_gt_expected_append_tile : (a a_tile : List ℤ) (th : ℤ) (base count : ℕ)
+    → ((k : ℕ) → k < count → at_z a_tile k ≡ at_z a (base + k))
+    → filter_gt_expected a th (base + count) ≡ filter_gt_expected a th base ++ filter_gt_expected a_tile th count
+filter_gt_expected_append_tile a a_tile th base count ha =
+    filter_gt_expected_append_range a a_tile th base count 0 (λ k hk. rw (zero_add k) (ha k hk))
+    ∙ ap (λ xs. filter_gt_expected a th base ++ xs) (filter_gt_range_eq_expected a_tile th count)
+  where
+    zero_add : (k : ℕ) → 0 + k ≡ k
+    zero_add _ = omega
+
+-- L0 helpers (v_cmp_gt + v_compress)
+filter_gt_step_from : (a a_tile : List ℤ) (thresh : ℤ) (base count first mask : ℕ)
+    → ((k : ℕ) → k < count → at_z a_tile (first + k) ≡ at_z a (base + k))
+    → ((k : ℕ) → k < count → test_bit mask (first + k) ≡ ltb_ℤ thresh (at_z a (base + k)))
+    → filter_gt_expected a thresh (base + count) ≡ filter_gt_expected a thresh base ++ filter_lanes_from a_tile mask count first
+unfolding filter_lanes_from
+filter_gt_step_from a a_tile thresh base zero first mask _ _ =
+    ap (filter_gt_expected a thresh) omega ∙ sym (append_nil (filter_gt_expected a thresh base))
+filter_gt_step_from a a_tile thresh base (suc count) first mask ha hm =
+    let h0 : at_z a_tile first ≡ at_z a base = rw (← add_zero first, ← add_zero base) (ha 0 omega) in
+    let m0 : test_bit mask first ≡ ltb_ℤ thresh (at_z a base) = rw (← add_zero first, ← add_zero base) (hm 0 omega) in
+    let ih = filter_gt_step_from a a_tile thresh (suc base) count (suc first) mask
+        (λ k hk. rw (suc_add first k, suc_add base k) (ha (suc k) (omega hk)))
+        (λ k hk. rw (suc_add first k, suc_add base k) (hm (suc k) (omega hk))) in
+    let h_assoc : filter_gt_expected a thresh (base + suc count) ≡ filter_gt_expected a thresh (suc base + count) =
+        ap (filter_gt_expected a thresh) omega in
+    h_assoc ∙ ih ∙ step_join (filter_gt_expected a thresh base) (at_z a base) (at_z a_tile first)
+        (ltb_ℤ thresh (at_z a base)) (test_bit mask first) (filter_lanes_from a_tile mask count (suc first))
+        (sym h0) (sym m0)
+  where
+    add_zero : (n : ℕ) → n + 0 ≡ n
+    add_zero _ = omega
+    suc_add : (n k : ℕ) → suc n + k ≡ n + suc k
+    suc_add _ _ = omega
+    step_join : (xs : List ℤ) (x y : ℤ) (b1 b2 : Bool) (rest : List ℤ)
+        → x ≡ y → b1 ≡ b2
+        → cond b1 (xs ++ (x ∷ [])) xs ++ rest ≡ xs ++ cond b2 (y ∷ rest) rest
+    step_join xs x y false false rest _ _ = refl
+    step_join xs x y true true rest hxy _ = rw hxy (append_snoc xs rest y)
+    step_join _ _ _ false true _ _ h = absurd (grind h)
+    step_join _ _ _ true false _ _ h = absurd (grind h)
+
+filter_gt_step8 : (a a_tile : List ℤ) (thresh : ℤ) (base mask : ℕ)
+    → ((k : ℕ) → k < 8 → at_z a_tile k ≡ at_z a (base + k))
+    → ((k : ℕ) → k < 8 → test_bit mask k ≡ ltb_ℤ thresh (at_z a (base + k)))
+    → filter_gt_expected a thresh (base + 8) ≡ filter_gt_expected a thresh base ++ filter_lanes a_tile mask
+filter_gt_step8 a a_tile thresh base mask ha hm =
+    filter_gt_step_from a a_tile thresh base 8 0 mask
+      (λ k hk. rw (zero_add k) (ha k hk))
+      (λ k hk. rw (zero_add k) (hm k hk))
+  where
+    zero_add : (k : ℕ) → 0 + k ≡ k
+    zero_add _ = omega
+
+get_or_replicate : (x : ℤ) (n k : ℕ) → k < n → get_or (replicate n x) k (pos 0) ≡ x
+unfolding replicate
+get_or_replicate _ zero _ hk = absurd (omega hk)
+get_or_replicate x (suc _) zero _ = refl
+get_or_replicate x (suc n) (suc k) hk = get_or_replicate x n k (omega hk)
+
+length_filter_lanes : (a_tile : List ℤ) (mask : ℕ)
+    → length (filter_lanes a_tile mask) ≡ popcount8_spec mask
+unfolding test_bit filter_lanes_from
+length_filter_lanes a_tile mask = grind
+
+tile_step_core :
+    (a a_tile out_old out_new : List ℤ) (thresh : ℤ) (t full_tiles written mask cnt : ℕ)
+    → t < full_tiles
+    → written ≤ t * 8
+    → written ≡ length (filter_gt_expected a thresh (t * 8))
+    → take written out_old ≡ filter_gt_expected a thresh (t * 8)
+    → ((k : ℕ) → k < 8 → at_z a_tile k ≡ at_z a (t * 8 + k))
+    → ((k : ℕ) → k < 8 → test_bit mask k ≡ ltb_ℤ thresh (at_z a (t * 8 + k)))
+    → cnt ≡ popcount8_spec mask
+    → cnt ≤ 8
+    → take (written + cnt) out_new ≡ take written out_old ++ filter_lanes a_tile mask
+    → (written + cnt ≤ (t + 1) * 8)
+      × (written + cnt ≡ length (filter_gt_expected a thresh ((t + 1) * 8)))
+      × (take (written + cnt) out_new ≡ filter_gt_expected a thresh ((t + 1) * 8))
+tile_step_core a a_tile out_old out_new thresh t full_tiles written mask cnt ht hw hlen htake ha hm hcnt hcnt8 hnew =
+    let hstep = filter_gt_step8 a a_tile thresh (t * 8) mask ha hm in
+    let hlen_fl = length_filter_lanes a_tile mask in
+    let htake_eq : take (written + cnt) out_new ≡ filter_gt_expected a thresh ((t + 1) * 8) =
+        hnew ∙ ap (λ xs. xs ++ filter_lanes a_tile mask) htake ∙ sym hstep ∙ ap (filter_gt_expected a thresh) omega in
+    let hlen_eq : written + cnt ≡ length (filter_gt_expected a thresh ((t + 1) * 8)) =
+        grind only (hlen, hcnt, hlen_fl, hstep, length-append) in
+    (omega, hlen_eq, htake_eq)
+
+-- ============================================================================
+-- 1. Scalar tail proofs
+-- ============================================================================
+
+pub scalar_tail_i64-loop-i-preserved {𝓁} : scalar_tail_i64-loop-i-preserved-goal {𝓁}
+scalar_tail_i64-loop-i-preserved = λ way.
+    let inv = way.loop-i.invariant in
+    elim way.if-ai-thresh.branch [
+    | inl b ↦
+        let htu = take_set_append way.loop-i.out way.loop-i.written way.element-a.value omega in
+        let hstep : way.i.result ≡ suc way.loop-i.i = omega in
+        let hfe = ap (filter_gt_expected way.args.a.now way.args.thresh) hstep in
+        let hge = get_elem?-eq-get_or way.args.a.now (pos 0) {n = way.loop-i.i} omega in
+        grind (htu, hfe, hge, length-append)
+    | inr b ↦
+        let hstep : way.i.result ≡ suc way.loop-i.i = omega in
+        let hfe = ap (filter_gt_expected way.args.a.now way.args.thresh) hstep in
+        let hge = get_elem?-eq-get_or way.args.a.now (pos 0) {n = way.loop-i.i} omega in
+        grind (hfe, hge)
+    ]
+
+pub scalar_tail_i32-loop-i-preserved {𝓁} : scalar_tail_i32-loop-i-preserved-goal {𝓁}
+scalar_tail_i32-loop-i-preserved = λ way.
+    let inv = way.loop-i.invariant in
+    elim way.if-ai-thresh.branch [
+    | inl b ↦
+        let htu = take_set_append way.loop-i.out way.loop-i.written way.element-a.value omega in
+        let hstep : way.i.result ≡ suc way.loop-i.i = omega in
+        let hfe = ap (filter_gt_expected way.args.a.now way.args.thresh) hstep in
+        let hge = get_elem?-eq-get_or way.args.a.now (pos 0) {n = way.loop-i.i} omega in
+        grind (htu, hfe, hge, length-append)
+    | inr b ↦
+        let hstep : way.i.result ≡ suc way.loop-i.i = omega in
+        let hfe = ap (filter_gt_expected way.args.a.now way.args.thresh) hstep in
+        let hge = get_elem?-eq-get_or way.args.a.now (pos 0) {n = way.loop-i.i} omega in
+        grind (hfe, hge)
+    ]
+
+-- ============================================================================
+-- 2. L0 (G2-B baseline) proofs
+-- ============================================================================
+
+pub filter_l0_i64-overflow_add-written {𝓁} : filter_l0_i64-overflow_add-written-goal {𝓁}
+unfolding v_compress_post
+filter_l0_i64-overflow_add-written = λ way. grind
+
+pub filter_l0_i32-overflow_add-written {𝓁} : filter_l0_i32-overflow_add-written-goal {𝓁}
+unfolding v_compress_post
+filter_l0_i32-overflow_add-written = λ way. grind
+
+pub filter_l0_i64-loop-t-preserved {𝓁} : filter_l0_i64-loop-t-preserved-goal {𝓁}
+unfolding v_cmp_gt_post v_compress_post
+filter_l0_i64-loop-t-preserved = λ way.
+    let inv = way.loop-t.invariant in
+    let ht = way.loop-t-test.is in
+    let h_gt = way.v_cmp_gt_i64-mask.ensures.value in
+    let ha : (k : ℕ) → k < 8 → at_z way.in-Some.field-0.now k ≡ at_z way.args.a.now (way.loop-t.t * 8 + k) =
+        λ k hk. grind only (get_or-take, get_or-drop, way.first_chunk.ensures.value, way.split_at-a_tail.ensures.rest, way.in-Some.is, way.row_base.is, hk) in
+    let hm : (k : ℕ) → k < 8 → test_bit way.v_cmp_gt_i64-mask.result k ≡ ltb_ℤ way.args.thresh (at_z way.args.a.now (way.loop-t.t * 8 + k)) =
+        λ k hk.
+          let hth : lane_z (replicate 8 way.args.thresh) k ≡ way.args.thresh = get_or_replicate way.args.thresh 8 k hk in
+          rw (h_gt.1 k hk, hth, ha k hk) refl in
+    let h_ens = way.compress_into_i64-cnt.ensures.value in
+    let h_tile_len = h_ens.0 in
+    let h_comp = h_ens.1 in
+    let h_after = way.chunk_at_mut-out_tile.ensures.after h_tile_len in
+    let h_pref = prefix_n_eq_take way.chunk_at_mut-out_tile.result.new way.compress_into_i64-cnt.result
+        (grind only (h_comp.1, h_tile_len)) in
+    let h_splice = take_splice_prefix way.loop-t.out way.chunk_at_mut-out_tile.result.new
+        (drop (way.loop-t.written + 8) way.loop-t.out)
+        way.loop-t.written way.compress_into_i64-cnt.result
+        omega (grind only (h_comp.1, h_tile_len)) in
+    let h_new : take (way.loop-t.written + way.compress_into_i64-cnt.result) way.borrow-chunk_at_mut.new
+                ≡ take way.loop-t.written way.loop-t.out ++ filter_lanes way.in-Some.field-0.now way.v_cmp_gt_i64-mask.result =
+        ap (take (way.loop-t.written + way.compress_into_i64-cnt.result)) h_after
+        ∙ h_splice
+        ∙ ap (λ xs. take way.loop-t.written way.loop-t.out ++ xs) (sym h_pref ∙ h_comp.2) in
+    let core = tile_step_core way.args.a.now way.in-Some.field-0.now way.loop-t.out way.borrow-chunk_at_mut.new
+        way.args.thresh way.loop-t.t way.full_tiles.result way.loop-t.written
+        way.v_cmp_gt_i64-mask.result way.compress_into_i64-cnt.result
+        ht inv.1 inv.2 inv.4 ha hm h_comp.0 h_comp.1 h_new in
+    let h_len_out : length way.borrow-chunk_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_tile_len) in
+    (grind only (way.t.is, ht),
+     grind only (way.written.is, way.t.is, core.0),
+     grind only (way.written.is, way.t.is, core.1),
+     h_len_out,
+     grind only (way.written.is, way.t.is, core.2))
+
+pub filter_l0_i32-loop-t-preserved {𝓁} : filter_l0_i32-loop-t-preserved-goal {𝓁}
+unfolding v_cmp_gt_post v_compress_post
+filter_l0_i32-loop-t-preserved = λ way.
+    let inv = way.loop-t.invariant in
+    let ht = way.loop-t-test.is in
+    let h_gt = way.v_cmp_gt_i32-mask.ensures.value in
+    let ha : (k : ℕ) → k < 8 → at_z way.in-Some.field-0.now k ≡ at_z way.args.a.now (way.loop-t.t * 8 + k) =
+        λ k hk. grind only (get_or-take, get_or-drop, way.first_chunk.ensures.value, way.split_at-a_tail.ensures.rest, way.in-Some.is, way.row_base.is, hk) in
+    let hm : (k : ℕ) → k < 8 → test_bit way.v_cmp_gt_i32-mask.result k ≡ ltb_ℤ way.args.thresh (at_z way.args.a.now (way.loop-t.t * 8 + k)) =
+        λ k hk.
+          let hth : lane_z (replicate 8 way.args.thresh) k ≡ way.args.thresh = get_or_replicate way.args.thresh 8 k hk in
+          rw (h_gt.1 k hk, hth, ha k hk) refl in
+    let h_ens = way.compress_into_i32-cnt.ensures.value in
+    let h_tile_len = h_ens.0 in
+    let h_comp = h_ens.1 in
+    let h_after = way.chunk_at_mut-out_tile.ensures.after h_tile_len in
+    let h_pref = prefix_n_eq_take way.chunk_at_mut-out_tile.result.new way.compress_into_i32-cnt.result
+        (grind only (h_comp.1, h_tile_len)) in
+    let h_splice = take_splice_prefix way.loop-t.out way.chunk_at_mut-out_tile.result.new
+        (drop (way.loop-t.written + 8) way.loop-t.out)
+        way.loop-t.written way.compress_into_i32-cnt.result
+        omega (grind only (h_comp.1, h_tile_len)) in
+    let h_new : take (way.loop-t.written + way.compress_into_i32-cnt.result) way.borrow-chunk_at_mut.new
+                ≡ take way.loop-t.written way.loop-t.out ++ filter_lanes way.in-Some.field-0.now way.v_cmp_gt_i32-mask.result =
+        ap (take (way.loop-t.written + way.compress_into_i32-cnt.result)) h_after
+        ∙ h_splice
+        ∙ ap (λ xs. take way.loop-t.written way.loop-t.out ++ xs) (sym h_pref ∙ h_comp.2) in
+    let core = tile_step_core way.args.a.now way.in-Some.field-0.now way.loop-t.out way.borrow-chunk_at_mut.new
+        way.args.thresh way.loop-t.t way.full_tiles.result way.loop-t.written
+        way.v_cmp_gt_i32-mask.result way.compress_into_i32-cnt.result
+        ht inv.1 inv.2 inv.4 ha hm h_comp.0 h_comp.1 h_new in
+    let h_len_out : length way.borrow-chunk_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_tile_len) in
+    (grind only (way.t.is, ht),
+     grind only (way.written.is, way.t.is, core.0),
+     grind only (way.written.is, way.t.is, core.1),
+     h_len_out,
+     grind only (way.written.is, way.t.is, core.2))
+
+-- ============================================================================
+-- 3. L1 (fused tile8, also B=8) proofs
+-- ============================================================================
+
+pub tile8_into_i64-returns-then-lt8 {𝓁} : tile8_into_i64-returns-then-lt8-goal {𝓁}
+unfolding v_filter_tiles_post
+tile8_into_i64-returns-then-lt8 = λ way.
+    let h = way.v_filter_gt_tile8_i64-cnt.ensures.value in
+    let heq = filter_gt_range_eq_expected way.args.a_tile.now way.args.thresh 8 in
+    (grind (h.4, way.ranges.out_tile-length),
+     h.2,
+     h.3 ∙ ap length heq,
+     grind (h.5, heq))
+
+pub tile8_into_i32-returns-then-lt8 {𝓁} : tile8_into_i32-returns-then-lt8-goal {𝓁}
+unfolding v_filter_tiles_post
+tile8_into_i32-returns-then-lt8 = λ way.
+    let h = way.v_filter_gt_tile8_i32-cnt.ensures.value in
+    let heq = filter_gt_range_eq_expected way.args.a_tile.now way.args.thresh 8 in
+    (grind (h.4, way.ranges.out_tile-length),
+     h.2,
+     h.3 ∙ ap length heq,
+     grind (h.5, heq))
+
+pub filter_l1_tile8_i64-loop-t-preserved {𝓁} : filter_l1_tile8_i64-loop-t-preserved-goal {𝓁}
+filter_l1_tile8_i64-loop-t-preserved = λ way.
+    let inv = way.loop-t.invariant in
+    let ht = way.loop-t-test.is in
+    let ha : (k : ℕ) → k < 8 → at_z way.in-Some.field-0.now k ≡ at_z way.args.a.now (way.loop-t.t * 8 + k) =
+        λ k hk. grind only (get_or-take, get_or-drop, way.first_chunk.ensures.value, way.split_at-a_tail.ensures.rest, way.in-Some.is, way.row_base.is, hk) in
+    let h_ens = way.tile8_into_i64-cnt.ensures.value in
+    let h_tile_len = h_ens.0 in
+    let h_after = way.chunk_at_mut-out_tile.ensures.after h_tile_len in
+    let h_splice = take_splice_prefix way.loop-t.out way.chunk_at_mut-out_tile.result.new
+        (drop (way.loop-t.written + 8) way.loop-t.out)
+        way.loop-t.written way.tile8_into_i64-cnt.result
+        omega (grind only (h_ens.1, h_tile_len)) in
+    let h_step = filter_gt_expected_append_tile way.args.a.now way.in-Some.field-0.now way.args.thresh (way.loop-t.t * 8) 8 ha in
+    let h_new : take (way.loop-t.written + way.tile8_into_i64-cnt.result) way.borrow-chunk_at_mut.new
+                ≡ filter_gt_expected way.args.a.now way.args.thresh ((way.loop-t.t + 1) * 8) =
+        ap (take (way.loop-t.written + way.tile8_into_i64-cnt.result)) h_after
+        ∙ h_splice
+        ∙ ap (λ xs. xs ++ take way.tile8_into_i64-cnt.result way.chunk_at_mut-out_tile.result.new) inv.4
+        ∙ ap (λ xs. filter_gt_expected way.args.a.now way.args.thresh (way.loop-t.t * 8) ++ xs) h_ens.3
+        ∙ sym h_step
+        ∙ ap (filter_gt_expected way.args.a.now way.args.thresh) omega in
+    let h_len_eq : way.loop-t.written + way.tile8_into_i64-cnt.result
+                   ≡ length (filter_gt_expected way.args.a.now way.args.thresh ((way.loop-t.t + 1) * 8)) =
+        grind only (inv.2, h_ens.2, h_step, length-append) in
+    let h_len_out : length way.borrow-chunk_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_tile_len) in
+    (grind only (way.t.is, ht),
+     grind only (way.written.is, way.t.is, inv.1, h_ens.1),
+     grind only (way.written.is, way.t.is, h_len_eq),
+     h_len_out,
+     grind only (way.written.is, way.t.is, h_new))
+
+pub filter_l1_tile8_i32-loop-t-preserved {𝓁} : filter_l1_tile8_i32-loop-t-preserved-goal {𝓁}
+filter_l1_tile8_i32-loop-t-preserved = λ way.
+    let inv = way.loop-t.invariant in
+    let ht = way.loop-t-test.is in
+    let ha : (k : ℕ) → k < 8 → at_z way.in-Some.field-0.now k ≡ at_z way.args.a.now (way.loop-t.t * 8 + k) =
+        λ k hk. grind only (get_or-take, get_or-drop, way.first_chunk.ensures.value, way.split_at-a_tail.ensures.rest, way.in-Some.is, way.row_base.is, hk) in
+    let h_ens = way.tile8_into_i32-cnt.ensures.value in
+    let h_tile_len = h_ens.0 in
+    let h_after = way.chunk_at_mut-out_tile.ensures.after h_tile_len in
+    let h_splice = take_splice_prefix way.loop-t.out way.chunk_at_mut-out_tile.result.new
+        (drop (way.loop-t.written + 8) way.loop-t.out)
+        way.loop-t.written way.tile8_into_i32-cnt.result
+        omega (grind only (h_ens.1, h_tile_len)) in
+    let h_step = filter_gt_expected_append_tile way.args.a.now way.in-Some.field-0.now way.args.thresh (way.loop-t.t * 8) 8 ha in
+    let h_new : take (way.loop-t.written + way.tile8_into_i32-cnt.result) way.borrow-chunk_at_mut.new
+                ≡ filter_gt_expected way.args.a.now way.args.thresh ((way.loop-t.t + 1) * 8) =
+        ap (take (way.loop-t.written + way.tile8_into_i32-cnt.result)) h_after
+        ∙ h_splice
+        ∙ ap (λ xs. xs ++ take way.tile8_into_i32-cnt.result way.chunk_at_mut-out_tile.result.new) inv.4
+        ∙ ap (λ xs. filter_gt_expected way.args.a.now way.args.thresh (way.loop-t.t * 8) ++ xs) h_ens.3
+        ∙ sym h_step
+        ∙ ap (filter_gt_expected way.args.a.now way.args.thresh) omega in
+    let h_len_eq : way.loop-t.written + way.tile8_into_i32-cnt.result
+                   ≡ length (filter_gt_expected way.args.a.now way.args.thresh ((way.loop-t.t + 1) * 8)) =
+        grind only (inv.2, h_ens.2, h_step, length-append) in
+    let h_len_out : length way.borrow-chunk_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_tile_len) in
+    (grind only (way.t.is, ht),
+     grind only (way.written.is, way.t.is, inv.1, h_ens.1),
+     grind only (way.written.is, way.t.is, h_len_eq),
+     h_len_out,
+     grind only (way.written.is, way.t.is, h_new))
+
+-- ============================================================================
+-- 4. L2, L3, L4 (direct bridge from v_filter_tiles_post to scalar_tail_*)
+-- ============================================================================
+
+pub filter_l2_nobcast_i64-scalar_tail_i64-requires {𝓁} : filter_l2_nobcast_i64-scalar_tail_i64-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l2_nobcast_i64-scalar_tail_i64-requires = λ way.
+    let h = way.v_filter_gt_loop_nobcast_i64-written.ensures.value in
+    let heq = filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_tiles.result * 8) in
+    (omega, omega, omega (h.4), h.2, h.3 ∙ ap length heq, h.5 ∙ heq)
+
+pub filter_l3_loop_i64-scalar_tail_i64-requires {𝓁} : filter_l3_loop_i64-scalar_tail_i64-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l3_loop_i64-scalar_tail_i64-requires = λ way.
+    let h = way.v_filter_gt_loop_i64-written.ensures.value in
+    let heq = filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_tiles.result * 8) in
+    (omega, omega, omega (h.4), h.2, h.3 ∙ ap length heq, h.5 ∙ heq)
+
+pub filter_l4_u2_i64-scalar_tail_i64-requires {𝓁} : filter_l4_u2_i64-scalar_tail_i64-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l4_u2_i64-scalar_tail_i64-requires = λ way.
+    let h = way.v_filter_gt_loop_u2_i64-written.ensures.value in
+    let heq = ap (λ m. filter_gt_range way.args.a.now way.args.thresh m 0) omega ∙ filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_pairs.result * 16) in
+    (omega, omega, omega (h.4), omega (h.2), h.3 ∙ ap length heq, h.5 ∙ heq)
+
+pub filter_l4_u4_i64-scalar_tail_i64-requires {𝓁} : filter_l4_u4_i64-scalar_tail_i64-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l4_u4_i64-scalar_tail_i64-requires = λ way.
+    let h = way.v_filter_gt_loop_u4_i64-written.ensures.value in
+    let heq = ap (λ m. filter_gt_range way.args.a.now way.args.thresh m 0) omega ∙ filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_quads.result * 32) in
+    (omega, omega, omega (h.4), omega (h.2), h.3 ∙ ap length heq, h.5 ∙ heq)
+
+pub filter_l2_nobcast_i32_8-scalar_tail_i32-requires {𝓁} : filter_l2_nobcast_i32_8-scalar_tail_i32-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l2_nobcast_i32_8-scalar_tail_i32-requires = λ way.
+    let h = way.v_filter_gt_loop_nobcast_i32_8-written.ensures.value in
+    let heq = filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_tiles.result * 8) in
+    (omega, omega, omega (h.4), h.2, h.3 ∙ ap length heq, h.5 ∙ heq)
+
+pub filter_l3_loop_i32_8-scalar_tail_i32-requires {𝓁} : filter_l3_loop_i32_8-scalar_tail_i32-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l3_loop_i32_8-scalar_tail_i32-requires = λ way.
+    let h = way.v_filter_gt_loop_i32_8-written.ensures.value in
+    let heq = filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_tiles.result * 8) in
+    (omega, omega, omega (h.4), h.2, h.3 ∙ ap length heq, h.5 ∙ heq)
+
+pub filter_l4_loop_i32_16-scalar_tail_i32-requires {𝓁} : filter_l4_loop_i32_16-scalar_tail_i32-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l4_loop_i32_16-scalar_tail_i32-requires = λ way.
+    let h = way.v_filter_gt_loop_i32_16-written.ensures.value in
+    let heq = filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_tiles16.result * 16) in
+    (omega, omega, omega (h.4), h.2, h.3 ∙ ap length heq, h.5 ∙ heq)
+
+pub filter_l4_u2_i32_16-scalar_tail_i32-requires {𝓁} : filter_l4_u2_i32_16-scalar_tail_i32-requires-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_l4_u2_i32_16-scalar_tail_i32-requires = λ way.
+    let h = way.v_filter_gt_loop_u2_i32_16-written.ensures.value in
+    let heq = ap (λ m. filter_gt_range way.args.a.now way.args.thresh m 0) omega ∙ filter_gt_range_eq_expected way.args.a.now way.args.thresh (way.full_pairs32.result * 32) in
+    (omega, omega, omega (h.4), omega (h.2), h.3 ∙ ap length heq, h.5 ∙ heq)
+
+-- ============================================================================
+-- 5. Batch-size sweep (filter_chunked_i64 & filter_chunked_i32)
+-- ============================================================================
+
+pub filter_chunked_i64-overflow_add-written {𝓁} : filter_chunked_i64-overflow_add-written-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_chunked_i64-overflow_add-written = λ way. grind
+
+pub filter_chunked_i32-overflow_add-written {𝓁} : filter_chunked_i32-overflow_add-written-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_chunked_i32-overflow_add-written = λ way. grind
+
+pub filter_chunked_i64-loop-c-preserved {𝓁} : filter_chunked_i64-loop-c-preserved-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_chunked_i64-loop-c-preserved = λ way.
+    let inv = way.loop-c.invariant in
+    let hc = way.loop-c-test.is in
+    let h_ens = way.v_filter_gt_loop_i64-cnt.ensures.value in
+    let ha : (k : ℕ) → k < way.args.chunk_tiles * 8 → at_z way.split_at-a_tail.result.1.now (0 + k) ≡ at_z way.args.a.now (way.loop-c.c * way.chunk_rows.result + k) =
+        λ k hk. grind only (get_or-drop, way.split_at-a_tail.ensures.rest, way.row_base.is, hk) in
+    let h_step = filter_gt_expected_append_range way.args.a.now way.split_at-a_tail.result.1.now way.args.thresh (way.loop-c.c * way.chunk_rows.result) (way.args.chunk_tiles * 8) 0 ha in
+    let h_after : way.borrow-split_at_mut.new ≡ take way.loop-c.written way.loop-c.out ++ way.split_at_mut-out_tail.result.1.new =
+        grind only (way.split_at_mut-out_tail.ensures.writes_back, way.split_at_mut-out_tail.ensures.front, way.end-value-field-0) in
+    let h_lw : length (take way.loop-c.written way.loop-c.out) ≡ way.loop-c.written = grind (length-take, inv.1, inv.3) in
+    let h_ta : take (way.loop-c.written + way.v_filter_gt_loop_i64-cnt.result) (take way.loop-c.written way.loop-c.out ++ way.split_at_mut-out_tail.result.1.new)
+               ≡ take way.loop-c.written way.loop-c.out ++ take way.v_filter_gt_loop_i64-cnt.result way.split_at_mut-out_tail.result.1.new =
+        ap (λ m. take (m + way.v_filter_gt_loop_i64-cnt.result) (take way.loop-c.written way.loop-c.out ++ way.split_at_mut-out_tail.result.1.new)) (sym h_lw)
+        ∙ take_append_exact (take way.loop-c.written way.loop-c.out) way.split_at_mut-out_tail.result.1.new way.v_filter_gt_loop_i64-cnt.result in
+    let h_new : take (way.loop-c.written + way.v_filter_gt_loop_i64-cnt.result) way.borrow-split_at_mut.new
+                ≡ filter_gt_expected way.args.a.now way.args.thresh ((way.loop-c.c + 1) * way.chunk_rows.result) =
+        ap (take (way.loop-c.written + way.v_filter_gt_loop_i64-cnt.result)) h_after
+        ∙ h_ta
+        ∙ ap (λ xs. xs ++ take way.v_filter_gt_loop_i64-cnt.result way.split_at_mut-out_tail.result.1.new) inv.4
+        ∙ ap (λ xs. filter_gt_expected way.args.a.now way.args.thresh (way.loop-c.c * way.chunk_rows.result) ++ xs) (rw way.end-out_tail h_ens.5)
+        ∙ sym h_step
+        ∙ ap (filter_gt_expected way.args.a.now way.args.thresh) omega in
+    let h_len_eq : way.loop-c.written + way.v_filter_gt_loop_i64-cnt.result
+                   ≡ length (filter_gt_expected way.args.a.now way.args.thresh ((way.loop-c.c + 1) * way.chunk_rows.result)) =
+        grind only (inv.2, h_ens.3, h_step, length-append, way.chunk_rows.is) in
+    let h_len_out : length way.borrow-split_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_ens.4, way.end-out_tail, way.split_at_mut-out_tail.ensures.rest) in
+    (grind only (way.c.is, hc),
+     grind only (way.written.is, way.c.is, inv.1, h_ens.2, way.chunk_rows.is),
+     grind only (way.written.is, way.c.is, h_len_eq),
+     h_len_out,
+     grind only (way.written.is, way.c.is, h_new))
+
+pub filter_chunked_i32-loop-c-preserved {𝓁} : filter_chunked_i32-loop-c-preserved-goal {𝓁}
+unfolding v_filter_tiles_post
+filter_chunked_i32-loop-c-preserved = λ way.
+    let inv = way.loop-c.invariant in
+    let hc = way.loop-c-test.is in
+    let h_ens = way.v_filter_gt_loop_i32_16-cnt.ensures.value in
+    let ha : (k : ℕ) → k < way.args.chunk_tiles16 * 16 → at_z way.split_at-a_tail.result.1.now (0 + k) ≡ at_z way.args.a.now (way.loop-c.c * way.chunk_rows.result + k) =
+        λ k hk. grind only (get_or-drop, way.split_at-a_tail.ensures.rest, way.row_base.is, hk) in
+    let h_step = filter_gt_expected_append_range way.args.a.now way.split_at-a_tail.result.1.now way.args.thresh (way.loop-c.c * way.chunk_rows.result) (way.args.chunk_tiles16 * 16) 0 ha in
+    let h_after : way.borrow-split_at_mut.new ≡ take way.loop-c.written way.loop-c.out ++ way.split_at_mut-out_tail.result.1.new =
+        grind only (way.split_at_mut-out_tail.ensures.writes_back, way.split_at_mut-out_tail.ensures.front, way.end-value-field-0) in
+    let h_lw : length (take way.loop-c.written way.loop-c.out) ≡ way.loop-c.written = grind (length-take, inv.1, inv.3) in
+    let h_ta : take (way.loop-c.written + way.v_filter_gt_loop_i32_16-cnt.result) (take way.loop-c.written way.loop-c.out ++ way.split_at_mut-out_tail.result.1.new)
+               ≡ take way.loop-c.written way.loop-c.out ++ take way.v_filter_gt_loop_i32_16-cnt.result way.split_at_mut-out_tail.result.1.new =
+        ap (λ m. take (m + way.v_filter_gt_loop_i32_16-cnt.result) (take way.loop-c.written way.loop-c.out ++ way.split_at_mut-out_tail.result.1.new)) (sym h_lw)
+        ∙ take_append_exact (take way.loop-c.written way.loop-c.out) way.split_at_mut-out_tail.result.1.new way.v_filter_gt_loop_i32_16-cnt.result in
+    let h_new : take (way.loop-c.written + way.v_filter_gt_loop_i32_16-cnt.result) way.borrow-split_at_mut.new
+                ≡ filter_gt_expected way.args.a.now way.args.thresh ((way.loop-c.c + 1) * way.chunk_rows.result) =
+        ap (take (way.loop-c.written + way.v_filter_gt_loop_i32_16-cnt.result)) h_after
+        ∙ h_ta
+        ∙ ap (λ xs. xs ++ take way.v_filter_gt_loop_i32_16-cnt.result way.split_at_mut-out_tail.result.1.new) inv.4
+        ∙ ap (λ xs. filter_gt_expected way.args.a.now way.args.thresh (way.loop-c.c * way.chunk_rows.result) ++ xs) (rw way.end-out_tail h_ens.5)
+        ∙ sym h_step
+        ∙ ap (filter_gt_expected way.args.a.now way.args.thresh) omega in
+    let h_len_eq : way.loop-c.written + way.v_filter_gt_loop_i32_16-cnt.result
+                   ≡ length (filter_gt_expected way.args.a.now way.args.thresh ((way.loop-c.c + 1) * way.chunk_rows.result)) =
+        grind only (inv.2, h_ens.3, h_step, length-append, way.chunk_rows.is) in
+    let h_len_out : length way.borrow-split_at_mut.new ≡ length way.args.out.old =
+        ap length h_after ∙ grind (length-append, length-take, length-drop, h_ens.4, way.end-out_tail, way.split_at_mut-out_tail.ensures.rest) in
+    (grind only (way.c.is, hc),
+     grind only (way.written.is, way.c.is, inv.1, h_ens.2, way.chunk_rows.is),
+     grind only (way.written.is, way.c.is, h_len_eq),
+     h_len_out,
+     grind only (way.written.is, way.c.is, h_new))
