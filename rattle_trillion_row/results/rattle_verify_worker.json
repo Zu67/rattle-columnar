@@ -1,0 +1,29 @@
+{
+  "status": "VERDICT_OK",
+  "rattle_binary": "/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle",
+  "processor": "x86-64-v4+vbmi2+vnni+vpopcntdq",
+  "crate": "trillion_kernels (kernels_worker/)",
+  "verified": "per-tile kernels only (scalar/AVX2/AVX-512 fused filter+project), byte-identical to kernels/",
+  "unverified": "worker driver appended in kernels_worker/main.rt: CLI, FIFO loop, SplitMix64 generation, chunking, scalar post-kernel re-check + accumulator fold, Category C scalar loop, Python host pool/merge",
+  "proofs_specs_identical_to_kernels": {
+    "specs/Lib.antt": true,
+    "proofs/Invariants.antt": true,
+    "proofs/Lib.antt": true,
+    "proofs/PredTileAvx2.antt": true,
+    "proofs/PredTileAvx512.antt": true
+  },
+  "binary": "/workspace/track6-box-run/rattle_trillion_row/work/trillion_worker/trillion_kernels",
+  "binary_sha256": "3653d14a4610e56633ba48bb7d9f3a62d1f30703b396b0dfa9050c62d8fc89ef",
+  "objdump_simd_census": {
+    "vpcmpeqq": 4,
+    "vpcmpgtq": 4,
+    "vpcmpltq": 2
+  },
+  "timings": {
+    "interface_s": 0.13232616199820768,
+    "bodies_s": 0.05170712000108324,
+    "theorem_s": 6.891626433003694,
+    "verdict_s": 11.583940558004542,
+    "total_s": 18.659600273007527
+  }
+}

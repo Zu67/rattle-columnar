@@ -1,0 +1,793 @@
+//! Track 6 verified per-tile kernels (crate trillion_kernels).
+//! Scalar + signed AVX2 + signed AVX-512 fused filter+project, bit-for-bit with
+//! phase3/superopt_worker tile kernels and the C/Rust Track 6 implementations.
+//! VERIFIED: these per-tile kernels. UNVERIFIED: multithreaded orchestration (not in this crate).
+// crate-level never_panics removed in worker copy: proved kernels keep their own #[never_panics]; driver is unverified
+
+ghost { from native.List use get_elem?, get_or, length, take };
+ghost { from std.Path use ◌≡◌ };
+ghost { from RattleAssembly.Wide use has_bit, with_bits };
+ghost { from Rattle.trillion_kernels.specs use turn, turn2 };
+ghost {
+  from RattleAssembly.Mnemonics use
+    add, and, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code,
+    mov, movzx, or, r10, r10d, r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, shl,
+    vmovdqu64, vmovmskpd, vmovq, vpandq, vpbroadcastq, vpcmpgtq, vpcmpltq, vzeroupper,
+    xmm6, xmm7, ymm0, ymm1, ymm2, ymm3, ymm6, ymm7, zmm0, zmm1, zmm20, zmm21
+};
+
+#[total]
+#[never_panics]
+fn pred_byte_ref(a: &[i64; 2048], c: &[i64; 2048], b_valid: &[u8; 256], j: usize) -> u8
+    requires { j < 256 }
+    ensures { result ≡ specs.mask_byte a.now c.now b_valid.now j }
+{
+    let base = j * 8;
+    let bv = b_valid[j];
+    let mut m: u32 = 0;
+    let mut k: usize = 0;
+    let mut bit: u32 = 1;
+    while k < 8 {
+        if a[base + k] > 100 && c[base + k] < 500 && (((bv >> k) % 2) == 1) {
+            m = m + bit;
+        }
+        bit = bit * 2;
+        k = k + 1;
+    }
+    m as u8
+}
+
+/// Template 1: Signed AVX-512 predicate tile (vpcmpltq, 8x i64 ZMM lanes, 2048 rows -> 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx512_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            mov rax (imm 100),
+            vpbroadcastq zmm20 rax,
+            mov rax (imm 500),
+            vpbroadcastq zmm21 rax,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn,
+            vmovdqu64 zmm0 (indexed rsi r8 8 0),
+            vmovdqu64 zmm1 (indexed rdx r8 8 0),
+            vpcmpltq k1 zmm20 zmm0,
+            vpcmpltq k2 zmm1 zmm21,
+            kandq k1 k1 k2,
+            movzx r9d (byte (indexed rcx rax 1 0)),
+            kmovq k2 r9,
+            kandq k1 k1 k2,
+            kmovq r9 k1,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+/// Template 2: Pure Signed AVX2 predicate tile (vpcmpgtq + vpandq + vmovmskpd, 4x i64 YMM lanes, 2048 rows -> 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx2_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v3" {
+        machine_code [
+            mov rax (imm 100),
+            vmovq xmm6 rax,
+            vpbroadcastq ymm6 xmm6,
+            mov rax (imm 500),
+            vmovq xmm7 rax,
+            vpbroadcastq ymm7 xmm7,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn2,
+            vmovdqu64 ymm0 (indexed rsi r8 8 0),
+            vmovdqu64 ymm1 (indexed rdx r8 8 0),
+            vpcmpgtq ymm0 ymm0 ymm6,
+            vpcmpgtq ymm1 ymm7 ymm1,
+            vpandq ymm0 ymm0 ymm1,
+            vmovmskpd r9d ymm0,
+            vmovdqu64 ymm2 (indexed rsi r8 8 32),
+            vmovdqu64 ymm3 (indexed rdx r8 8 32),
+            vpcmpgtq ymm2 ymm2 ymm6,
+            vpcmpgtq ymm3 ymm7 ymm3,
+            vpandq ymm2 ymm2 ymm3,
+            vmovmskpd r10d ymm2,
+            shl r10 4,
+            or r9 r10,
+            movzx r10d (byte (indexed rcx rax 1 0)),
+            and r9 r10,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn2,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+// ============================================================================
+// 2. SHARED LEVEL-5 HELPERS & COMPACTION
+// ============================================================================
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        let byte = b_valid[i >> 3];
+        ((byte >> (i % 8)) % 2) == 1
+    } else {
+        false
+    }
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn compact_mask_byte(
+    mask_byte: u8,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    row_base: usize,
+    written_in: usize,
+) -> usize
+    requires {
+        (row_base + 8 ≤ length a.now)
+        × (row_base + 8 ≤ length b.now)
+        × (row_base + 8 ≤ length c.now)
+        × ((row_base / 8) < length b_valid.now)
+        × (row_base % 8 ≡ 0)
+        × (row_base + 8 ≤ length out.old)
+        × (written_in ≤ row_base)
+        × (written_in ≡ length (specs.fused_expected a.now b.now c.now b_valid.now row_base))
+        × (take written_in out.old ≡ specs.fused_expected a.now b.now c.now b_valid.now row_base)
+        × ((k : ℕ) → k < 8 → has_bit mask_byte k ≡ specs.row_matches a.now c.now b_valid.now (row_base + k))
+    }
+    ensures {
+        (result ≤ row_base + 8)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8)))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8))
+    }
+{
+    if mask_byte == 0 {
+        return written_in;
+    }
+    let mut written: usize = written_in;
+    let mut k: usize = 0;
+    while k < 8 {
+        if ((mask_byte >> k) % 2) == 1 {
+            out[written] = fused_row_project(a[row_base + k], b[row_base + k]);
+            written = written + 1;
+        }
+        k = k + 1;
+    }
+    written
+}
+
+// ============================================================================
+// 3. PILLAR 3: VERIFIED MULTI-VARIANT EXECUTION (Scalar / AVX2 / AVX-512 / Dispatch)
+// ============================================================================
+
+/// Variant 1 (Scalar): Proof-justified unchecked inner loop, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_scalar_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Variant 2 (Signed AVX2): 2048-row vpcmpgtq tiles + compaction + scalar tail, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_avx2_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return written };
+        avx2_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+
+        let mut j: usize = 0;
+        while j < 256 {
+            written = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written);
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Variant 3 (Signed AVX-512): 2048-row vpcmpltq tiles + compaction + scalar tail, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_avx512_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return written };
+        avx512_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+
+        let mut j: usize = 0;
+        while j < 256 {
+            written = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written);
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Pillar 3: Verified multi-variant dispatcher (0=auto, 1=scalar, 2=AVX2, 3=AVX-512).
+/// Proves the EXACT SAME Level-5 equality spec regardless of variant chosen!
+#[total]
+#[never_panics]
+fn fused_dispatch_i64(
+    variant: u32,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    n: usize,
+) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    if variant == 1 || n < 2048 {
+        fused_scalar_i64(a, b, c, b_valid, out, n)
+    } else if variant == 2 {
+        fused_avx2_i64(a, b, c, b_valid, out, n)
+    } else {
+        fused_avx512_i64(a, b, c, b_valid, out, n)
+    }
+}
+
+// ============================================================================
+
+// Tiny self-check main so `rattle verdict -O3` can produce a static-PIE.
+// Orchestration / threading is intentionally absent: those are unverified.
+
+
+// ============================================================================
+// Track 6 host-box worker driver (UNVERIFIED orchestration inside the verified
+// static-PIE). Added on the live 8-core box so the `rattle verdict -O3` binary
+// actually executes the proved per-tile kernels over Track 6 workloads.
+//
+// The proved kernels above are byte-for-byte unchanged. Everything below is
+// uncontracted driver code: CLI parsing, SplitMix64 generation, chunking,
+// accumulators (count/sum/min/max/digest/idx_xor), and FIFO I/O. It is part of
+// the verdict-linked binary but is NOT covered by the AnTT contracts.
+//
+// CLI:
+//   trillion_kernels <CAT> <start> <end> <variant> <tile> <sel> <out>
+//   trillion_kernels --worker <req.fifo> <resp.fifo>
+// A request is the ASCII line "<CAT> <start> <end> <variant> <tile> <sel>".
+// ============================================================================
+
+fn w_splitmix(z0: u64) -> u64 {
+    let mut z = z0;
+    z = (z ^ z.wrapping_shr(30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ z.wrapping_shr(27)).wrapping_mul(0x94D049BB133111EB);
+    z ^ z.wrapping_shr(31)
+}
+
+fn w_lane(row: u64, lane: u64) -> u64 {
+    w_splitmix(row.wrapping_mul(4).wrapping_add(lane).wrapping_add(0x9E3779B97F4A7C15))
+}
+
+fn w_digest(idx: u64, val: i64) -> u64 {
+    let mixed = idx ^ val.cast_unsigned();
+    w_splitmix(mixed.wrapping_add(0x9E3779B97F4A7C15))
+}
+
+fn w_xor_to(m: u64) -> u64 {
+    let r = m % 4;
+    if r == 0 { m } else if r == 1 { 1 } else if r == 2 { m.wrapping_add(1) } else { 0 }
+}
+
+// XOR of all integers in [start, end)
+fn w_xor_interval(start: u64, end: u64) -> u64 {
+    if end == 0 || start >= end {
+        return 0;
+    }
+    let hi = w_xor_to(end.wrapping_sub(1));
+    if start == 0 { hi } else { hi ^ w_xor_to(start.wrapping_sub(1)) }
+}
+
+fn w_bit(bv: &[u8], i: usize) -> bool {
+    match bv.get(i >> 3) {
+        Some(byte) => ((byte >> ((i % 8) as u32)) % 2) == 1,
+        None => false,
+    }
+}
+
+fn w_sext32(x: i64) -> i64 {
+    let lo = x.cast_unsigned() & 0xFFFFFFFF;
+    if lo >= 0x80000000 { lo.wrapping_sub(0x100000000).cast_signed() } else { lo.cast_signed() }
+}
+
+fn w_get(v: &[i64], i: usize) -> i64 {
+    match v.get(i) {
+        Some(x) => *x,
+        None => 0,
+    }
+}
+
+fn w_matches_ab(a: i64, c: i64, bv: &[u8], i: usize) -> bool {
+    a > 100 && c < 500 && w_bit(bv, i)
+}
+
+fn w_surviving(count: &mut u64, sum_lo: &mut u64, sum_hi: &mut u64, min_v: &mut i64, max_v: &mut i64, digest: &mut u64, idx: u64, proj: i64) {
+    *count = count.wrapping_add(1);
+    let lo0 = *sum_lo;
+    let lo = lo0.wrapping_add(proj.cast_unsigned());
+    let carry: u64 = if lo < lo0 { 1 } else { 0 };
+    let hi_add: u64 = if proj < 0 { 0xFFFFFFFFFFFFFFFF } else { 0 };
+    *sum_lo = lo;
+    *sum_hi = sum_hi.wrapping_add(hi_add).wrapping_add(carry);
+    if proj < *min_v { *min_v = proj; }
+    if proj > *max_v { *max_v = proj; }
+    *digest = *digest ^ w_digest(idx, proj);
+}
+
+fn w_see(rows_seen: &mut u64, idx_xor: &mut u64, logical0: u64, m: usize) {
+    *rows_seen = rows_seen.wrapping_add(m as u64);
+    *idx_xor = *idx_xor ^ w_xor_interval(logical0, logical0.wrapping_add(m as u64));
+}
+
+// Generate unique rows [row0, row0 + m) by pushing into chunk buffers (no indexing).
+fn w_generate(a: &mut Vec<i64>, b: &mut Vec<i64>, c: &mut Vec<i64>, bv: &mut Vec<u8>, row0: u64, m: usize) {
+    a.clear();
+    b.clear();
+    c.clear();
+    bv.clear();
+    let mut i: usize = 0;
+    let mut cur: u8 = 0;
+    while i < m {
+        let row = row0.wrapping_add(i as u64);
+        a.push(w_lane(row, 0).cast_signed());
+        b.push(w_lane(row, 1).cast_signed());
+        c.push(w_lane(row, 2).cast_signed());
+        if (w_lane(row, 3) & 7) != 0 {
+            cur |= 1u8 << ((i % 8) as u32);
+        }
+        if i % 8 == 7 {
+            bv.push(cur);
+            cur = 0;
+        }
+        i = i.wrapping_add(1);
+    }
+    if m % 8 != 0 {
+        bv.push(cur);
+    }
+    bv.push(0);
+}
+
+// Categories A/B: run the PROVED fused kernel on the chunk, then fold the
+// compacted survivors into the accumulators, re-deriving each survivor's
+// logical index from the predicate (unverified fold).
+#[unconfined]
+fn w_chunk_ab(
+    variant: u32,
+    a: &[i64], b: &[i64], c: &[i64], bv: &[u8],
+    out: &mut [i64],
+    m: usize,
+    logical0: u64,
+    count: &mut u64, sum_lo: &mut u64, sum_hi: &mut u64, min_v: &mut i64, max_v: &mut i64, digest: &mut u64, idx_xor: &mut u64, rows_seen: &mut u64, kernel_ns: &mut u64, gen_ns: &mut u64, mismatch: &mut u64, wall_ns: &mut u64,
+) {
+    let t0 = std::time::Instant::now();
+    let written = if m <= a.len() && m <= b.len() && m <= c.len() && m <= out.len() && m <= bv.len().wrapping_mul(8) {
+        fused_dispatch_i64(variant, a, b, c, bv, out, m)
+    } else {
+        *mismatch = mismatch.wrapping_add(1);
+        0
+    };
+    let t1 = std::time::Instant::now();
+    *kernel_ns = kernel_ns.wrapping_add(t1.duration_since(t0).as_nanos().min(18446744073709551615) as u64);
+    let mut w: usize = 0;
+    let mut i: usize = 0;
+    while i < m {
+        let ai = w_get(a, i);
+        if w_matches_ab(ai, w_get(c, i), bv, i) {
+            if w < written {
+                let proj = w_get(out, w);
+                if proj != ai.wrapping_mul(3).wrapping_add(w_get(b, i)) {
+                    *mismatch = mismatch.wrapping_add(1);
+                }
+                w_surviving(count, sum_lo, sum_hi, min_v, max_v, digest, logical0.wrapping_add(i as u64), proj);
+            } else {
+                *mismatch = mismatch.wrapping_add(1);
+            }
+            w = w.wrapping_add(1);
+        }
+        i = i.wrapping_add(1);
+    }
+    if w != written {
+        *mismatch = mismatch.wrapping_add(1);
+    }
+    w_see(rows_seen, idx_xor, logical0, m);
+}
+
+// Category C: scalar driver loop inside the verdict binary. The proved kernels
+// do not implement the Category C predicate / CASE projection, so this path is
+// entirely unverified.
+#[unconfined]
+fn w_chunk_c(a: &[i64], b: &[i64], c: &[i64], bv: &[u8], m: usize, logical0: u64, sel: u64, count: &mut u64, sum_lo: &mut u64, sum_hi: &mut u64, min_v: &mut i64, max_v: &mut i64, digest: &mut u64, idx_xor: &mut u64, rows_seen: &mut u64, kernel_ns: &mut u64, gen_ns: &mut u64, mismatch: &mut u64, wall_ns: &mut u64) {
+    let t0 = std::time::Instant::now();
+    let mut i: usize = 0;
+    while i < m {
+        let ai = w_get(a, i);
+        if (ai.cast_unsigned() % 10000) < sel && w_bit(bv, i) {
+            let proj = if ai > 0 {
+                ai.wrapping_mul(3).wrapping_add(w_get(b, i))
+            } else {
+                ai.wrapping_sub(w_sext32(w_get(c, i)))
+            };
+            w_surviving(count, sum_lo, sum_hi, min_v, max_v, digest, logical0.wrapping_add(i as u64), proj);
+        }
+        i = i.wrapping_add(1);
+    }
+    let t1 = std::time::Instant::now();
+    *kernel_ns = kernel_ns.wrapping_add(t1.duration_since(t0).as_nanos().min(18446744073709551615) as u64);
+    w_see(rows_seen, idx_xor, logical0, m);
+}
+
+fn w_push(o: &mut Vec<u8>, v: u64) {
+    let bytes = v.to_le_bytes();
+    o.extend_from_slice(&bytes);
+}
+
+// cat: 0=A, 1=B, 2=C. Returns encoded result.
+#[unconfined]
+fn w_run(cat: u8, start: u64, end: u64, variant: u32, tile: usize, sel: u64) -> Vec<u8> {
+    let t_all = std::time::Instant::now();
+    let mut count: u64 = 0;
+    let mut sum_lo: u64 = 0;
+    let mut sum_hi: u64 = 0;
+    let mut min_v: i64 = 9223372036854775807;
+    let mut max_v: i64 = -9223372036854775807 - 1;
+    let mut digest: u64 = 0;
+    let mut idx_xor: u64 = 0;
+    let mut rows_seen: u64 = 0;
+    let mut kernel_ns: u64 = 0;
+    let mut gen_ns: u64 = 0;
+    let mut mismatch: u64 = 0;
+    let mut wall_ns: u64 = 0;
+    let chunk: usize = if tile < 2048 { 2048 } else { (tile / 8) * 8 };
+    let mut a: Vec<i64> = Vec::new();
+    let mut b: Vec<i64> = Vec::new();
+    let mut c: Vec<i64> = Vec::new();
+    let mut bv: Vec<u8> = Vec::new();
+    let mut out = vec![0i64; chunk];
+    if cat == 0 {
+        let tg = std::time::Instant::now();
+        w_generate(&mut a, &mut b, &mut c, &mut bv, 0, chunk);
+        gen_ns = tg.elapsed().as_nanos().min(18446744073709551615) as u64;
+        let mut i = start;
+        while i < end {
+            let j = match usize::try_from(i % (chunk as u64)) { Ok(v) => v.min(chunk - 1), Err(_) => 0 };
+            let mut m = match usize::try_from(end.wrapping_sub(i)) { Ok(v) => v.min(chunk), Err(_) => chunk };
+            if m > chunk - j { m = chunk - j; }
+            if j == 0 && m == chunk {
+                w_chunk_ab(variant, a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), m, i, &mut count, &mut sum_lo, &mut sum_hi, &mut min_v, &mut max_v, &mut digest, &mut idx_xor, &mut rows_seen, &mut kernel_ns, &mut gen_ns, &mut mismatch, &mut wall_ns);
+            } else {
+                let t0 = std::time::Instant::now();
+                let mut k: usize = 0;
+                while k < m {
+                    let row = j.wrapping_add(k);
+                    let ai = w_get(a.as_slice(), row);
+                    if w_matches_ab(ai, w_get(c.as_slice(), row), bv.as_slice(), row) {
+                        let proj = ai.wrapping_mul(3).wrapping_add(w_get(b.as_slice(), row));
+                        w_surviving(&mut count, &mut sum_lo, &mut sum_hi, &mut min_v, &mut max_v, &mut digest, i.wrapping_add(k as u64), proj);
+                    }
+                    k = k.wrapping_add(1);
+                }
+                let t1 = std::time::Instant::now();
+                kernel_ns = kernel_ns.wrapping_add(t1.duration_since(t0).as_nanos().min(18446744073709551615) as u64);
+                w_see(&mut rows_seen, &mut idx_xor, i, m);
+            }
+            i = i.wrapping_add(m as u64);
+        }
+    } else {
+        let mut i = start;
+        while i < end {
+            let mut m = match usize::try_from(end.wrapping_sub(i)) { Ok(v) => v.min(chunk), Err(_) => chunk };
+            if m > chunk { m = chunk; }
+            let tg = std::time::Instant::now();
+            w_generate(&mut a, &mut b, &mut c, &mut bv, i, m);
+            gen_ns = gen_ns.wrapping_add(tg.elapsed().as_nanos().min(18446744073709551615) as u64);
+            if cat == 1 {
+                w_chunk_ab(variant, a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), out.as_mut_slice(), m, i, &mut count, &mut sum_lo, &mut sum_hi, &mut min_v, &mut max_v, &mut digest, &mut idx_xor, &mut rows_seen, &mut kernel_ns, &mut gen_ns, &mut mismatch, &mut wall_ns);
+            } else {
+                w_chunk_c(a.as_slice(), b.as_slice(), c.as_slice(), bv.as_slice(), m, i, sel, &mut count, &mut sum_lo, &mut sum_hi, &mut min_v, &mut max_v, &mut digest, &mut idx_xor, &mut rows_seen, &mut kernel_ns, &mut gen_ns, &mut mismatch, &mut wall_ns);
+            }
+            i = i.wrapping_add(m as u64);
+        }
+    }
+    wall_ns = t_all.elapsed().as_nanos().min(18446744073709551615) as u64;
+    let mut o = Vec::new();
+    o.extend_from_slice(b"TRC6");
+    w_push(&mut o, count);
+    w_push(&mut o, sum_lo);
+    w_push(&mut o, sum_hi);
+    w_push(&mut o, min_v.cast_unsigned());
+    w_push(&mut o, max_v.cast_unsigned());
+    w_push(&mut o, digest);
+    w_push(&mut o, idx_xor);
+    w_push(&mut o, rows_seen);
+    w_push(&mut o, kernel_ns);
+    w_push(&mut o, gen_ns);
+    w_push(&mut o, mismatch);
+    w_push(&mut o, wall_ns);
+    o
+}
+
+fn w_parse_u64(s: &str) -> u64 {
+    match s.parse::<u64>() {
+        Ok(v) => v,
+        Err(_) => 0,
+    }
+}
+
+fn w_parse_u32(s: &str) -> u32 {
+    match s.parse::<u32>() {
+        Ok(v) => v,
+        Err(_) => 0,
+    }
+}
+
+fn w_parse_usize(s: &str) -> usize {
+    match s.parse::<usize>() {
+        Ok(v) => v,
+        Err(_) => 0,
+    }
+}
+
+fn w_field_u32(fields: &[&str], k: usize) -> u32 {
+    match fields.get(k) {
+        Some(s) => w_parse_u32(s),
+        None => 0,
+    }
+}
+
+fn w_field_usize(fields: &[&str], k: usize) -> usize {
+    match fields.get(k) {
+        Some(s) => w_parse_usize(s),
+        None => 0,
+    }
+}
+
+fn w_cat_code(s: &str) -> u8 {
+    if s == "A" { 0 } else if s == "C" { 2 } else { 1 }
+}
+
+fn w_field(fields: &[&str], k: usize) -> u64 {
+    match fields.get(k) {
+        Some(s) => w_parse_u64(s),
+        None => 0,
+    }
+}
+
+fn w_field_cat(fields: &[&str]) -> u8 {
+    match fields.get(0) {
+        Some(s) => w_cat_code(s),
+        None => 1,
+    }
+}
+
+// Parse an ASCII request "<CAT> <start> <end> <variant> <tile> <sel>".
+#[unconfined]
+fn w_serve(req: &[u8], resp_path: &str) -> bool {
+    let text = match core::str::from_utf8(req) {
+        Ok(t) => t,
+        Err(_) => return false,
+    };
+    let mut fields: Vec<&str> = Vec::new();
+    for tok in text.split_ascii_whitespace() {
+        fields.push(tok);
+    }
+    if fields.len() < 6 {
+        return false;
+    }
+    let fs = fields.as_slice();
+    let enc = w_run(w_field_cat(fs), w_field(fs, 1), w_field(fs, 2),
+                    w_field_u32(fs, 3), w_field_usize(fs, 4), w_field(fs, 5));
+    match std::fs::write(resp_path, &enc) {
+        Ok(()) => true,
+        Err(_) => false,
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = std::env::args();
+    let _ = args.next();
+    let first = match args.next() {
+        Some(v) => v,
+        None => {
+            // Original tiny self-check when run with no arguments.
+            let a: [i64; 8] = [50, 101, 200, 150, 101, -3, 1000, 101];
+            let b: [i64; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+            let c: [i64; 8] = [0, 499, 10, 500, 100, 0, 499, 499];
+            let bv: [u8; 1] = [0xFF];
+            let mut outv: [i64; 8] = [0; 8];
+            let n = fused_dispatch_i64(1, &a, &b, &c, &bv, &mut outv, 8);
+            return if n > 0 { 0 } else { 1 };
+        }
+    };
+    if first == "--worker" {
+        let req_path = match args.next() { Some(p) => p, None => return 2 };
+        let resp_path = match args.next() { Some(p) => p, None => return 2 };
+        let mut alive = true;
+        while alive {
+            let bytes = match std::fs::read(&req_path) {
+                Ok(b) => b,
+                Err(_) => return 3,
+            };
+            if bytes.len() == 4 && bytes.get(0) == Some(&b'Q') && bytes.get(1) == Some(&b'U')
+                && bytes.get(2) == Some(&b'I') && bytes.get(3) == Some(&b'T') {
+                alive = false;
+            } else if !w_serve(&bytes, &resp_path) {
+                return 4;
+            }
+        }
+        return 0;
+    }
+    // One-shot: <CAT> <start> <end> <variant> <tile> <sel> <out>
+    let start = match args.next() { Some(p) => p, None => return 2 };
+    let end = match args.next() { Some(p) => p, None => return 2 };
+    let variant = match args.next() { Some(p) => p, None => return 2 };
+    let tile = match args.next() { Some(p) => p, None => return 2 };
+    let sel = match args.next() { Some(p) => p, None => return 2 };
+    let outp = match args.next() { Some(p) => p, None => return 2 };
+    let enc = w_run(w_cat_code(&first), w_parse_u64(&start), w_parse_u64(&end),
+                    w_parse_u32(&variant), w_parse_usize(&tile), w_parse_u64(&sel));
+    match std::fs::write(&outp, &enc) {
+        Ok(()) => 0,
+        Err(_) => 3,
+    }
+}
