@@ -1,0 +1,22 @@
+//! Locked verifier contract harness for filtered_affine_v1.
+//! Self-test vectors are the committed acceptance criteria. Candidate kernels
+//! are spliced UNDER this harness; they cannot rewrite it.
+#![never_panics]
+
+#[unconfined]
+fn main() {
+    let a: [i64; 6] = [50, 101, 200, 150, 101, 120];
+    let b: [i64; 6] = [10, 5, -100, 7, 0, 8];
+    let c: [i64; 6] = [0, 499, -10, 500, 0, 10];
+    let bv: [u8; 1] = [0x27];
+    let mut out: [i64; 6] = [0; 6];
+    let mut ov: [u8; 6] = [0; 6];
+    let cnt = filtered_affine_project_i64(&a, &b, &c, &bv, &mut out, &mut ov);
+    if cnt == 3 && out[0] == 308 && out[1] == 500 && out[2] == 368
+        && ov[0] == 1 && ov[1] == 1 && ov[2] == 1
+    {
+        std::process::exit(0);
+    } else {
+        std::process::exit(1);
+    }
+}

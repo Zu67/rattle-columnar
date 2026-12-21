@@ -1,0 +1,22 @@
+from native.List use take, length
+from Rattle.{{CRATE}}.specs use fused_expected_vals, fused_expected_valid
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.{{CRATE}}.crate.given use filtered_affine_project_i64-given
+from std.Path use ◌≡◌
+
+-- Loop invariant: i is a prefix of the input, written rows equal the spec
+-- projection of a[0, i), and out/out_valid lengths are preserved.
+abbrev pub filtered_affine_project_i64 {𝓁} : filtered_affine_project_i64-given {𝓁, _}
+filtered_affine_project_i64 = record {
+  loop-i = λ now.
+    (now.i ≤ now.n)
+    × (now.written ≤ now.i)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (length now.out_valid.old ≡ length now.args.out_valid.old)
+    × (take now.written now.out.old ≡ fused_expected_vals now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i)
+    × (take now.written now.out_valid.old ≡ fused_expected_valid now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}

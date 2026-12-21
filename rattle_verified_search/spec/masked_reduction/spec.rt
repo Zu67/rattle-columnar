@@ -1,0 +1,102 @@
+//! Immutable functional specification (Track 4): conditional masked i64 dot-product.
+//!
+//!   acc += a[i] * b[i]
+//!   WHERE a IS NOT NULL AND b IS NOT NULL AND (flags[i] & 1) != 0
+//!
+//! Arrow LSB-first validity bitmaps. Sticky overflow flag is set if any
+//! overflowing_mul or overflowing_add fires; accumulator keeps the wrapping
+//! value. Invalid (NULL) lanes never contribute and never raise overflow
+//! (poisoned-NULL immune).
+//!
+//! Level-5 postconditions are the LOCKED contract in contract.txt / specs.antt.
+#![never_panics]
+
+ghost { from native.List use get_elem? };
+ghost { from std.Path use ◌≡◌ };
+
+/// Arrow LSB-first null validity bitmap lookup.
+#[inline]
+#[total]
+#[never_panics]
+pub fn bitmap_is_valid(bitmap: &[u8], idx: usize) -> bool
+    requires { (idx / 8) < length bitmap.now }
+    ensures {
+        elim (get_elem? bitmap.now (idx / 8)) [
+            Some byte ↦ elim result [
+                true  ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 1
+              | false ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 0
+            ]
+          | None ↦ ⊥
+        ]
+    }
+{
+    let byte = bitmap[idx >> 3];
+    ((byte >> (idx % 8)) % 2) != 0
+}
+
+/// Row contributes iff both columns are valid and the select bit is set.
+#[inline]
+#[total]
+#[never_panics]
+fn row_selected(a_valid: &[u8], b_valid: &[u8], flags: &[u8], i: usize) -> bool
+    requires {
+        ((i / 8) < length a_valid.now)
+        × ((i / 8) < length b_valid.now)
+        × (i < length flags.now)
+    }
+    ensures { result ≡ specs.row_selected_val a_valid.now b_valid.now flags.now i }
+{
+    if (flags[i] & 1u8) != 0 {
+        if bitmap_is_valid(a_valid, i) {
+            bitmap_is_valid(b_valid, i)
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+/// Level-5 masked overflow-safe dot product.
+/// Returns (wrapping_acc, overflow_flag_as_u8_0_or_1).
+#[total]
+#[never_panics]
+pub fn masked_dot_i64(
+    a: &[i64],
+    b: &[i64],
+    a_valid: &[u8],
+    b_valid: &[u8],
+    flags: &[u8],
+) -> (i64, u8)
+    requires {
+        (length a.now ≡ length b.now)
+        × (length a.now ≡ length flags.now)
+        × (length a.now ≤ length a_valid.now * 8)
+        × (length a.now ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result.0 ≡ specs.masked_dot_acc a.now b.now a_valid.now b_valid.now flags.now (length a.now))
+        × (result.1 ≡ specs.masked_dot_ovf a.now b.now a_valid.now b_valid.now flags.now (length a.now))
+    }
+{
+    let n = a.len();
+    let mut acc: i64 = 0;
+    let mut ovf: u8 = 0;
+    let mut i: usize = 0;
+    while i < n {
+        if row_selected(a_valid, b_valid, flags, i) {
+            let (prod, o1) = a[i].overflowing_mul(b[i]);
+            let (nacc, o2) = acc.overflowing_add(prod);
+            acc = nacc;
+            if o1 {
+                ovf = 1;
+            } else {
+                if o2 {
+                    ovf = 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    (acc, ovf)
+}

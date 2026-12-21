@@ -1,0 +1,18 @@
+//! Locked verifier contract harness for masked_reduction_v1.
+//! Self-test vectors are the committed acceptance criteria.
+#![never_panics]
+
+#[unconfined]
+fn main() {
+    let a: [i64; 6] = [2, 3, 4, 5, 6, 7];
+    let b: [i64; 6] = [10, 20, 30, 40, 50, 60];
+    let av: [u8; 1] = [0x3F];
+    let bv: [u8; 1] = [0x2F];
+    let flags: [u8; 6] = [1, 1, 0, 1, 1, 1];
+    let pair = masked_dot_i64(&a, &b, &av, &bv, &flags);
+    if pair.0 == 700 && pair.1 == 0 {
+        std::process::exit(0);
+    } else {
+        std::process::exit(1);
+    }
+}

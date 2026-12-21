@@ -1,0 +1,23 @@
+LOCKED CONTRACT — masked_reduction_v1
+Kernel: masked_dot_i64
+Level: 5 (exact accumulator, exact sticky overflow flag, completeness, NULL immunity)
+
+requires {
+    (length a.now ≡ length b.now)
+    × (length a.now ≡ length flags.now)
+    × (length a.now ≤ length a_valid.now * 8)
+    × (length a.now ≤ length b_valid.now * 8)
+}
+ensures {
+    (result.0 ≡ specs.masked_dot_acc a.now b.now a_valid.now b_valid.now flags.now (length a.now))
+    × (result.1 ≡ specs.masked_dot_ovf a.now b.now a_valid.now b_valid.now flags.now (length a.now))
+}
+
+Predicate (exact): bitmap_is_valid(a_valid, i) AND bitmap_is_valid(b_valid, i) AND (flags[i] & 1) != 0
+Reduction: acc starts at 0; for each matching i,
+    (prod, o1) = overflowing_mul(a[i], b[i]);
+    (acc,  o2) = overflowing_add(acc, prod);
+    ovf = ovf || o1 || o2
+NULL immunity: invalid lanes never contribute and never raise overflow (poisoned-NULL immune).
+Completeness: every matching valid row contributes exactly once, in increasing index order.
+Flags: one byte per row; SELECT_BIT = 0x01.

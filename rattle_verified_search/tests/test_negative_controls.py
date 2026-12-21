@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from rattle_verified_search.candidates.generator import NEGATIVE_STRATEGIES, generate_candidates
+from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
+from rattle_verified_search.types import VerifierMode
+from rattle_verified_search.verifier.gate import VerifierError, audit_negative_controls, verify_candidate
+
+
+@pytest.mark.parametrize("spec_id", [FILTERED_AFFINE_ID, MASKED_REDUCTION_ID])
+@pytest.mark.parametrize("cid", list(NEGATIVE_STRATEGIES))
+def test_negative_controls_are_rejected(spec_id: str, cid: str, work_dir: Path) -> None:
+    cand = next(c for c in generate_candidates(spec_id) if c.metadata.candidate_id == cid)
+    res = verify_candidate(cand, work_dir, VerifierMode.DRY_RUN_CI)
+    assert not res.accepted
+    assert not res.differential_ok
+    assert "negative" in res.reason or "AUDIT" in res.reason or "diff" in res.reason
+
+
+def test_audit_fails_if_negative_slips_through(work_dir: Path) -> None:
+    from rattle_verified_search.types import VerifyResult
+
+    cands = generate_candidates(FILTERED_AFFINE_ID)
+    fake = VerifyResult(
+        candidate_id="neg_wrong_predicate",
+        accepted=True,
+        mode=VerifierMode.DRY_RUN_CI,
+        provenance="SIMULATED_CI_ONLY",
+        reason="should not happen",
+        differential_ok=True,
+        ast_ok=True,
+        simulated=True,
+    )
+    with pytest.raises(VerifierError, match="AUDIT FAILED"):
+        audit_negative_controls([fake], cands)
