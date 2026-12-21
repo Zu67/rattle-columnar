@@ -15,7 +15,8 @@ VW = json.loads((RES / "rattle_verify_worker.json").read_text())
 SN = {10**6: "1M", 10**7: "10M", 10**8: "100M", 10**9: "1B", 10**10: "10B", 10**11: "100B", 10**12: "1T"}
 NATIVE = ["c_gcc", "c_clang", "cpp20_clangxx", "rust"]
 NICE = {"rattle_verdict_O3_worker": "Rattle verdict -O3 worker", "c_gcc": "C gcc -O3 -march=native",
-        "c_clang": "C clang -O3 -march=native", "cpp20_clangxx": "C++20 clang++", "rust": "Rust -C opt-level=3",
+        "c_clang": "C clang -O3 -march=native", "cpp20_clangxx": "C++20 clang++",
+        "rust": "scalar Rust -C opt-level=3 (no AVX-512 intrinsics)",
         "pyspark_local8": "PySpark 4.0.1 local[8] (Arrow)", "duckdb": "DuckDB 2.0.1", "polars": "Polars 2.2.0",
         "pyarrow": "PyArrow 27.0.0"}
 
@@ -34,7 +35,7 @@ def get(eng, cat, n, kind):
 def h2h_table(cat):
     ent = H["head_to_head"][cat]
     L = []
-    L.append("| Engine | Largest measured scale | Seconds | **End-to-end rows/s** | **Proved Rattle AVX-512 kernel rows/s (`kernel_ns`)** | Honest 1T time (end-to-end) | Honest 1T time (proved kernel only) |")
+    L.append("| Engine | Largest measured scale | Seconds | **End-to-end rows/s** | **Rattle kernel-only rows/s (`kernel_ns`; filter+project compaction only — not apples-to-apples vs end-to-end native)** | Honest 1T time (end-to-end) | Honest 1T time (kernel-only) |")
     L.append("|---|---|---:|---:|---:|---|---|")
     order = ["rattle_verdict_O3_worker"] + NATIVE + ["polars", "pyarrow", "duckdb", "pyspark_local8"]
     for eng in order:
@@ -79,7 +80,8 @@ def ladder(cat):
             continue
         cells_k.append(f"{r['rattle_kernel_ns_max_worker']/1e9:.3f} s / {e(r['rattle_kernel_rows_per_sec'])}")
         cells_e.append(f"{r['seconds']:.3f} s / {e(r['rows_per_sec'])}")
-    L.append(f"| **Rattle {kname} (`kernel_ns`)** | " + " | ".join(cells_k) + " |")
+    scope = "kernel-only; not apples-to-apples vs e2e native" if cat in "AB" else "unverified scalar C loop, not a proved kernel"
+    L.append(f"| **Rattle {kname} (`kernel_ns`, {scope})** | " + " | ".join(cells_k) + " |")
     L.append("| **Rattle worker end-to-end (`wall`)** | " + " | ".join(cells_e) + " |")
     for eng in NATIVE:
         cells = []
@@ -100,7 +102,7 @@ def sweep(cat):
             if r["engine"] == eng and r["category"] == cat and r["threads"] == t and r["run_kind"] == "thread_sweep":
                 return r
     if cat in "AB":
-        L.append("| **Rattle proved AVX-512 kernel (`kernel_ns`)** | " + " | ".join(e(sw("rattle_verdict_O3_worker", t)["rattle_kernel_rows_per_sec"]) for t in ts) + " |")
+        L.append("| **Rattle proved AVX-512 kernel-only (`kernel_ns`; not apples-to-apples vs e2e native)** | " + " | ".join(e(sw("rattle_verdict_O3_worker", t)["rattle_kernel_rows_per_sec"]) for t in ts) + " |")
     L.append("| **Rattle worker end-to-end** | " + " | ".join(e(sw("rattle_verdict_O3_worker", t)["rows_per_sec"]) for t in ts) + " |")
     for eng in NATIVE:
         L.append(f"| {NICE[eng]} | " + " | ".join(e(sw(eng, t)["rows_per_sec"]) for t in ts) + " |")
@@ -165,21 +167,23 @@ Repository: `Zu67/rattle-columnar`, additive directory `rattle_trillion_row/` on
 
 ## Headline takeaways
 
-Rattle is reported with **two** numbers everywhere, side by side:
+Rattle is reported with **two** numbers everywhere, side by side. They have **different scopes** and must not be ratioed against each other or against native engines as if they measured the same work.
 
-1. **Proved Rattle AVX-512 kernel throughput (`kernel_ns`)** — time spent inside the verdict-checked `fused_dispatch_i64` per-tile kernel (Categories A/B only).
-2. **End-to-end Rattle worker wall time (`wall_ns`)** — the whole request inside the verdict binary: kernel + unverified driver (generation, scalar re-check/fold, chunking).
+1. **Rattle kernel-only (`kernel_ns`)** — time inside the verdict-checked `fused_dispatch_i64` per-tile kernel (Categories A/B only). Scope is **filter + project compaction into `out[]` only**. It does **not** include the unverified accumulator fold, digest, generation, or chunking. **Not apples-to-apples** with any end-to-end C / C++ / scalar Rust / library number.
+2. **End-to-end Rattle worker wall (`wall_ns`)** — the whole request inside the verdict binary: kernel + unverified driver (generation, scalar re-check/fold, chunking). **This** is the apples-to-apples column versus native and library end-to-end times.
 
-| Category (8 threads) | Rattle proved AVX-512 kernel (`kernel_ns`) | Rattle worker end-to-end (`wall_ns`) | Best hand-tuned native end-to-end | PySpark local[8] (100M) |
+| Category (8 threads) | Rattle **kernel-only** (`kernel_ns`; not apples-to-apples vs e2e native) | Rattle worker **end-to-end** (`wall_ns`) | Best hand-tuned native **end-to-end** | PySpark local[8] (100M; see Category A caveat) |
 |---|---|---|---|---|
-| **A** — repeated resident tile, 100B logical | **{ra['kernel_ns_max_worker_s']:.2f} s = {e(ra['proved_kernel_rows_per_sec'])} rows/s** | **{ra['seconds']:.2f} s = {e(ra['rows_per_sec'])} rows/s** | clang C {e(A['c_clang']['rows_per_sec'])}; C++20 {e(A['cpp20_clangxx']['rows_per_sec'])}; gcc C {e(A['c_gcc']['rows_per_sec'])}; Rust {e(A['rust']['rows_per_sec'])} | {e(A['pyspark_local8']['rows_per_sec'])} |
-| **B** — unique SplitMix64 stream, Rattle largest measured 10B | **{rb['kernel_ns_max_worker_s']:.2f} s = {e(rb['proved_kernel_rows_per_sec'])} rows/s** | **{rb['seconds']:.2f} s = {e(rb['rows_per_sec'])} rows/s** | at 100B: C++20 {e(B['cpp20_clangxx']['rows_per_sec'])}; Rust {e(B['rust']['rows_per_sec'])} | {e(B['pyspark_local8']['rows_per_sec'])} |
-| **C** — CASE WHEN + NULL, 100B | **no proved kernel** (unverified scalar driver loop) | **{rc['seconds']:.2f} s = {e(rc['rows_per_sec'])} rows/s** | Rust {e(C['rust']['rows_per_sec'])}; C++20 {e(C['cpp20_clangxx']['rows_per_sec'])} | {e(C['pyspark_local8']['rows_per_sec'])} |
+| **A** — repeated resident tile, 100B logical | **{ra['kernel_ns_max_worker_s']:.2f} s = {e(ra['proved_kernel_rows_per_sec'])} rows/s** | **{ra['seconds']:.2f} s = {e(ra['rows_per_sec'])} rows/s** | clang C {e(A['c_clang']['rows_per_sec'])}; C++20 {e(A['cpp20_clangxx']['rows_per_sec'])}; gcc C {e(A['c_gcc']['rows_per_sec'])}; **scalar** Rust {e(A['rust']['rows_per_sec'])} | {e(A['pyspark_local8']['rows_per_sec'])} |
+| **B** — unique SplitMix64 stream, Rattle largest measured 10B | **{rb['kernel_ns_max_worker_s']:.2f} s = {e(rb['proved_kernel_rows_per_sec'])} rows/s** | **{rb['seconds']:.2f} s = {e(rb['rows_per_sec'])} rows/s** | at 100B: C++20 {e(B['cpp20_clangxx']['rows_per_sec'])}; **scalar** Rust {e(B['rust']['rows_per_sec'])} | {e(B['pyspark_local8']['rows_per_sec'])} |
+| **C** — CASE WHEN + NULL, 100B | **no proved kernel** (unverified scalar driver loop) | **{rc['seconds']:.2f} s = {e(rc['rows_per_sec'])} rows/s** | **scalar** Rust {e(C['rust']['rows_per_sec'])}; C++20 {e(C['cpp20_clangxx']['rows_per_sec'])} | {e(C['pyspark_local8']['rows_per_sec'])} |
 
-- **The proved kernel is fast; the worker around it is not.** At 100B Category A the proved AVX-512 kernel processes {e(ra['proved_kernel_rows_per_sec'])} logical rows/s — close to gcc C ({e(A['c_gcc']['rows_per_sec'])}) and clang C ({e(A['c_clang']['rows_per_sec'])}), and about {ra['proved_kernel_rows_per_sec']/A['rust']['rows_per_sec']:.1f}× the Rust baseline ({e(A['rust']['rows_per_sec'])}). The end-to-end Rattle worker delivers {e(ra['rows_per_sec'])} rows/s, about the same as Rust.
+- **Apples-to-apples is end-to-end vs end-to-end.** At 100B Category A, 8 threads: Rattle worker e2e {e(ra['rows_per_sec'])} rows/s vs **scalar Rust baseline** {e(A['rust']['rows_per_sec'])} (~{ra['rows_per_sec']/A['rust']['rows_per_sec']:.2f}×) vs clang C e2e {e(A['c_clang']['rows_per_sec'])} (clang C is ~{A['c_clang']['rows_per_sec']/ra['rows_per_sec']:.1f}× the Rattle worker). The Rust baseline (`baselines/rust_mt.rs`) is **scalar**: safe Rust, no explicit AVX-512 or AVX2 intrinsics. Do **not** quote an unqualified “faster than Rust” from mixed scopes.
+- **Kernel-only is a different measurement.** `kernel_ns` at 100B Category A is {e(ra['proved_kernel_rows_per_sec'])} rows/s for filter+project compaction only. Native C/C++/Rust wall times include accumulator fold + digest (and for C, a fused single-pass reduce). Comparing {e(ra['proved_kernel_rows_per_sec'])} kernel-only to {e(A['rust']['rows_per_sec'])} scalar-Rust e2e as “{ra['proved_kernel_rows_per_sec']/A['rust']['rows_per_sec']:.1f}× faster than Rust” is **not valid**.
 - **Mechanical split (Category A, 100B, 8 threads):** the kernel accounts for {ra['kernel_ns_max_worker_s']:.2f} s of the {ra['worker_wall_ns_max_s']:.2f} s worker wall ({100*share:.1f}%). The remaining **~{100*(1-share):.0f}%** of end-to-end Category A worker wall time is the **unverified scalar post-kernel re-check + accumulator fold loop** in `w_chunk_ab` (`kernels_worker/main.rt`, lines 531–552). The proved AVX-512 kernel writes compacted survivors to `out[]`; the driver then walks all `m` input rows again in scalar code, re-evaluates the predicate to recover each survivor's logical index, checks `out[w]` against `a*3+b`, and folds count/sum/min/max/digest. The hand-tuned C engines instead fuse filter + project + aggregate in registers in a single pass and never re-scan the tile. (Generation is negligible for A: {ra['gen_ns_max_worker_s']:.3f} s.)
 - **Category B** end-to-end is dominated by scalar SplitMix64 generation plus the same fold; Rattle's 100B B run was skipped by the 240 s time budget (estimated 266 s), so B's largest measured Rattle scale is 10B.
 - **Category C** in the Rattle worker is entirely unverified scalar driver code, because the proved kernels do not implement the C predicate / CASE projection. Its `kernel_ns` is **not** a proved-kernel measurement.
+- **Library Category A is not a resident-tile loop.** PySpark, DuckDB, Polars, and PyArrow regenerate SplitMix64 columns per chunk from `i % tile` (`host/lib_baselines_mt.py`, `baselines/spark_runner.py`). Native/Rattle Category A reuses one pre-built 65,536-row in-memory tile. **Category B is the apples-to-apples comparison** against those library engines.
 - **1T was not run on any engine.** All 1T times are linear extrapolations and are labeled `EXTRAPOLATED_FROM_<N>`.
 - Cross-engine parity: {len(H['parity'])} (category, scale) groups, **{len(parity_bad)} disagreements** on count/digest; every group at ≤10M also matches the Python oracle.
 
@@ -217,8 +221,8 @@ Peak Triad ≈ {triad_peak:.1f} GB/s. O_DIRECT storage: read {HW['storage']['rea
 
 | Category | Unique input | Logical rows | Notes |
 |---|---|---|---|
-| **A — peak compute** | One 65,536-row columnar tile (1.57 MiB) repeated | N | Category A unique volume is constant; "rows/s" are logical rows/s |
-| **B — unique stream** | SplitMix64(i) for every global index i | N = unique rows | Generation included end-to-end |
+| **A — peak compute** | One 65,536-row columnar tile (1.57 MiB) repeated | N | Native/Rattle reuse that resident tile. PySpark/DuckDB/Polars/PyArrow **regenerate** `i % tile` per chunk — not the same loop. Logical rows/s, not unique. |
+| **B — unique stream** | SplitMix64(i) for every global index i | N = unique rows | Generation included end-to-end. **Apples-to-apples vs PySpark/DuckDB/Polars/PyArrow.** |
 | **C — analytical** | Unique stream + i32 `c`, NULL bitmap, `CASE WHEN`, 12.5% selectivity | N = unique rows | Proved Rattle kernels do not implement C |
 
 ---
@@ -248,6 +252,8 @@ Worker correctness: A/B/C, including unaligned Category A ranges, matched the Py
 
 ### Category A — repeated resident tile (logical rows)
 
+Native C/C++/**scalar** Rust and the Rattle worker reuse **one pre-built 65,536-row in-memory tile** and loop logical indices over it. PySpark, DuckDB, Polars, and PyArrow Category A runners instead **regenerate data per chunk** from `logical % tile` (`host/lib_baselines_mt.py`, `baselines/spark_runner.py`), so their Category A times include per-chunk SplitMix64/numpy generation. Those library Category A numbers are **not** apples-to-apples with the resident-tile native/Rattle loop. Use **Category B** for that comparison.
+
 {h2h_table('A')}
 
 ### Category B — unique SplitMix64 stream
@@ -260,7 +266,7 @@ Rattle B at 100B: `SKIPPED_TIME_BUDGET` (estimated 266 s > 240 s budget). Rattle
 
 {h2h_table('C')}
 
-Library baselines (Polars, PyArrow, DuckDB, Spark) were measured up to 100M only; their 1T figures extrapolate from 100M and include vectorized generation and the numpy digest.
+Library baselines (Polars, PyArrow, DuckDB, Spark) were measured up to 100M only; their 1T figures extrapolate from 100M and include vectorized generation and the numpy digest. For those four engines, **Category B is the apples-to-apples unique-stream comparison**; Category A includes extra per-chunk generation (see above).
 
 Aspirational 1T / 60 s needs 1.67×10¹⁰ rows/s. No engine reaches it on any category.
 
@@ -308,6 +314,8 @@ Rattle worker RSS (sum of worker high-water marks) stayed ~21–27 MB across all
 
 PySpark 4.0.1 `local[8]` with Arrow enabled. Spark Python workers cannot own a SparkSession, so the driver runs one stream per thread (8 concurrent streams). Each chunk is generated with vectorized numpy SplitMix64 → pandas → Spark DataFrame → Spark SQL predicate/projection with exact `DECIMAL` wrap64 arithmetic → Arrow `toPandas` survivors → numpy digest/aggregate. Times exclude Spark session startup and are best of 2 after a warmup.
 
+**Category A tile-reuse asymmetry.** The library Category A path does **not** keep one resident compressed/columnar tile in memory and replay it. DuckDB, Polars, PyArrow (`host/lib_baselines_mt.py`) and PySpark (`baselines/spark_runner.py`) build a new chunk from `vrows = logical % tile` every iteration, so Category A for those engines includes generation overhead similar to Category B. Native/Rattle Category A does not. **Category B is the true apples-to-apples comparison** against PySpark, DuckDB, Polars, and PyArrow.
+
 ### Category A
 {libs('A')}
 
@@ -329,7 +337,7 @@ DuckDB / Polars / PyArrow use 8 host threads over vectorized generation, engine-
 | Cross-engine parity (Rattle worker, gcc, clang, C++20, Rust, Spark, DuckDB, Polars, PyArrow) | {len(H['parity'])} groups, {len(parity_bad)} disagreements |
 | Groups ≤10M vs Python oracle | all match |
 | Rattle worker `fold_mismatch_count` | 0 everywhere |
-| pytest `rattle_trillion_row/tests` | **26 passed, 0 skipped, 0 failed** |
+| pytest `rattle_trillion_row/tests` | **31 passed, 0 skipped, 0 failed** (26 core + 5 `kernels_worker/` spec-lock / tamper checks) |
 
 ---
 
@@ -356,9 +364,10 @@ Artifacts: `results/box_suite_native_rattle.json`, `results/box_libs_spark.json`
 ## 11. What we did not claim
 
 - We did **not** scan 1,000,000,000,000 rows on any engine; every 1T figure is `EXTRAPOLATED_FROM_<N>`.
-- Category A is a repeated resident tile; its rows/s are logical, not unique, rows.
-- The Rattle end-to-end number is **not** the proved kernel's throughput, and the proved-kernel number is **not** an end-to-end result. Both are reported.
-- The proved-kernel throughput counts the kernel writing compacted survivors to `out[]`; the digest/aggregate fold that follows is unverified driver code.
+- Category A is a repeated resident tile for native/Rattle; its rows/s are logical, not unique, rows. PySpark/DuckDB/Polars/PyArrow Category A regenerates per chunk; **Category B** is the apples-to-apples library comparison.
+- The Rattle end-to-end number is **not** the proved kernel's throughput, and the kernel-only (`kernel_ns`) number is **not** an end-to-end result. Both are reported. Kernel-only is **not** an apples-to-apples speedup against C/C++/scalar Rust wall times.
+- The proved-kernel throughput counts the kernel writing compacted survivors to `out[]`; the digest/aggregate fold that follows is unverified driver code and is included in native e2e times.
+- The Rust baseline is **scalar** (`rust_mt.rs`, no explicit AVX-512/AVX2 intrinsics). No unqualified “N× faster than Rust” claim is made across mismatched scopes.
 - Rattle Category C is unverified scalar driver code.
 - Rattle Category B at 100B was not measured (`SKIPPED_TIME_BUDGET`).
 """

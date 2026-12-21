@@ -52,10 +52,15 @@ def main() -> int:
     binary = out_dir / "trillion_kernels"
     dis = subprocess.run(["objdump", "-d", str(binary)], capture_output=True, text=True).stdout
     census = Counter(re.findall(r"\b(vpcmpeq[a-z]*|vpcmpgt[a-z]*|vpcmplt[a-z]*|vpcompress[a-z]*|vcompressp[sd])\b", dis))
+    sys.path.insert(0, str(ROOT))
+    from spec_lock import antt_mismatches, proved_kernel_mismatches, write_locks  # noqa: E402
+    write_locks()
     same = {}
     for rel in ["specs/Lib.antt", "proofs/Invariants.antt", "proofs/Lib.antt",
                 "proofs/PredTileAvx2.antt", "proofs/PredTileAvx512.antt"]:
         same[rel] = (ROOT / "kernels" / rel).read_bytes() == (K / rel).read_bytes()
+    assert not antt_mismatches(), antt_mismatches()
+    assert not proved_kernel_mismatches(), proved_kernel_mismatches()
     rep = {
         "status": "VERDICT_OK",
         "rattle_binary": str(rattle),

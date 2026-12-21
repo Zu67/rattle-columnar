@@ -13,7 +13,6 @@ Usage (host box with rattle):
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -26,6 +25,8 @@ K = ROOT / "kernels"
 RESULTS = ROOT / "results"
 LOCK = K / "spec_lock.sha256"
 PROC = "x86-64-v4+vbmi2+vnni+vpopcntdq"
+sys.path.insert(0, str(ROOT))
+from spec_lock import write_locks  # noqa: E402
 
 
 def find_rattle() -> Path | None:
@@ -47,21 +48,10 @@ def find_rattle() -> Path | None:
 
 
 def write_lock() -> str:
-    files = sorted(p for p in K.rglob("*") if p.suffix in {".rt", ".antt"} and p.is_file())
-    lines = []
-    h_all = hashlib.sha256()
-    for p in files:
-        data = p.read_bytes()
-        d = hashlib.sha256(data).hexdigest()
-        rel = p.relative_to(K).as_posix()
-        lines.append(f"{d}  {rel}")
-        h_all.update(rel.encode())
-        h_all.update(b"\0")
-        h_all.update(data)
-    lines.append(f"{h_all.hexdigest()}  *AGGREGATE*")
-    text = "\n".join(lines) + "\n"
-    LOCK.write_text(text)
-    return text
+    k_text, w_text = write_locks()
+    print("worker spec lock written:", ROOT / "kernels_worker" / "spec_lock.sha256")
+    print(w_text)
+    return k_text
 
 
 def main() -> int:
