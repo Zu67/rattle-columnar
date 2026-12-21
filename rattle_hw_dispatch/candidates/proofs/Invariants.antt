@@ -1,0 +1,198 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleAssembly.Wide use with_bits
+from Rattle.hw_dispatch.crate.given use
+    avx2_pred_tile-given, avx512_pred_tile-given,
+    compact_mask_byte-given, fused_aligned_tiled-given,
+    fused_avx2-given, fused_avx512-given, fused_bounds_elim-given,
+    fused_branchless-given, fused_scalar_ref-given,
+    fused_unroll2-given, fused_unroll4-given, pred_byte_ref-given
+from Rattle.hw_dispatch.specs use
+    IsPredTile, fused_expected, fused_reduce, lane_match, mask_byte
+from native.List use get_or, length, take
+from std.Path use ◌≡◌
+
+abbrev pub pred_byte_ref {𝓁} : pred_byte_ref-given {𝓁, _}
+pred_byte_ref = record {
+  loop-k = λ v.
+    (v.k ≤ 8)
+    × (v.m ≡ with_bits v.k (lane_match v.a.now v.c.now v.b_valid.now v.j))
+    × (v.bit ≡ 2 ^ v.k)
+    × (v.m < 2 ^ v.k);
+  loop-k-measure = λ v. 8 - v.k;
+}
+
+abbrev pub avx512_pred_tile {𝓁} : avx512_pred_tile-given {𝓁, _}
+avx512_pred_tile = record {
+  loop-j = λ v.
+    (v.j ≤ 256)
+    × (length v.out_mask.old ≡ 256)
+    × ((k : ℕ) → k < v.j → get_or v.out_mask.old k 0 ≡ mask_byte v.a.now v.c.now v.b_valid.now k);
+  loop-j-measure = λ v. 256 - v.j;
+}
+
+abbrev pub avx2_pred_tile {𝓁} : avx2_pred_tile-given {𝓁, _}
+avx2_pred_tile = record {
+  loop-j = λ v.
+    (v.j ≤ 256)
+    × (length v.out_mask.old ≡ 256)
+    × ((k : ℕ) → k < v.j → get_or v.out_mask.old k 0 ≡ mask_byte v.a.now v.c.now v.b_valid.now k);
+  loop-j-measure = λ v. 256 - v.j;
+}
+
+abbrev pub compact_mask_byte {𝓁} : compact_mask_byte-given {𝓁, _}
+compact_mask_byte = record {
+  loop-k = λ v.
+    (v.k ≤ 8)
+    × (v.written ≤ v.row_base + v.k)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.k)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.k))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.k));
+  loop-k-measure = λ v. 8 - v.k;
+}
+
+abbrev pub fused_scalar_ref {𝓁} : fused_scalar_ref-given {𝓁, _}
+fused_scalar_ref = record {
+  loop-i = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub fused_branchless {𝓁} : fused_branchless-given {𝓁, _}
+fused_branchless = record {
+  loop-i = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub fused_unroll2 {𝓁} : fused_unroll2-given {𝓁, _}
+fused_unroll2 = record {
+  loop-i = λ v.
+    (v.i ≤ v.n2)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-measure = λ v. v.n2 - v.i;
+}
+
+abbrev pub fused_unroll4 {𝓁} : fused_unroll4-given {𝓁, _}
+fused_unroll4 = record {
+  loop-i = λ v.
+    (v.i ≤ v.n4)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-measure = λ v. v.n4 - v.i;
+  loop-k = λ v.
+    (v.k ≤ 4)
+    × (v.written ≤ v.i + v.k)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.i + v.k)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.i + v.k))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.i + v.k));
+  loop-k-measure = λ v. 4 - v.k;
+}
+
+abbrev pub fused_bounds_elim {𝓁} : fused_bounds_elim-given {𝓁, _}
+fused_bounds_elim = record {}
+
+abbrev pub fused_aligned_tiled {𝓁} : fused_aligned_tiled-given {𝓁, _}
+fused_aligned_tiled = record {
+  loop-t = λ v.
+    (v.t ≤ v.ntiles)
+    × (v.written ≤ v.t * 512)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.t * 512)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.t * 512))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.t * 512));
+  loop-t-measure = λ v. v.ntiles - v.t;
+  loop-k = λ v.
+    (v.k ≤ 512)
+    × (v.written ≤ v.base + v.k)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.base + v.k)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.base + v.k))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.base + v.k));
+  loop-k-measure = λ v. 512 - v.k;
+  loop-i = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub fused_avx2 {𝓁} : fused_avx2-given {𝓁, _}
+fused_avx2 = record {
+  loop-t = λ v.
+    (v.t ≤ v.full_tiles)
+    × (v.written ≤ v.t * 2048)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.t * 2048)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.t * 2048))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.t * 2048));
+  loop-t-measure = λ v. v.full_tiles - v.t;
+  loop-j = λ v.
+    (v.j ≤ 256)
+    × (v.written ≤ v.row_base + v.j * 8)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.j * 8)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.j * 8))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.j * 8));
+  loop-j-measure = λ v. 256 - v.j;
+  loop-i = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub fused_avx512 {𝓁} : fused_avx512-given {𝓁, _}
+fused_avx512 = record {
+  loop-t = λ v.
+    (v.t ≤ v.full_tiles)
+    × (v.written ≤ v.t * 2048)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.t * 2048)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.t * 2048))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.t * 2048));
+  loop-t-measure = λ v. v.full_tiles - v.t;
+  loop-j = λ v.
+    (v.j ≤ 256)
+    × (v.written ≤ v.row_base + v.j * 8)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.j * 8)))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.j * 8))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.row_base + v.j * 8));
+  loop-j-measure = λ v. 256 - v.j;
+  loop-i = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-measure = λ v. v.n - v.i;
+}

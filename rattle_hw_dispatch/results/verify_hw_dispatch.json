@@ -1,0 +1,668 @@
+{
+  "vm": {
+    "platform": "Linux-6.12.120+-x86_64-with-glibc2.39",
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "cpu": {
+      "arch": "x86_64",
+      "vendor": "GenuineIntel",
+      "family": 6,
+      "model": 207,
+      "stepping": 2,
+      "flags": [
+        "avx2",
+        "avx512_vbmi2",
+        "avx512bw",
+        "avx512dq",
+        "avx512f",
+        "avx512vl",
+        "bmi2",
+        "popcnt",
+        "sse4_2"
+      ],
+      "l1d_kib": 48,
+      "l2_kib": 2048,
+      "l3_kib": 327680,
+      "source": "native:libcpuid_probe.so",
+      "os_avx": true,
+      "os_avx512": true,
+      "notes": [],
+      "signature": "x86_64:GenuineIntel:f6mcfs2:l1=48:l2=2048:l3=327680:avx2,avx512_vbmi2,avx512bw,avx512dq,avx512f,avx512vl,bmi2,popcnt,sse4_2"
+    }
+  },
+  "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+  "trust_audit": {
+    "files": 21,
+    "hits": 0
+  },
+  "rattle": {
+    "status": "pending_host_rattle",
+    "reason": "rattle binary not found on this VM (PATH, RATTLE_BIN, or /workspace/rattle-eval/...)",
+    "host_box_commands": [
+      "python3 rattle_hw_dispatch/verify_hw_dispatch.py --rattle-only",
+      "rattle theorem  # invoked via phase2/rattle_driver.py verify_library",
+      "rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq"
+    ]
+  },
+  "c_parity": [
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "scalar_ref",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "scalar_bounds_checked",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "scalar_bounds_elim",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "branchless",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "fused_unroll2",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "fused_unroll4",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "aligned_tiled",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "unaligned_untiled",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "avx2",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "avx512f",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "avx512vl_bw_dq",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 8,
+      "symbol": "avx512_vbmi2",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "scalar_ref",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "scalar_bounds_checked",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "scalar_bounds_elim",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "branchless",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "fused_unroll2",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "fused_unroll4",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "aligned_tiled",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "unaligned_untiled",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "avx2",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "avx512f",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "avx512vl_bw_dq",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 64,
+      "symbol": "avx512_vbmi2",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "scalar_ref",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "scalar_bounds_checked",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "scalar_bounds_elim",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "branchless",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "fused_unroll2",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "fused_unroll4",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "aligned_tiled",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "unaligned_untiled",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "avx2",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "avx512f",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "avx512vl_bw_dq",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "gcc",
+      "n": 4096,
+      "symbol": "avx512_vbmi2",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "scalar_ref",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "scalar_bounds_checked",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "scalar_bounds_elim",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "branchless",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "fused_unroll2",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "fused_unroll4",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "aligned_tiled",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "unaligned_untiled",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "avx2",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "avx512f",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "avx512vl_bw_dq",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 8,
+      "symbol": "avx512_vbmi2",
+      "status": "ok",
+      "written": 1,
+      "ref_written": 1
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "scalar_ref",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "scalar_bounds_checked",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "scalar_bounds_elim",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "branchless",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "fused_unroll2",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "fused_unroll4",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "aligned_tiled",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "unaligned_untiled",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "avx2",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "avx512f",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "avx512vl_bw_dq",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 64,
+      "symbol": "avx512_vbmi2",
+      "status": "ok",
+      "written": 17,
+      "ref_written": 17
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "scalar_ref",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "scalar_bounds_checked",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "scalar_bounds_elim",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "branchless",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "fused_unroll2",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "fused_unroll4",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "aligned_tiled",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "unaligned_untiled",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "avx2",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "avx512f",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "avx512vl_bw_dq",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    },
+    {
+      "compiler": "clang",
+      "n": 4096,
+      "symbol": "avx512_vbmi2",
+      "status": "ok",
+      "written": 1007,
+      "ref_written": 1007
+    }
+  ],
+  "benches": {
+    "gcc": {
+      "compiler": "gcc",
+      "host_avx2": true,
+      "host_avx512": true,
+      "n_measurements": 144
+    },
+    "clang": {
+      "compiler": "clang",
+      "host_avx2": true,
+      "host_avx512": true,
+      "n_measurements": 144
+    }
+  },
+  "dispatch": {
+    "candidate_id": "fpr_i64.fused_unroll2",
+    "reason": "empirical_min",
+    "eligible_ids": [
+      "fpr_i64.scalar_ref",
+      "fpr_i64.scalar_bounds_checked",
+      "fpr_i64.scalar_bounds_elim",
+      "fpr_i64.branchless",
+      "fpr_i64.fused_unroll2",
+      "fpr_i64.fused_unroll4",
+      "fpr_i64.aligned_tiled",
+      "fpr_i64.unaligned_untiled",
+      "fpr_i64.avx2",
+      "fpr_i64.avx512f",
+      "fpr_i64.avx512vl_bw_dq",
+      "fpr_i64.avx512_vbmi2"
+    ],
+    "parity_digest": "715a740c16966dd7f2e2d6f435f5929b4b0dd25f3bdc76cbb6f09db0573d7dd7",
+    "median_ns": 994459.0
+  },
+  "full_benches": {
+    "note": "Full 4K..16M x 4 selectivities x 11-repeat medians are in bench_gcc.json and bench_clang.json, not in this quick-mode c_parity dump.",
+    "gcc_measurements": 336,
+    "clang_measurements": 336,
+    "parity_fail": 0,
+    "files": [
+      "rattle_hw_dispatch/results/bench_gcc.json",
+      "rattle_hw_dispatch/results/bench_clang.json"
+    ]
+  }
+}

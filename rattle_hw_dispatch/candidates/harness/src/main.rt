@@ -1,0 +1,18 @@
+//! Tiny verdict harness: runs fused_scalar_ref on an 8-row tile.
+#![never_panics]
+
+#[unconfined]
+fn main() -> i64 {
+    let a: [i64; 8] = [150, 0, 200, 50, 101, 100, 999, 120];
+    let b: [i64; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+    let c: [i64; 8] = [10, 10, 10, 10, 499, 10, 500, 0];
+    let bv: [u8; 1] = [0b11111111];
+    let mut out: [i64; 8] = [0; 8];
+    let a_s: &[i64] = &a;
+    let b_s: &[i64] = &b;
+    let c_s: &[i64] = &c;
+    let bv_s: &[u8] = &bv;
+    let out_s: &mut [i64] = &mut out;
+    let pair = hw_dispatch::fused_scalar_ref(a_s, b_s, c_s, bv_s, out_s, 8);
+    pair.1
+}

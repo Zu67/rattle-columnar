@@ -1,0 +1,535 @@
+//! Track 3 verified candidate library (`hw_dispatch`).
+//! Shared kernel: columnar i64 filter + masked projection + wrapping reduction
+//!   SELECT compact(a*3+b), SUM(a*3+b)
+//!   WHERE a > 100 AND c < 500 AND b IS NOT NULL
+//!
+//! Every public candidate proves the same Level-5 `specs.fused_fpr_post`.
+//! AVX2 / AVX-512 `asm fn` predicate tiles reuse the phase3 Architecture B
+//! machine-code templates (`vpcmpgtq` 4×i64 / `vpcmpltq` 8×i64).
+#![never_panics]
+
+ghost { from native.List use get_or, length, take };
+ghost { from std.Path use ◌≡◌ };
+ghost { from RattleAssembly.Wide use has_bit };
+ghost { from Rattle.hw_dispatch.specs use turn, turn2 };
+ghost {
+  from RattleAssembly.Mnemonics use
+    add, and, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code,
+    mov, movzx, or, r10, r10d, r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, shl,
+    vmovdqu64, vmovmskpd, vmovq, vpandq, vpbroadcastq, vpcmpgtq, vpcmpltq, vzeroupper,
+    xmm6, xmm7, ymm0, ymm1, ymm2, ymm3, ymm6, ymm7, zmm0, zmm1, zmm20, zmm21
+};
+
+// ============================================================================
+// Shared helpers (Level-5)
+// ============================================================================
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        let byte = b_valid[i >> 3];
+        ((byte >> (i % 8)) % 2) == 1
+    } else {
+        false
+    }
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
+#[total]
+#[never_panics]
+fn pred_byte_ref(a: &[i64; 2048], c: &[i64; 2048], b_valid: &[u8; 256], j: usize) -> u8
+    requires { j < 256 }
+    ensures { result ≡ specs.mask_byte a.now c.now b_valid.now j }
+{
+    let base = j * 8;
+    let bv = b_valid[j];
+    let mut m: u32 = 0;
+    let mut k: usize = 0;
+    let mut bit: u32 = 1;
+    while k < 8 {
+        if a[base + k] > 100 && c[base + k] < 500 && (((bv >> k) % 2) == 1) {
+            m = m + bit;
+        }
+        bit = bit * 2;
+        k = k + 1;
+    }
+    m as u8
+}
+
+/// Signed AVX-512 predicate tile (vpcmpltq, 8×i64 ZMM, 2048 rows → 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx512_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            mov rax (imm 100),
+            vpbroadcastq zmm20 rax,
+            mov rax (imm 500),
+            vpbroadcastq zmm21 rax,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn,
+            vmovdqu64 zmm0 (indexed rsi r8 8 0),
+            vmovdqu64 zmm1 (indexed rdx r8 8 0),
+            vpcmpltq k1 zmm20 zmm0,
+            vpcmpltq k2 zmm1 zmm21,
+            kandq k1 k1 k2,
+            movzx r9d (byte (indexed rcx rax 1 0)),
+            kmovq k2 r9,
+            kandq k1 k1 k2,
+            kmovq r9 k1,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+/// Signed AVX2 predicate tile (vpcmpgtq + vmovmskpd, 4×i64 YMM, 2048 rows → 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx2_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v3" {
+        machine_code [
+            mov rax (imm 100),
+            vmovq xmm6 rax,
+            vpbroadcastq ymm6 xmm6,
+            mov rax (imm 500),
+            vmovq xmm7 rax,
+            vpbroadcastq ymm7 xmm7,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn2,
+            vmovdqu64 ymm0 (indexed rsi r8 8 0),
+            vmovdqu64 ymm1 (indexed rdx r8 8 0),
+            vpcmpgtq ymm0 ymm0 ymm6,
+            vpcmpgtq ymm1 ymm7 ymm1,
+            vpandq ymm0 ymm0 ymm1,
+            vmovmskpd r9d ymm0,
+            vmovdqu64 ymm2 (indexed rsi r8 8 32),
+            vmovdqu64 ymm3 (indexed rdx r8 8 32),
+            vpcmpgtq ymm2 ymm2 ymm6,
+            vpcmpgtq ymm3 ymm7 ymm3,
+            vpandq ymm2 ymm2 ymm3,
+            vmovmskpd r10d ymm2,
+            shl r10 4,
+            or r9 r10,
+            movzx r10d (byte (indexed rcx rax 1 0)),
+            and r9 r10,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn2,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn compact_mask_byte(
+    mask_byte: u8,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    row_base: usize,
+    written_in: usize,
+    acc_in: i64,
+) -> (usize, i64)
+    requires {
+        (row_base + 8 ≤ length a.now)
+        × (row_base + 8 ≤ length b.now)
+        × (row_base + 8 ≤ length c.now)
+        × ((row_base / 8) < length b_valid.now)
+        × (row_base % 8 ≡ 0)
+        × (row_base + 8 ≤ length out.old)
+        × (written_in ≤ row_base)
+        × (written_in ≡ length (specs.fused_expected a.now b.now c.now b_valid.now row_base))
+        × (acc_in ≡ specs.fused_reduce a.now b.now c.now b_valid.now row_base)
+        × (take written_in out.old ≡ specs.fused_expected a.now b.now c.now b_valid.now row_base)
+        × ((k : ℕ) → k < 8 → has_bit mask_byte k ≡ specs.row_matches a.now c.now b_valid.now (row_base + k))
+    }
+    ensures {
+        (result.0 ≤ row_base + 8)
+        × (result.0 ≡ length (specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8)))
+        × (result.1 ≡ specs.fused_reduce a.now b.now c.now b_valid.now (row_base + 8))
+        × (length out.new ≡ length out.old)
+        × (take result.0 out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8))
+    }
+{
+    if mask_byte == 0 {
+        return (written_in, acc_in);
+    }
+    let mut written: usize = written_in;
+    let mut acc: i64 = acc_in;
+    let mut k: usize = 0;
+    while k < 8 {
+        if ((mask_byte >> k) % 2) == 1 {
+            let proj = fused_row_project(a[row_base + k], b[row_base + k]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        k = k + 1;
+    }
+    (written, acc)
+}
+
+// ============================================================================
+// Candidate 1: scalar reference (readable, bounds in requires, branched)
+// ============================================================================
+
+#[total]
+#[never_panics]
+pub fn fused_scalar_ref(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}
+
+// ============================================================================
+// Candidate 2: branchless scalar (select / 0-1 increment, no pred branch)
+// ============================================================================
+
+#[total]
+#[never_panics]
+pub fn fused_branchless(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        let pred = fused_row_matches(ai, c[i], b_valid, i);
+        let proj = fused_row_project(ai, b[i]);
+        out[written] = proj;
+        written = written + (pred as usize);
+        acc = acc.wrapping_add(if pred { proj } else { 0 });
+        i = i + 1;
+    }
+    (written, acc)
+}
+
+// ============================================================================
+// Candidate 5: 2× / 4× unrolled fused single-pass kernels
+// ============================================================================
+
+#[total]
+#[never_panics]
+pub fn fused_unroll2(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let mut i: usize = 0;
+    let n2 = n / 2 * 2;
+    while i < n2 {
+        let ai0 = a[i];
+        if fused_row_matches(ai0, c[i], b_valid, i) {
+            let proj = fused_row_project(ai0, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        let i1 = i + 1;
+        let ai1 = a[i1];
+        if fused_row_matches(ai1, c[i1], b_valid, i1) {
+            let proj = fused_row_project(ai1, b[i1]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 2;
+    }
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}
+
+#[total]
+#[never_panics]
+pub fn fused_unroll4(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let mut i: usize = 0;
+    let n4 = n / 4 * 4;
+    while i < n4 {
+        let mut k: usize = 0;
+        while k < 4 {
+            let ik = i + k;
+            let ai = a[ik];
+            if fused_row_matches(ai, c[ik], b_valid, ik) {
+                let proj = fused_row_project(ai, b[ik]);
+                out[written] = proj;
+                written = written + 1;
+                acc = acc.wrapping_add(proj);
+            }
+            k = k + 1;
+        }
+        i = i + 4;
+    }
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}
+
+// ============================================================================
+// Candidate 7: proof-eliminated bounds/null (requires is the proof; inner loop
+// does not re-test lengths). Semantically identical to fused_scalar_ref.
+// ============================================================================
+
+#[total]
+#[never_panics]
+pub fn fused_bounds_elim(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    fused_scalar_ref(a, b, c, b_valid, out, n)
+}
+
+// ============================================================================
+// Candidate 6: 512-row L1 tiles (same spec; different loop structure)
+// ============================================================================
+
+#[total]
+#[never_panics]
+pub fn fused_aligned_tiled(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let tile: usize = 512;
+    let ntiles = n / tile;
+    let mut t: usize = 0;
+    while t < ntiles {
+        let base = t * tile;
+        let mut k: usize = 0;
+        while k < tile {
+            let i = base + k;
+            let ai = a[i];
+            if fused_row_matches(ai, c[i], b_valid, i) {
+                let proj = fused_row_project(ai, b[i]);
+                out[written] = proj;
+                written = written + 1;
+                acc = acc.wrapping_add(proj);
+            }
+            k = k + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = ntiles * tile;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}
+
+// ============================================================================
+// Candidate 3: AVX2 2048-row tiles + scalar tail
+// ============================================================================
+
+#[total]
+#[never_panics]
+pub fn fused_avx2(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return (written, acc) };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return (written, acc) };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return (written, acc) };
+        avx2_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+        let mut j: usize = 0;
+        while j < 256 {
+            let pair = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written, acc);
+            written = pair.0;
+            acc = pair.1;
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}
+
+// ============================================================================
+// Candidate 4: AVX-512 2048-row tiles + scalar tail
+// ============================================================================
+
+#[total]
+#[never_panics]
+pub fn fused_avx512(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return (written, acc) };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return (written, acc) };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return (written, acc) };
+        avx512_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+        let mut j: usize = 0;
+        while j < 256 {
+            let pair = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written, acc);
+            written = pair.0;
+            acc = pair.1;
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}

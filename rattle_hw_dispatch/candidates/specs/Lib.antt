@@ -1,0 +1,86 @@
+-- Track 3 shared Level-5 equality specification for columnar i64
+-- filter + masked projection + wrapping reduction, with Arrow LSB-first
+-- NULL validity bitmaps on column b.
+--
+-- Query:
+--   SELECT compact(a * 3 + b), SUM(a * 3 + b)
+--   WHERE a > 100 AND c < 500 AND b IS NOT NULL
+--
+-- Every candidate (scalar, branchless, AVX2, AVX-512, unrolled, tiled,
+-- bounds-eliminated) proves the SAME fused_expected / fused_reduce pair.
+-- Callers import these unfoldable pub postconditions without touching
+-- RattleAssembly proofs.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from RattleIntegers.Integer use ltb_ℤ
+from RattleGenerated.Prelude use pos, ℤ, ◌+ℤ◌, ◌*ℤ◌
+from Rattle.core.specs.Numbers.Int use wrapped
+from RattleAssembly.Wide use has_bit, with_bits
+from native.List use get_or, length, take
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub turn : ℕ
+turn = 0
+
+abbrev pub turn2 : ℕ
+turn2 = 0
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at xs i = get_or xs i 0
+
+abbrev pub at_i64 : List ℤ → ℕ → ℤ
+at_i64 xs i = get_or xs i (pos 0)
+
+-- Shared signed SIMD predicate tile spec (AVX-512 8×i64 and AVX2 2×4×i64).
+abbrev pub lane_match : (a c : List ℤ) (b_valid : List ℕ) (j k : ℕ) → Bool
+lane_match a c b_valid j k =
+    ltb_ℤ (pos 100) (at_i64 a (8 * j + k))
+    && ltb_ℤ (at_i64 c (8 * j + k)) (pos 500)
+    && has_bit (at b_valid j) k
+
+abbrev pub mask_byte : (a c : List ℤ) (b_valid : List ℕ) (j : ℕ) → ℕ
+mask_byte a c b_valid j = with_bits 8 (lane_match a c b_valid j)
+
+abbrev pub IsPredTile : (a c : List ℤ) (b_valid out_mask : List ℕ) → Type 0
+IsPredTile a c b_valid out_mask =
+    (j : ℕ) → j < 256 → at out_mask j ≡ mask_byte a c b_valid j
+
+-- Row predicate and wrapping projection (identical to phase2/phase3).
+abbrev pub row_matches_val : ℤ → ℤ → List ℕ → ℕ → Bool
+row_matches_val ai ci bv i =
+    ltb_ℤ (pos 100) ai && ltb_ℤ ci (pos 500) && has_bit (at bv (i / 8)) (i % 8)
+
+abbrev pub row_matches : List ℤ → List ℤ → List ℕ → ℕ → Bool
+row_matches a c bv i = row_matches_val (at_i64 a i) (at_i64 c i) bv i
+
+abbrev pub row_proj_val : ℤ → ℤ → ℤ
+row_proj_val ai bi = wrapped 64 (wrapped 64 (ai *ℤ pos 3) +ℤ bi)
+
+abbrev pub row_proj : List ℤ → List ℤ → ℕ → ℤ
+row_proj a b i = row_proj_val (at_i64 a i) (at_i64 b i)
+
+abbrev pub fused_expected : List ℤ → List ℤ → List ℤ → List ℕ → ℕ → List ℤ
+fused_expected a b c bv zero = []
+fused_expected a b c bv (suc k) =
+    cond (row_matches a c bv k)
+      (fused_expected a b c bv k ++ (row_proj a b k ∷ []))
+      (fused_expected a b c bv k)
+
+abbrev pub fused_reduce : List ℤ → List ℤ → List ℤ → List ℕ → ℕ → ℤ
+fused_reduce a b c bv zero = pos 0
+fused_reduce a b c bv (suc k) =
+    cond (row_matches a c bv k)
+      (wrapped 64 (fused_reduce a b c bv k +ℤ row_proj a b k))
+      (fused_reduce a b c bv k)
+
+-- Combined kernel postcondition used by every candidate.
+unfoldable pub fused_fpr_post :
+    (a b c : List ℤ) (bv : List ℕ) (n : ℕ) (out : List ℤ) (written : ℕ) (acc : ℤ) → Type 0
+fused_fpr_post a b c bv n out written acc =
+    (written ≡ length (fused_expected a b c bv n))
+    × (acc ≡ fused_reduce a b c bv n)
+    × (take written out ≡ fused_expected a b c bv n)
+
+abbrev pub bitmap_len_ok : ℕ → ℕ → Type 0
+bitmap_len_ok n bv_len = n ≤ bv_len * 8

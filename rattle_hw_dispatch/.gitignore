@@ -1,0 +1,4 @@
+# Local C build products (rebuilt by verify_hw_dispatch.py / c_kernels.py)
+candidates/bench_kernels_gcc
+candidates/bench_kernels_clang
+cpuid_probe
