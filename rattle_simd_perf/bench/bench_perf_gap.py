@@ -292,6 +292,11 @@ def run_benchmark(args):
         lib_sca.c_scalar_branchless_i32.restype = ctypes.c_size_t
 
         disasm = {}
+        # F-068 note: LLVM -O3 inlines filter_l0_i64 / filter_l0_i32 into main in
+        # perf_worker, so no standalone L0 symbol exists here and
+        # disassembly.rattle_l0_{i64,i32} below is left empty/zeroed. The L0 counts quoted
+        # in PERF_GAP_STUDY.md (~39 insns / 8 rows, 2 calls, 5 stack ops, 2 vzeroupper)
+        # come from the standalone G2-B compress_worker binary (5fde5f8).
         rattle_syms = {
             "rattle_l0_i64": "filter_l0_i64",
             "rattle_l1_tile8_i64": "v_filter_gt_tile8_i64",

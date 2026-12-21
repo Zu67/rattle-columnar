@@ -24,6 +24,22 @@ All ratios below are computed strictly against the **fastest** equivalent branch
 - **i64:** Closed **80.2%-93.0%** of the G2-B gap, bringing verified Rattle from **1.25x-1.86x** down to **1.05x-1.16x** of the fastest unrolled branchless C AVX-512 (and **1.16x-1.62x faster** than branchless C scalar across 1%-50%, tying within 1% at 90%).
 - **i32:** Closed **90.6%-93.7%** of the G2-B gap, bringing verified Rattle from **1.66x-2.94x** down to **1.04x-1.16x** of the fastest branchless C AVX-512 (and **1.71x-2.96x faster** than branchless C scalar).
 
+**Selection labeling (F-082):** The headline **1.05x-1.16x** (i64) and **1.04x-1.16x** (i32) ranges above are **retrospective per-selectivity selection across the L0-L4 ablation variants**: each selectivity independently picks the fastest L0-L4 variant, as printed in parentheses in the "Best Verified Rattle" column.
+
+| Type | 1% | 10% | 50% | 90% |
+|---|---|---|---|---|
+| i64, retrospective L0-L4 pick | L4-u2 **1.0583x** | L3 **1.1620x** | L2 **1.1262x** | L2 **1.0485x** |
+| i32, retrospective L0-L4 pick | L4-16 **1.1595x** | L4-16 **1.1638x** | L3-8 **1.0861x** | L3-8 **1.0419x** |
+
+A deployable kernel must be chosen *before* seeing the selectivity. Ranking **every** measured verified Rattle variant (the L1-L4 ladder *and* the B=16/64/256/1024 batch-sweep kernels) by its **worst-case ratio vs. fastest C AVX-512 across all four selectivities** gives these best single fixed kernels:
+
+| Best single fixed kernel (by worst-case ratio) | 1% | 10% | 50% | 90% | **Worst case** |
+|---|---:|---:|---:|---:|---:|
+| i64 `rattle_b256` | 1.1275x | 1.1244x | 1.1302x | 1.0554x | **1.1302x** (**1.130x**) |
+| i32 `rattle_b64` | 1.1517x | 1.1917x | 1.1561x | 1.1649x | **1.1917x** (**1.192x**) |
+
+Runner-ups by worst-case ratio: i64 `rattle_b1024` 1.1549x, then `rattle_l3_loop` 1.1620x; i32 `rattle_b256` 1.3434x. Note that the batch-sweep kernels are not part of the L0-L4 headline table: for i64 at 10%, `rattle_b256` (1.1244x) is faster than the L3 pick (1.1620x). All ratios are computed from the 15-sample medians stored in `rattle_simd_perf/bench/results/perf_gap_results.json`.
+
 ---
 
 ## Phase 1: Disassembly & Bottleneck Forensics of G2-B Baseline (5fde5f8)
@@ -38,6 +54,8 @@ Side-by-side objdump -d comparison of G2-B's batch_filter_gt_{i64,i32} against G
 | Input tile memory loads | **2x** (loaded in v_cmp_gt_*, reloaded in v_compress_*) | **1x** | Redundant load per tile |
 | vzeroupper inside hot loop | **2 per tile** (on exit from each asm fn) | **0** (once at function exit) | Upper-ZMM transition overhead every 8 rows |
 | i32 SIMD lane width | **8-lane YMM** (256-bit) | **16-lane ZMM** (512-bit) | 2x fewer rows per iteration on i32 |
+
+**L0 disassembly provenance (F-068):** The L0 counts in this table (~39 insns / 8 rows, 2 calls, 5 stack ops, 2 `vzeroupper`) were measured on the standalone Milestone G2-B `compress_worker` binary (5fde5f8). In `rattle_simd_perf`, LLVM `-O3` inlines `filter_l0_i64` / `filter_l0_i32` into `main` in `perf_worker`, so the symbol lookup in `bench_perf_gap.py` finds no standalone L0 symbol and `disassembly.rattle_l0_i64` / `disassembly.rattle_l0_i32` in `perf_gap_results.json` are empty/zeroed. This affects only those two JSON fields, not the L0 counts above or any benchmark or verification claim.
 
 ---
 
@@ -122,14 +140,15 @@ We benchmarked verified chunked execution via general-purpose filter_chunked_i64
 
 ## Root-Cause Analysis of the Remaining ~4%-16% Gap
 
-Two concrete factors account for the entire remaining ~4%-16% delta between our best verified Rattle kernels and fastest C AVX-512:
+Two factors are candidates for the remaining ~4%-16% delta (the retrospective per-selectivity L0-L4 range; see the selection labeling above) between our best verified Rattle kernels and fastest C AVX-512. Their relative shares have **not** been isolated, so we do not claim that they account for the entire residual:
 
 1. **Register-to-register vpcompress + unmasked vmovdqu vs. hardware masked memory-destination vpcompress:**
    - GCC emits masked memory-destination vpcompress{q,d} %zmm0,(%rsi,%rax,{8,4}){%k1} (mem_dest_vpcompress=true), which writes **only** the popcnt(k1) matching lanes to memory.
    - Rattle's RattleAssembly.Mnemonics currently models only register-to-register vpcompress{q,d} zmm2 k1 zmm0 followed by an unmasked full-width vmovdqu{64,32} store (writing all 64 bytes on every tile).
+   - Unlike the IPC estimate, this store-forwarding hazard is **empirically verified**: ReviewBot's Pillar 5 in-process C counter-experiment (`Zu67/rattle-research-hq@63bac3c`) switched C itself from masked memory-destination `vpcompress` to register-to-register `vpcompress` + unmasked `vmovdqu` and measured slowdowns of **+14%** (i64, 50%: `0.4277 -> 0.4880 ms`) and **+24%** (i32, 50%: `0.2018 -> 0.2506 ms`).
    - This directly explains the i32 selectivity crossover: at **1%-10%**, 16-lane ZMM (0.150-0.165 ms) dominates 8-lane YMM (0.202-0.204 ms), whereas at **50%-90%**, consecutive overlapping unmasked 64-byte stores trigger store-forwarding / split-cache-line stalls, allowing 8-lane YMM (0.225-0.286 ms) to outperform 16-lane ZMM (0.286-0.316 ms). Adding masked memory-destination vpcompress{q,d} to RattleAssembly.Mnemonics is a single-instruction ISA model extension that would eliminate this remaining store hazard.
 2. **Out-of-process memfd IPC overhead:**
-   - perf_worker is timed across a 24-byte stdin/stdout pipe RPC (~10-15 us round-trip), whereas C baselines are invoked in-process via ctypes (~0.3 us). At i32 1%-10% (~150 us total), pipe IPC alone accounts for ~7%-10% of the measured wall time.
+   - perf_worker is timed across a 24-byte stdin/stdout pipe RPC (~10-15 us round-trip), whereas C baselines are invoked in-process via ctypes (~0.3 us). At i32 1%-10% (~150 us total), pipe IPC *could* account for ~7%-10% of the measured wall time, but **the pipe-RPC share remains a hypothesis**: the harness times the out-of-process worker RPC against in-process C and does not isolate the IPC cost, so this estimate is inferred from round-trip timing rather than measured directly.
 
 ---
 
