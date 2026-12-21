@@ -1,0 +1,20 @@
+[package]
+name = "rattle_native_bench"
+version = "0.1.0"
+edition = "2021"
+description = "Track 1 expert-quality Rust baselines (scalar + AVX2 + AVX-512)"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+libc = "0.2"
+
+[features]
+default = []
+nightly-avx512 = []
