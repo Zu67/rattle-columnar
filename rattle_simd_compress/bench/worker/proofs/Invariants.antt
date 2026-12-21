@@ -1,0 +1,90 @@
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.compress_worker.crate.given use
+    batch_filter_gt_i32-given, batch_filter_gt_i64-given,
+    bytes_to_i32-given, bytes_to_i64-given,
+    i32_to_bytes-given, i64_to_bytes-given,
+    main-given, pread_all-given, pwrite_all-given,
+    read_exact_fd-given, write_exact_fd-given
+from Rattle.compress_worker.specs use filter_gt_expected
+from native.List use length, take
+from std.Path use ◌≡◌
+
+abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
+read_exact_fd = record { loop-off = λ v. (v.off ≤ v.total) × (length v.buf.old ≡ v.total); }
+
+abbrev pub write_exact_fd {𝓁} : write_exact_fd-given {𝓁, _}
+write_exact_fd = record { loop-off = λ v. (v.off ≤ v.total) × (length v.buf.now ≡ v.total); }
+
+abbrev pub pread_all {𝓁} : pread_all-given {𝓁, _}
+pread_all = record { loop-off = λ v. (v.off ≤ v.total) × (length v.buf.old ≡ v.total); }
+
+abbrev pub pwrite_all {𝓁} : pwrite_all-given {𝓁, _}
+pwrite_all = record { loop-off = λ v. (v.off ≤ v.total) × (length v.buf.now ≡ v.total); }
+
+abbrev pub bytes_to_i64 {𝓁} : bytes_to_i64-given {𝓁, _}
+bytes_to_i64 = record {
+  loop-i = λ v. (v.i ≤ v.n) × (length v.dst.old ≡ length v.args.dst.old);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub i64_to_bytes {𝓁} : i64_to_bytes-given {𝓁, _}
+i64_to_bytes = record {
+  loop-i = λ v. (v.i ≤ v.n) × (length v.dst.old ≡ length v.args.dst.old);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub bytes_to_i32 {𝓁} : bytes_to_i32-given {𝓁, _}
+bytes_to_i32 = record {
+  loop-i = λ v. (v.i ≤ v.n) × (length v.dst.old ≡ length v.args.dst.old);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub i32_to_bytes {𝓁} : i32_to_bytes-given {𝓁, _}
+i32_to_bytes = record {
+  loop-i = λ v. (v.i ≤ v.n) × (length v.dst.old ≡ length v.args.dst.old);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub batch_filter_gt_i64 {𝓁} : batch_filter_gt_i64-given {𝓁, _}
+batch_filter_gt_i64 = record {
+  loop-t = λ v.
+    (v.t ≤ v.full_tiles)
+    × (v.written ≤ v.t * 8)
+    × (v.written ≡ length (filter_gt_expected v.a.now v.thresh (v.t * 8)))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ filter_gt_expected v.a.now v.thresh (v.t * 8));
+  loop-t-measure = λ v. v.full_tiles - v.t;
+  loop-i = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (filter_gt_expected v.a.now v.thresh v.i))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ filter_gt_expected v.a.now v.thresh v.i);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub batch_filter_gt_i32 {𝓁} : batch_filter_gt_i32-given {𝓁, _}
+batch_filter_gt_i32 = record {
+  loop-t = λ v.
+    (v.t ≤ v.full_tiles)
+    × (v.written ≤ v.t * 8)
+    × (v.written ≡ length (filter_gt_expected v.a.now v.thresh (v.t * 8)))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ filter_gt_expected v.a.now v.thresh (v.t * 8));
+  loop-t-measure = λ v. v.full_tiles - v.t;
+  loop-i = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (filter_gt_expected v.a.now v.thresh v.i))
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ filter_gt_expected v.a.now v.thresh v.i);
+  loop-i-measure = λ v. v.n - v.i;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-hdr = λ v. ⊤;
+}
