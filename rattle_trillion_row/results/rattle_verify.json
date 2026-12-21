@@ -1,0 +1,9 @@
+{
+  "rattle_binary": null,
+  "status": "PENDING_HOST_RATTLE_VERDICT",
+  "processor": "x86-64-v4+vbmi2+vnni+vpopcntdq",
+  "crate": "trillion_kernels",
+  "verified": "per-tile kernels only (scalar/AVX2/AVX-512 fused filter+project)",
+  "unverified": "pthread orchestration, affinity, partitioning, reduction merge, generation",
+  "host_command": "python3 rattle_trillion_row/verify_on_host.py"
+}

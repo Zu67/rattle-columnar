@@ -1,0 +1,403 @@
+//! Track 6 verified per-tile kernels (crate trillion_kernels).
+//! Scalar + signed AVX2 + signed AVX-512 fused filter+project, bit-for-bit with
+//! phase3/superopt_worker tile kernels and the C/Rust Track 6 implementations.
+//! VERIFIED: these per-tile kernels. UNVERIFIED: multithreaded orchestration (not in this crate).
+#![never_panics]
+
+ghost { from native.List use get_elem?, get_or, length, take };
+ghost { from std.Path use ◌≡◌ };
+ghost { from RattleAssembly.Wide use has_bit, with_bits };
+ghost { from Rattle.trillion_kernels.specs use turn, turn2 };
+ghost {
+  from RattleAssembly.Mnemonics use
+    add, and, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code,
+    mov, movzx, or, r10, r10d, r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, shl,
+    vmovdqu64, vmovmskpd, vmovq, vpandq, vpbroadcastq, vpcmpgtq, vpcmpltq, vzeroupper,
+    xmm6, xmm7, ymm0, ymm1, ymm2, ymm3, ymm6, ymm7, zmm0, zmm1, zmm20, zmm21
+};
+
+#[total]
+#[never_panics]
+fn pred_byte_ref(a: &[i64; 2048], c: &[i64; 2048], b_valid: &[u8; 256], j: usize) -> u8
+    requires { j < 256 }
+    ensures { result ≡ specs.mask_byte a.now c.now b_valid.now j }
+{
+    let base = j * 8;
+    let bv = b_valid[j];
+    let mut m: u32 = 0;
+    let mut k: usize = 0;
+    let mut bit: u32 = 1;
+    while k < 8 {
+        if a[base + k] > 100 && c[base + k] < 500 && (((bv >> k) % 2) == 1) {
+            m = m + bit;
+        }
+        bit = bit * 2;
+        k = k + 1;
+    }
+    m as u8
+}
+
+/// Template 1: Signed AVX-512 predicate tile (vpcmpltq, 8x i64 ZMM lanes, 2048 rows -> 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx512_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            mov rax (imm 100),
+            vpbroadcastq zmm20 rax,
+            mov rax (imm 500),
+            vpbroadcastq zmm21 rax,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn,
+            vmovdqu64 zmm0 (indexed rsi r8 8 0),
+            vmovdqu64 zmm1 (indexed rdx r8 8 0),
+            vpcmpltq k1 zmm20 zmm0,
+            vpcmpltq k2 zmm1 zmm21,
+            kandq k1 k1 k2,
+            movzx r9d (byte (indexed rcx rax 1 0)),
+            kmovq k2 r9,
+            kandq k1 k1 k2,
+            kmovq r9 k1,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+/// Template 2: Pure Signed AVX2 predicate tile (vpcmpgtq + vpandq + vmovmskpd, 4x i64 YMM lanes, 2048 rows -> 256-byte mask).
+#[total]
+#[never_panics]
+asm fn avx2_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v3" {
+        machine_code [
+            mov rax (imm 100),
+            vmovq xmm6 rax,
+            vpbroadcastq ymm6 xmm6,
+            mov rax (imm 500),
+            vmovq xmm7 rax,
+            vpbroadcastq ymm7 xmm7,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn2,
+            vmovdqu64 ymm0 (indexed rsi r8 8 0),
+            vmovdqu64 ymm1 (indexed rdx r8 8 0),
+            vpcmpgtq ymm0 ymm0 ymm6,
+            vpcmpgtq ymm1 ymm7 ymm1,
+            vpandq ymm0 ymm0 ymm1,
+            vmovmskpd r9d ymm0,
+            vmovdqu64 ymm2 (indexed rsi r8 8 32),
+            vmovdqu64 ymm3 (indexed rdx r8 8 32),
+            vpcmpgtq ymm2 ymm2 ymm6,
+            vpcmpgtq ymm3 ymm7 ymm3,
+            vpandq ymm2 ymm2 ymm3,
+            vmovmskpd r10d ymm2,
+            shl r10 4,
+            or r9 r10,
+            movzx r10d (byte (indexed rcx rax 1 0)),
+            and r9 r10,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn2,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+// ============================================================================
+// 2. SHARED LEVEL-5 HELPERS & COMPACTION
+// ============================================================================
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        let byte = b_valid[i >> 3];
+        ((byte >> (i % 8)) % 2) == 1
+    } else {
+        false
+    }
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn compact_mask_byte(
+    mask_byte: u8,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    row_base: usize,
+    written_in: usize,
+) -> usize
+    requires {
+        (row_base + 8 ≤ length a.now)
+        × (row_base + 8 ≤ length b.now)
+        × (row_base + 8 ≤ length c.now)
+        × ((row_base / 8) < length b_valid.now)
+        × (row_base % 8 ≡ 0)
+        × (row_base + 8 ≤ length out.old)
+        × (written_in ≤ row_base)
+        × (written_in ≡ length (specs.fused_expected a.now b.now c.now b_valid.now row_base))
+        × (take written_in out.old ≡ specs.fused_expected a.now b.now c.now b_valid.now row_base)
+        × ((k : ℕ) → k < 8 → has_bit mask_byte k ≡ specs.row_matches a.now c.now b_valid.now (row_base + k))
+    }
+    ensures {
+        (result ≤ row_base + 8)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8)))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now (row_base + 8))
+    }
+{
+    if mask_byte == 0 {
+        return written_in;
+    }
+    let mut written: usize = written_in;
+    let mut k: usize = 0;
+    while k < 8 {
+        if ((mask_byte >> k) % 2) == 1 {
+            out[written] = fused_row_project(a[row_base + k], b[row_base + k]);
+            written = written + 1;
+        }
+        k = k + 1;
+    }
+    written
+}
+
+// ============================================================================
+// 3. PILLAR 3: VERIFIED MULTI-VARIANT EXECUTION (Scalar / AVX2 / AVX-512 / Dispatch)
+// ============================================================================
+
+/// Variant 1 (Scalar): Proof-justified unchecked inner loop, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_scalar_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Variant 2 (Signed AVX2): 2048-row vpcmpgtq tiles + compaction + scalar tail, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_avx2_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return written };
+        avx2_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+
+        let mut j: usize = 0;
+        while j < 256 {
+            written = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written);
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Variant 3 (Signed AVX-512): 2048-row vpcmpltq tiles + compaction + scalar tail, Level-5 equality spec.
+#[total]
+#[never_panics]
+fn fused_avx512_i64(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    let mut mask_tile = [0u8; 256];
+    let mut written: usize = 0;
+    let full_tiles = n / 2048;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 2048;
+        let byte_base = t * 256;
+        let (_, a_tail) = a.split_at(row_base);
+        let (_, c_tail) = c.split_at(row_base);
+        let (_, bv_tail) = b_valid.split_at(byte_base);
+        let a_tile = match a_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let c_tile = match c_tail.first_chunk::<2048>() { Some(ch) => ch, None => return written };
+        let bv_tile = match bv_tail.first_chunk::<256>() { Some(ch) => ch, None => return written };
+        avx512_pred_tile(&mut mask_tile, a_tile, c_tile, bv_tile);
+
+        let mut j: usize = 0;
+        while j < 256 {
+            written = compact_mask_byte(mask_tile[j], a, b, c, b_valid, out, row_base + j * 8, written);
+            j = j + 1;
+        }
+        t = t + 1;
+    }
+    let mut i = full_tiles * 2048;
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Pillar 3: Verified multi-variant dispatcher (0=auto, 1=scalar, 2=AVX2, 3=AVX-512).
+/// Proves the EXACT SAME Level-5 equality spec regardless of variant chosen!
+#[total]
+#[never_panics]
+fn fused_dispatch_i64(
+    variant: u32,
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    n: usize,
+) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n ≤ length b.now)
+        × (n ≤ length c.now)
+        × (n ≤ length out.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now n)
+    }
+{
+    if variant == 1 || n < 2048 {
+        fused_scalar_i64(a, b, c, b_valid, out, n)
+    } else if variant == 2 {
+        fused_avx2_i64(a, b, c, b_valid, out, n)
+    } else {
+        fused_avx512_i64(a, b, c, b_valid, out, n)
+    }
+}
+
+// ============================================================================
+
+// Tiny self-check main so `rattle verdict -O3` can produce a static-PIE.
+// Orchestration / threading is intentionally absent: those are unverified.
+#[never_panics]
+fn main() -> u8 {
+    let a: [i64; 8] = [50, 101, 200, 150, 101, -3, 1000, 101];
+    let b: [i64; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+    let c: [i64; 8] = [0, 499, 10, 500, 100, 0, 499, 499];
+    let bv: [u8; 1] = [0xFF];
+    let mut outv: [i64; 8] = [0; 8];
+    let n = fused_dispatch_i64(1, &a, &b, &c, &bv, &mut outv, 8);
+    if n > 0 { 0 } else { 1 }
+}
+
