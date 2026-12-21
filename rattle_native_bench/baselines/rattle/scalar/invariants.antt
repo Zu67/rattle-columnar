@@ -1,0 +1,64 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.track1_rattle_scalar.crate.given use
+    read_exact_fd-given, write_exact_fd-given, w1_horner-given, w2_filter-given,
+    w3_cond-given, w4_reduce-given, w5_bits-given, w6_page-given, main-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
+read_exact_fd = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total);
+}
+
+abbrev pub write_exact_fd {𝓁} : write_exact_fd-given {𝓁, _}
+write_exact_fd = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total);
+}
+
+abbrev pub w1_horner {𝓁} : w1_horner-given {𝓁, _}
+w1_horner = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub w2_filter {𝓁} : w2_filter-given {𝓁, _}
+w2_filter = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (now.w ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub w3_cond {𝓁} : w3_cond-given {𝓁, _}
+w3_cond = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub w4_reduce {𝓁} : w4_reduce-given {𝓁, _}
+w4_reduce = record {
+  loop-i = λ now. (now.i ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub w5_bits {𝓁} : w5_bits-given {𝓁, _}
+w5_bits = record {
+  loop-i = λ now. (now.i ≤ now.args.n);
+  loop-i-measure = λ now. now.args.n - now.i;
+  loop-g = λ now. (now.g ≤ now.groups) × (now.w ≤ now.args.n) × (length now.out.old ≡ length now.args.out.old);
+  loop-g-measure = λ now. now.groups - now.g;
+}
+
+abbrev pub w6_page {𝓁} : w6_page-given {𝓁, _}
+w6_page = record {
+  loop-i = λ now. (now.i ≤ now.args.page_rows) × (now.w ≥ now.args.written) × (now.w ≤ now.args.written + now.i)
+                  × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.args.page_rows - now.i;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-p = λ now. now.p ≤ now.n_pages;
+  loop-p-measure = λ now. now.n_pages - now.p;
+}

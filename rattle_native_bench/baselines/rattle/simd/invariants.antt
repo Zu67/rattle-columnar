@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.track1_rattle_simd.crate.given use
+    read_exact_fd-given, write_exact_fd-given, load8-given, store8-given, main-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub read_exact_fd {𝓁} : read_exact_fd-given {𝓁, _}
+read_exact_fd = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total);
+}
+
+abbrev pub write_exact_fd {𝓁} : write_exact_fd-given {𝓁, _}
+write_exact_fd = record {
+  loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total);
+}
+
+abbrev pub load8 {𝓁} : load8-given {𝓁, _}
+load8 = record {
+  loop-k = λ now. now.k ≤ 8;
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub store8 {𝓁} : store8-given {𝓁, _}
+store8 = record {
+  loop-k = λ now. (now.k ≤ 8) × (length now.dst.old ≡ length now.args.dst.old);
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. 0;
+  loop-k = λ now. ⊤;
+  loop-k-measure = λ now. 0;
+  loop-g = λ now. ⊤;
+  loop-g-measure = λ now. 0;
+  loop-p = λ now. ⊤;
+  loop-p-measure = λ now. 0;
+  loop-j = λ now. ⊤;
+  loop-j-measure = λ now. 0;
+}

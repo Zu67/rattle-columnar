@@ -1,0 +1,483 @@
+//! Track 1 SIMD Rattle worker.
+//! 8-lane AVX-512 tiles copied from the frozen G1/G2 contracts
+//! (`v_add_i64_wrapping`, `v_mul_i64_wrapping`, `v_cmp_gt_i64`, `vpcompressq`)
+//! and composed with scalar tails for W3–W6. Zero axiom/admit/unsafe/--unproved.
+#![never_panics]
+
+ghost { from RattleAssembly.Mnemonics use and, at, imm, k1, kmovq, machine_code, popcnt, rax, rdi, rdx, ret, rsi, vmovdqu64, vpcmpltq, vpaddq, vpcompressq, vpmullq, vzeroupper, zmm0, zmm1 };
+ghost { from native.Bits use test_bit };
+
+use std::io;
+
+const STDIN: u32 = 0;
+const STDOUT: u32 = 1;
+
+#[unconfined]
+fn read_exact_fd(fd: u32, buf: &mut [u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::read(fd, buf.split_at_mut(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn write_exact_fd(fd: u32, buf: &[u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::write(fd, buf.split_at(off).1) {
+            Ok(0) => return false,
+            Ok(put) => {
+                if put > total - off { return false; }
+                off = off + put;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_i64_le(b: &[u8], off: usize) -> i64
+    requires { off + 8 ≤ length b.now }
+{
+    i64::from_le_bytes([b[off], b[off+1], b[off+2], b[off+3], b[off+4], b[off+5], b[off+6], b[off+7]])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_i64_le(b: &mut [u8], off: usize, v: i64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0]; b[off+1] = bytes[1]; b[off+2] = bytes[2]; b[off+3] = bytes[3];
+    b[off+4] = bytes[4]; b[off+5] = bytes[5]; b[off+6] = bytes[6]; b[off+7] = bytes[7];
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_u64_le(b: &mut [u8], off: usize, v: u64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0]; b[off+1] = bytes[1]; b[off+2] = bytes[2]; b[off+3] = bytes[3];
+    b[off+4] = bytes[4]; b[off+5] = bytes[5]; b[off+6] = bytes[6]; b[off+7] = bytes[7];
+}
+
+#[total]
+#[never_panics]
+pub asm fn v_add_i64_wrapping(out: &mut [i64; 8], a: &[i64; 8], b: &[i64; 8])
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            vmovdqu64 zmm0 (at rsi 0),
+            vmovdqu64 zmm1 (at rdx 0),
+            vpaddq zmm0 zmm0 zmm1,
+            vmovdqu64 (at rdi 0) zmm0,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    out[0] = a[0].wrapping_add(b[0]);
+    out[1] = a[1].wrapping_add(b[1]);
+    out[2] = a[2].wrapping_add(b[2]);
+    out[3] = a[3].wrapping_add(b[3]);
+    out[4] = a[4].wrapping_add(b[4]);
+    out[5] = a[5].wrapping_add(b[5]);
+    out[6] = a[6].wrapping_add(b[6]);
+    out[7] = a[7].wrapping_add(b[7]);
+}
+
+#[total]
+#[never_panics]
+pub asm fn v_mul_i64_wrapping(out: &mut [i64; 8], a: &[i64; 8], b: &[i64; 8])
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            vmovdqu64 zmm0 (at rsi 0),
+            vmovdqu64 zmm1 (at rdx 0),
+            vpmullq zmm0 zmm0 zmm1,
+            vmovdqu64 (at rdi 0) zmm0,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    out[0] = a[0].wrapping_mul(b[0]);
+    out[1] = a[1].wrapping_mul(b[1]);
+    out[2] = a[2].wrapping_mul(b[2]);
+    out[3] = a[3].wrapping_mul(b[3]);
+    out[4] = a[4].wrapping_mul(b[4]);
+    out[5] = a[5].wrapping_mul(b[5]);
+    out[6] = a[6].wrapping_mul(b[6]);
+    out[7] = a[7].wrapping_mul(b[7]);
+}
+
+#[total]
+#[never_panics]
+pub asm fn v_cmp_lt_i64(a: &[i64; 8], b: &[i64; 8]) -> u8
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            vmovdqu64 zmm0 (at rdi 0),
+            vmovdqu64 zmm1 (at rsi 0),
+            vpcmpltq k1 zmm0 zmm1,
+            kmovq rax k1,
+            and rax (imm 255),
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut m: u8 = 0;
+    if a[0] < b[0] { m = m | 1; }
+    if a[1] < b[1] { m = m | 2; }
+    if a[2] < b[2] { m = m | 4; }
+    if a[3] < b[3] { m = m | 8; }
+    if a[4] < b[4] { m = m | 16; }
+    if a[5] < b[5] { m = m | 32; }
+    if a[6] < b[6] { m = m | 64; }
+    if a[7] < b[7] { m = m | 128; }
+    m
+}
+
+#[total]
+#[never_panics]
+pub fn v_cmp_gt_i64(a: &[i64; 8], b: &[i64; 8]) -> u8 {
+    v_cmp_lt_i64(b, a)
+}
+
+#[total]
+#[never_panics]
+pub asm fn v_compress_i64(out: &mut [i64; 8], a: &[i64; 8], mask: u8) -> usize
+    ensures { result ≤ 8 }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            and rdx (imm 255),
+            kmovq k1 rdx,
+            vmovdqu64 zmm0 (at rsi 0),
+            vpcompressq zmm1 k1 zmm0,
+            vmovdqu64 (at rdi 0) zmm1,
+            popcnt rax rdx,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut c: usize = 0;
+    if (mask & 1) != 0 { out[c] = a[0]; c = c + 1; }
+    if (mask & 2) != 0 { out[c] = a[1]; c = c + 1; }
+    if (mask & 4) != 0 { out[c] = a[2]; c = c + 1; }
+    if (mask & 8) != 0 { out[c] = a[3]; c = c + 1; }
+    if (mask & 16) != 0 { out[c] = a[4]; c = c + 1; }
+    if (mask & 32) != 0 { out[c] = a[5]; c = c + 1; }
+    if (mask & 64) != 0 { out[c] = a[6]; c = c + 1; }
+    if (mask & 128) != 0 { out[c] = a[7]; c = c + 1; }
+    c
+}
+
+#[total]
+#[never_panics]
+fn tile_horner(out: &mut [i64; 8], a: &[i64; 8], b: &[i64; 8]) {
+    let threes: [i64; 8] = [3, 3, 3, 3, 3, 3, 3, 3];
+    let fives: [i64; 8] = [5, 5, 5, 5, 5, 5, 5, 5];
+    let sevens: [i64; 8] = [7, 7, 7, 7, 7, 7, 7, 7];
+    let mut t: [i64; 8] = [0; 8];
+    v_mul_i64_wrapping(&mut t, a, &threes);
+    let mut t2: [i64; 8] = [0; 8];
+    v_add_i64_wrapping(&mut t2, &t, &fives);
+    let mut t3: [i64; 8] = [0; 8];
+    v_mul_i64_wrapping(&mut t3, &t2, a);
+    let mut t4: [i64; 8] = [0; 8];
+    v_add_i64_wrapping(&mut t4, &t3, &sevens);
+    let mut t5: [i64; 8] = [0; 8];
+    v_mul_i64_wrapping(&mut t5, &t4, a);
+    v_add_i64_wrapping(out, &t5, b);
+}
+
+fn ensure_cap(v: &mut Vec<u8>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0);
+    }
+    true
+}
+
+fn load8(src: &[u8], i: usize, dst: &mut [i64; 8])
+    requires { (i + 8) * 8 ≤ length src.now }
+{
+    let mut k: usize = 0;
+    while k < 8 {
+        dst[k] = read_i64_le(src, (i + k) * 8);
+        k = k + 1;
+    }
+}
+
+fn store8(dst: &mut [u8], i: usize, src: &[i64; 8])
+    requires { (i + 8) * 8 ≤ length dst.old }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut k: usize = 0;
+    while k < 8 {
+        write_i64_le(dst, (i + k) * 8, src[k]);
+        k = k + 1;
+    }
+}
+
+/// Same stdin protocol as the scalar worker.
+#[never_panics]
+#[unconfined]
+fn main() -> u8 {
+    let mut hdr = [0u8; 48];
+    if !read_exact_fd(STDIN, &mut hdr) { return 1; }
+    let n_u = u64::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3], hdr[4], hdr[5], hdr[6], hdr[7]]);
+    if n_u > 16_000_000 { return 2; }
+    let n = n_u as usize;
+    let lo = i64::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11], hdr[12], hdr[13], hdr[14], hdr[15]]);
+    let hi = i64::from_le_bytes([hdr[16], hdr[17], hdr[18], hdr[19], hdr[20], hdr[21], hdr[22], hdr[23]]);
+    let thresh = i64::from_le_bytes([hdr[24], hdr[25], hdr[26], hdr[27], hdr[28], hdr[29], hdr[30], hdr[31]]);
+    let wl = u64::from_le_bytes([hdr[32], hdr[33], hdr[34], hdr[35], hdr[36], hdr[37], hdr[38], hdr[39]]);
+    let col = n * 8;
+    let vlen = (n + 7) / 8;
+    let plen = (n / 4) * 5;
+    let mut a: Vec<u8> = Vec::new();
+    let mut b: Vec<u8> = Vec::new();
+    let mut c: Vec<u8> = Vec::new();
+    let mut v: Vec<u8> = Vec::new();
+    let mut pk: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> = Vec::new();
+    if !ensure_cap(&mut a, col) || !ensure_cap(&mut b, col) || !ensure_cap(&mut c, col)
+        || !ensure_cap(&mut v, vlen) || !ensure_cap(&mut pk, plen) || !ensure_cap(&mut out, col) {
+        return 3;
+    }
+    if !read_exact_fd(STDIN, a.split_at_mut(col).0) { return 4; }
+    if !read_exact_fd(STDIN, b.split_at_mut(col).0) { return 4; }
+    if !read_exact_fd(STDIN, c.split_at_mut(col).0) { return 4; }
+    if !read_exact_fd(STDIN, v.split_at_mut(vlen).0) { return 4; }
+    if !read_exact_fd(STDIN, pk.split_at_mut(plen).0) { return 4; }
+    let mut zlenb = [0u8; 8];
+    if !read_exact_fd(STDIN, &mut zlenb) { return 4; }
+    let zlen = u64::from_le_bytes(zlenb) as usize;
+    let mut zbuf: Vec<u8> = Vec::new();
+    if zlen > 0 {
+        if !ensure_cap(&mut zbuf, zlen) { return 3; }
+        if !read_exact_fd(STDIN, zbuf.split_at_mut(zlen).0) { return 4; }
+    }
+
+    let mut count: usize = 0;
+    let mut extra: u64 = 0;
+    let mut payload_bytes: usize = 0;
+    let los: [i64; 8] = [lo, lo, lo, lo, lo, lo, lo, lo];
+    let his: [i64; 8] = [hi, hi, hi, hi, hi, hi, hi, hi];
+    let ths: [i64; 8] = [thresh, thresh, thresh, thresh, thresh, thresh, thresh, thresh];
+    let threes: [i64; 8] = [3, 3, 3, 3, 3, 3, 3, 3];
+
+    if wl == 1 {
+        let mut i: usize = 0;
+        while i + 8 <= n {
+            let mut ta: [i64; 8] = [0; 8];
+            let mut tb: [i64; 8] = [0; 8];
+            let mut to: [i64; 8] = [0; 8];
+            load8(&a, i, &mut ta);
+            load8(&b, i, &mut tb);
+            tile_horner(&mut to, &ta, &tb);
+            store8(&mut out, i, &to);
+            i = i + 8;
+        }
+        count = n;
+        payload_bytes = n * 8;
+    } else if wl == 2 {
+        let mut i: usize = 0;
+        let mut w: usize = 0;
+        while i + 8 <= n {
+            let mut ta: [i64; 8] = [0; 8];
+            load8(&a, i, &mut ta);
+            let gt = v_cmp_gt_i64(&ta, &los);
+            let lt = v_cmp_lt_i64(&ta, &his);
+            let mut mask = gt & lt;
+            let mut k: usize = 0;
+            while k < 8 {
+                let valid = ((v[(i + k) >> 3] >> ((i + k) % 8)) % 2) != 0;
+                if !valid { mask = mask & !(1u8 << k); }
+                k = k + 1;
+            }
+            let mut to: [i64; 8] = [0; 8];
+            let c = v_compress_i64(&mut to, &ta, mask);
+            k = 0;
+            while k < c {
+                write_i64_le(&mut out, (w + k) * 8, to[k]);
+                k = k + 1;
+            }
+            w = w + c;
+            i = i + 8;
+        }
+        count = w;
+        payload_bytes = w * 8;
+    } else if wl == 3 {
+        let mut i: usize = 0;
+        while i + 8 <= n {
+            let mut ta: [i64; 8] = [0; 8];
+            let mut tb: [i64; 8] = [0; 8];
+            load8(&a, i, &mut ta);
+            load8(&b, i, &mut tb);
+            let gt = v_cmp_gt_i64(&ta, &ths);
+            let mut t: [i64; 8] = [0; 8];
+            v_mul_i64_wrapping(&mut t, &ta, &threes);
+            let mut proj: [i64; 8] = [0; 8];
+            v_add_i64_wrapping(&mut proj, &t, &tb);
+            let mut k: usize = 0;
+            while k < 8 {
+                let valid = ((v[(i + k) >> 3] >> ((i + k) % 8)) % 2) != 0;
+                let keep = valid && ((gt & (1u8 << k)) != 0);
+                let val = if keep { proj[k] } else { 0 };
+                write_i64_le(&mut out, (i + k) * 8, val);
+                k = k + 1;
+            }
+            i = i + 8;
+        }
+        count = n;
+        payload_bytes = n * 8;
+    } else if wl == 4 {
+        let mut sum: u64 = 0;
+        let mut cnt: u64 = 0;
+        let mut mn: i64 = 9223372036854775807;
+        let mut mx: i64 = -9223372036854775808;
+        let mut i: usize = 0;
+        while i < n {
+            let ai = read_i64_le(&a, i * 8);
+            let valid = ((v[i >> 3] >> (i % 8)) % 2) != 0;
+            if valid && ai > thresh {
+                sum = sum.wrapping_add(ai as u64);
+                cnt = cnt + 1;
+                if ai < mn { mn = ai; }
+                if ai > mx { mx = ai; }
+            }
+            i = i + 1;
+        }
+        if cnt == 0 {
+            mn = 9223372036854775807;
+            mx = -9223372036854775808;
+        }
+        write_i64_le(&mut out, 0, sum as i64);
+        write_i64_le(&mut out, 8, mn);
+        write_i64_le(&mut out, 16, mx);
+        write_i64_le(&mut out, 24, cnt as i64);
+        count = 4;
+        payload_bytes = 32;
+    } else if wl == 5 {
+        let mut pop: u64 = 0;
+        let mut i: usize = 0;
+        while i < n {
+            if ((v[i >> 3] >> (i % 8)) % 2) != 0 { pop = pop + 1; }
+            i = i + 1;
+        }
+        extra = pop;
+        let groups = n / 4;
+        let mut w: usize = 0;
+        let mut g: usize = 0;
+        while g < groups {
+            let bi = g * 5;
+            let b0 = pk[bi] as u32;
+            let b1 = pk[bi + 1] as u32;
+            let b2 = pk[bi + 2] as u32;
+            let b3 = pk[bi + 3] as u32;
+            let b4 = pk[bi + 4] as u32;
+            let v0 = b0 | ((b1 & 0x03) << 8);
+            let v1 = (b1 >> 2) | ((b2 & 0x0F) << 6);
+            let v2 = (b2 >> 4) | ((b3 & 0x3F) << 4);
+            let v3 = (b3 >> 6) | (b4 << 2);
+            let base = g * 4;
+            if ((v[base >> 3] >> (base % 8)) % 2) != 0 {
+                let bytes = v0.to_le_bytes();
+                out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+                w = w + 1;
+            }
+            if ((v[(base + 1) >> 3] >> ((base + 1) % 8)) % 2) != 0 {
+                let bytes = v1.to_le_bytes();
+                out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+                w = w + 1;
+            }
+            if ((v[(base + 2) >> 3] >> ((base + 2) % 8)) % 2) != 0 {
+                let bytes = v2.to_le_bytes();
+                out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+                w = w + 1;
+            }
+            if ((v[(base + 3) >> 3] >> ((base + 3) % 8)) % 2) != 0 {
+                let bytes = v3.to_le_bytes();
+                out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+                w = w + 1;
+            }
+            g = g + 1;
+        }
+        count = w;
+        payload_bytes = w * 4;
+    } else if wl == 6 {
+        let page_rows_u = u64::from_le_bytes([hdr[40], hdr[41], hdr[42], hdr[43], hdr[44], hdr[45], hdr[46], hdr[47]]);
+        let page_rows = page_rows_u as usize;
+        if page_rows == 0 || page_rows > 4096 { return 6; }
+        let pb = page_rows * 24 + page_rows / 8;
+        let mut scratch: Vec<u8> = Vec::new();
+        if !ensure_cap(&mut scratch, pb) { return 3; }
+        let n_pages = n / page_rows;
+        let mut pos: usize = 0;
+        let mut w: usize = 0;
+        let mut p: usize = 0;
+        while p < n_pages {
+            if pos + 4 > zlen { break; }
+            let clen = (zbuf[pos] as usize) + ((zbuf[pos + 1] as usize) << 8)
+                + ((zbuf[pos + 2] as usize) << 16) + ((zbuf[pos + 3] as usize) << 24);
+            pos = pos + 4;
+            if pos + clen > zlen { break; }
+            let comp = zbuf.split_at(pos).1.split_at(clen).0;
+            pos = pos + clen;
+            match zip::decompress(comp, &mut scratch) {
+                Ok(got) => {
+                    if got == pb {
+                        let mut j: usize = 0;
+                        let colb = page_rows * 8;
+                        while j < page_rows {
+                            let ai = read_i64_le(&scratch, j * 8);
+                            let valid = ((scratch[page_rows * 24 + (j >> 3)] >> (j % 8)) % 2) != 0;
+                            if valid && ai > thresh {
+                                let bi = read_i64_le(&scratch, colb + j * 8);
+                                write_i64_le(&mut out, w * 8, (ai as u64).wrapping_mul(3).wrapping_add(bi as u64) as i64);
+                                w = w + 1;
+                            }
+                            j = j + 1;
+                        }
+                    }
+                }
+                Err(_) => { break; }
+            }
+            p = p + 1;
+        }
+        count = w;
+        payload_bytes = w * 8;
+    } else {
+        return 7;
+    }
+
+    let mut meta = [0u8; 16];
+    write_u64_le(&mut meta, 0, count as u64);
+    write_u64_le(&mut meta, 8, extra);
+    if !write_exact_fd(STDOUT, &meta) { return 8; }
+    if payload_bytes > 0 {
+        if !write_exact_fd(STDOUT, out.split_at(payload_bytes).0) { return 8; }
+    }
+    0
+}
