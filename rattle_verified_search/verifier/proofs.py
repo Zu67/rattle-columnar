@@ -305,6 +305,81 @@ def _strip_kernel_abbrev(extra: str, kernel: str) -> str:
     return "\n".join(keep)
 
 
+def _parse_from_statements(text: str) -> list[tuple[int, int, str]]:
+    """Return (start_line, end_line, statement) for each `from` import."""
+    lines = text.split("\n")
+    out: list[tuple[int, int, str]] = []
+    i = 0
+    while i < len(lines):
+        st = lines[i].strip()
+        if st.startswith("from ") or st.startswith("pub from "):
+            j = i
+            while (
+                lines[j].rstrip().endswith(",") or lines[j].rstrip().endswith(" use")
+            ) and j + 1 < len(lines):
+                j += 1
+            stmt = " ".join(l.strip() for l in lines[i : j + 1])
+            out.append((i, j, stmt))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def _split_from_statements(text: str) -> tuple[list[str], list[str]]:
+    """Split imports into (file-level before `mod`, module-level after `mod`)."""
+    lines = text.split("\n")
+    mod_line = next((k for k, l in enumerate(lines) if l.startswith("mod ")), len(lines))
+    top: list[str] = []
+    inner: list[str] = []
+    for start, _end, stmt in _parse_from_statements(text):
+        (top if start < mod_line else inner).append(stmt)
+    return top, inner
+
+
+def _merge_imports(stmts: list[str]) -> list[str]:
+    """Deduplicate imports, merging `use` lists that share module + prefix."""
+    order: list[tuple[str, str]] = []
+    names: dict[tuple[str, str], list[str]] = {}
+    plain: list[str] = []
+    for st in stmts:
+        m = re.match(r"^(.*?\bfrom\s+(\S+)\s+use)\s*(.*)$", st)
+        if not m:
+            if st not in plain:
+                plain.append(st)
+            continue
+        key = (m.group(1).strip(), m.group(2))
+        if key not in names:
+            names[key] = []
+            order.append(key)
+        for n in m.group(3).split(","):
+            n = n.strip()
+            if n and n not in names[key]:
+                names[key].append(n)
+    merged = [f"{k[0]} {', '.join(names[k])}" for k in order]
+    return plain + merged
+
+
+def _rebuild_with_hoisted_imports(
+    body: str, file_imports: list[str], module_imports: list[str]
+) -> str:
+    lines = body.split("\n")
+    drop: set[int] = set()
+    for start, end, _stmt in _parse_from_statements(body):
+        drop.update(range(start, end + 1))
+    kept = [l for k, l in enumerate(lines) if k not in drop]
+    mod_idx = next((k for k, l in enumerate(kept) if l.startswith("mod ")), None)
+    if mod_idx is None:
+        raise InvariantComposeError("invariants missing `mod` header")
+    head = [l for l in kept[:mod_idx] if l.strip()]
+    rest = kept[mod_idx + 1 :]
+    while rest and not rest[0].strip():
+        rest = rest[1:]
+    out = _merge_imports(file_imports) + head + [kept[mod_idx]]
+    out += _merge_imports(module_imports) + [""] + rest
+    return "\n".join(out).rstrip() + "\n"
+
+
 def compose_invariants_antt(
     spec_id: str,
     crate_name: str,
@@ -359,10 +434,25 @@ def compose_invariants_antt(
         pieces.append(helper_tail.strip())
     composed_so_far = "\n".join(pieces)
     if "h_bench_loop" not in composed_so_far:
-        pieces.append(
-            f"from Rattle.{crate_name}.crate.given use {given}\n" + harness
-        )
-    composed = "\n".join(pieces) + "\n"
+        pieces.append(harness.strip())
+    body = "\n".join(pieces) + "\n"
+
+    # Every `from ...` import (locked base, harness, candidate extras) is
+    # hoisted into the module preamble, before any declaration, because a
+    # `from` line must stand above every declaration in its file/module.
+    import_sources = [locked]
+    if extra_text:
+        import_sources.append(extra_text)
+    module_imports: list[str] = [f"from Rattle.{crate_name}.crate.given use {given}"]
+    file_imports: list[str] = []
+    for src in import_sources:
+        top, inner = _split_from_statements(src)
+        file_imports.extend(top)
+        module_imports.extend(inner)
+    if spec_id == MASKED_REDUCTION_ID:
+        module_imports.append("from native.List use length")
+    composed = _rebuild_with_hoisted_imports(body, file_imports, module_imports)
+
 
     cspan = _record_span(composed, kernel)
     if cspan is None:

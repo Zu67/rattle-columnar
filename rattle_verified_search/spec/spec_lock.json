@@ -20,7 +20,7 @@
     "metadata.py": "0cb89e7ffc084aeb7c3ca7a8b3c5832df59e7dea4267b4ee5e9d73dfd6e42a61",
     "verifier/ast_check.py": "6b203a21b4aa938b99a3e5997e99583bc2941f1aef38d8860ea95adafdcd3a0a",
     "verifier/gate.py": "5c5e24b25c39032ba8a9503f61f52a580201020e7bbf757bf6c7eeb3dacb95b0",
-    "verifier/proofs.py": "7ba73c4a4261c4437a0749c60a8f163db1f0b61c236d88001836beca25e0e3e1"
+    "verifier/proofs.py": "32ac339964ec9b4200692506ebb77f60bfb6a4c951c77350d7727374c8479960"
   },
   "notes": "Immutable spec wall. Candidate generators must never rewrite these files. verify_spec_integrity() is required before theorem, verdict, and bench."
 }

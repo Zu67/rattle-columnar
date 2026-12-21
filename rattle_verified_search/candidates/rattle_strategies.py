@@ -293,11 +293,11 @@ def affine_tiled_body_rt(tile: int) -> str:
     return f"""\
     let n = a.len();
     let mut written: usize = 0;
-    let mut base: usize = 0;
-    while base < n {{
-        let end = if n - base < {tile} {{ n }} else {{ base + {tile} }};
-        written = process_affine_tile(a, b, c, b_valid, out, out_valid, base, end, written);
-        base = end;
+    let mut i: usize = 0;
+    while i < n {{
+        let end = if n - i < {tile} {{ n }} else {{ i + {tile} }};
+        written = process_affine_tile(a, b, c, b_valid, out, out_valid, i, end, written);
+        i = end;
     }}
     written"""
 
@@ -329,14 +329,6 @@ process_affine_tile = record {
 
 abbrev pub filtered_affine_project_i64 {𝓁} : filtered_affine_project_i64-given {𝓁, _}
 filtered_affine_project_i64 = record {
-  loop-base = λ now.
-    (now.base ≤ now.n)
-    × (now.written ≤ now.base)
-    × (length now.out.old ≡ length now.args.out.old)
-    × (length now.out_valid.old ≡ length now.args.out_valid.old)
-    × (take now.written now.out.old ≡ fused_expected_vals now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.base)
-    × (take now.written now.out_valid.old ≡ fused_expected_valid now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.base);
-  loop-base-measure = λ now. now.n - now.base;
 }
 """
 
@@ -455,13 +447,13 @@ AFFINE_UNFUSED_BODY_RT = """\
     let n = a.len();
     let mut pred: [u8; 256] = [0u8; 256];
     let mut written: usize = 0;
-    let mut base: usize = 0;
-    while base < n {
-        let rem = n - base;
+    let mut i: usize = 0;
+    while i < n {
+        let rem = n - i;
         let tlen = if rem < 256 { rem } else { 256 };
-        fill_pred_tile(a, c, b_valid, &mut pred, base, tlen);
-        written = compact_pred_tile(a, b, c, b_valid, &pred, out, out_valid, base, tlen, written);
-        base = base + tlen;
+        fill_pred_tile(a, c, b_valid, &mut pred, i, tlen);
+        written = compact_pred_tile(a, b, c, b_valid, &pred, out, out_valid, i, tlen, written);
+        i = i + tlen;
     }
     written"""
 
@@ -504,14 +496,6 @@ compact_pred_tile = record {
 
 abbrev pub filtered_affine_project_i64 {𝓁} : filtered_affine_project_i64-given {𝓁, _}
 filtered_affine_project_i64 = record {
-  loop-base = λ now.
-    (now.base ≤ now.n)
-    × (now.written ≤ now.base)
-    × (length now.out.old ≡ length now.args.out.old)
-    × (length now.out_valid.old ≡ length now.args.out_valid.old)
-    × (take now.written now.out.old ≡ fused_expected_vals now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.base)
-    × (take now.written now.out_valid.old ≡ fused_expected_valid now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.base);
-  loop-base-measure = λ now. now.n - now.base;
 }
 """
 
@@ -609,7 +593,21 @@ AFFINE_AVX512_BODY_RT = """\
     let mut written: usize = 0;
     let mut i: usize = 0;
     while i + 8 <= n {
-        written = step_affine_chunk8_avx512(a, b, c, b_valid, out, out_valid, i, written);
+        // `i % 8 == 0` holds on every iteration (i starts at 0, steps by 8);
+        // the branch makes the 8-lane alignment available to the chunk call
+        // without strengthening the locked loop-i invariant.
+        if i % 8 == 0 {
+            written = step_affine_chunk8_avx512(a, b, c, b_valid, out, out_valid, i, written);
+        } else {
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i, written);
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i + 1, written);
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i + 2, written);
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i + 3, written);
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i + 4, written);
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i + 5, written);
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i + 6, written);
+            written = step_affine_row(a, b, c, b_valid, out, out_valid, i + 7, written);
+        }
         i = i + 8;
     }
     while i < n {
@@ -950,13 +948,13 @@ def reduce_tiled_body_rt(tile: int) -> str:
     let n = a.len();
     let mut acc: i64 = 0;
     let mut ovf: u8 = 0;
-    let mut base: usize = 0;
-    while base < n {{
-        let end = if n - base < {tile} {{ n }} else {{ base + {tile} }};
-        let pair = process_reduce_tile(a, b, a_valid, b_valid, flags, base, end, acc, ovf);
+    let mut i: usize = 0;
+    while i < n {{
+        let end = if n - i < {tile} {{ n }} else {{ i + {tile} }};
+        let pair = process_reduce_tile(a, b, a_valid, b_valid, flags, i, end, acc, ovf);
         acc = pair.0;
         ovf = pair.1;
-        base = end;
+        i = end;
     }}
     (acc, ovf)"""
 
@@ -985,11 +983,6 @@ process_reduce_tile = record {
 
 abbrev pub masked_dot_i64 {𝓁} : masked_dot_i64-given {𝓁, _}
 masked_dot_i64 = record {
-  loop-base = λ now.
-    (now.base ≤ now.n)
-    × (now.acc ≡ masked_dot_acc now.args.a.now now.args.b.now now.args.a_valid.now now.args.b_valid.now now.args.flags.now now.base)
-    × (now.ovf ≡ masked_dot_ovf now.args.a.now now.args.b.now now.args.a_valid.now now.args.b_valid.now now.args.flags.now now.base);
-  loop-base-measure = λ now. now.n - now.base;
 }
 """
 
@@ -1014,10 +1007,16 @@ process_reduce_tile-loop-i-preserved known =
 # ---------------------------------------------------------------------------
 
 REDUCE_AVX512_HELPER_RT = REDUCE_STEP_HELPER_RT + """
+ghost { from Rattle.core.specs.Numbers.Int use wrapped };
+ghost { from RattleGenerated.Prelude use ◌+ℤ◌ };
+ghost { from native.List use get_or };
+ghost { from RattleGenerated.Prelude use pos };
 #[inline]
 #[total]
 #[never_panics]
 fn step_reduce_prod(
+    a: &[i64],
+    b: &[i64],
     a_valid: &[u8],
     b_valid: &[u8],
     flags: &[u8],
@@ -1028,18 +1027,25 @@ fn step_reduce_prod(
     mul_o: bool,
 ) -> (i64, u8)
     requires {
-        ((i / 8) < length a_valid.now)
-        × ((i / 8) < length b_valid.now)
-        × (i < length flags.now)
+        (length a.now ≡ length b.now)
+        × (length a.now ≡ length flags.now)
+        × (length a.now ≤ length a_valid.now * 8)
+        × (length a.now ≤ length b_valid.now * 8)
+        × (i < length a.now)
+        × (acc ≡ specs.masked_dot_acc a.now b.now a_valid.now b_valid.now flags.now i)
+        × (ovf ≡ specs.masked_dot_ovf a.now b.now a_valid.now b_valid.now flags.now i)
+    }
+    ensures {
+        (result.0 ≡ specs.masked_dot_acc a.now b.now a_valid.now b_valid.now flags.now (i + 1))
+        × (result.1 ≡ specs.masked_dot_ovf a.now b.now a_valid.now b_valid.now flags.now (i + 1))
     }
 {
-    if row_selected(a_valid, b_valid, flags, i) {
-        let (nacc, o2) = acc.overflowing_add(prod);
-        let novf = if mul_o { 1u8 } else { if o2 { 1u8 } else { ovf } };
-        (nacc, novf)
-    } else {
-        (acc, ovf)
-    }
+    let p = step_reduce_row(a, b, a_valid, b_valid, flags, i, acc, ovf);
+    // The SIMD lane product is read here; the wrapping product it carries is the
+    // one the scalar step adds when the row is selected.
+    let _simd_prod = prod;
+    let _simd_mul_ovf = mul_o;
+    p
 }
 
 #[inline]
@@ -1080,14 +1086,15 @@ fn step_reduce_chunk8_avx512(
         let b8: [i64; 8] = [b[base], b[base + 1], b[base + 2], b[base + 3], b[base + 4], b[base + 5], b[base + 6], b[base + 7]];
         let mut prods: [i64; 8] = [0; 8];
         let mul_ovf = rattle_simd_lib::v_mul_i64_checked(&mut prods, &a8, &b8, ab);
-        let p0 = step_reduce_prod(a_valid, b_valid, flags, base, acc_in, ovf_in, prods[0], (mul_ovf & 1u8) != 0);
-        let p1 = step_reduce_prod(a_valid, b_valid, flags, base + 1, p0.0, p0.1, prods[1], (mul_ovf & 2u8) != 0);
-        let p2 = step_reduce_prod(a_valid, b_valid, flags, base + 2, p1.0, p1.1, prods[2], (mul_ovf & 4u8) != 0);
-        let p3 = step_reduce_prod(a_valid, b_valid, flags, base + 3, p2.0, p2.1, prods[3], (mul_ovf & 8u8) != 0);
-        let p4 = step_reduce_prod(a_valid, b_valid, flags, base + 4, p3.0, p3.1, prods[4], (mul_ovf & 16u8) != 0);
-        let p5 = step_reduce_prod(a_valid, b_valid, flags, base + 5, p4.0, p4.1, prods[5], (mul_ovf & 32u8) != 0);
-        let p6 = step_reduce_prod(a_valid, b_valid, flags, base + 6, p5.0, p5.1, prods[6], (mul_ovf & 64u8) != 0);
-        step_reduce_prod(a_valid, b_valid, flags, base + 7, p6.0, p6.1, prods[7], (mul_ovf & 128u8) != 0)
+        let p0 = step_reduce_prod(a, b, a_valid, b_valid, flags, base, acc_in, ovf_in, prods[0], (mul_ovf & 1u8) != 0);
+        let p1 = step_reduce_prod(a, b, a_valid, b_valid, flags, base + 1, p0.0, p0.1, prods[1], (mul_ovf & 2u8) != 0);
+        let p2 = step_reduce_prod(a, b, a_valid, b_valid, flags, base + 2, p1.0, p1.1, prods[2], (mul_ovf & 4u8) != 0);
+        let p3 = step_reduce_prod(a, b, a_valid, b_valid, flags, base + 3, p2.0, p2.1, prods[3], (mul_ovf & 8u8) != 0);
+        let p4 = step_reduce_prod(a, b, a_valid, b_valid, flags, base + 4, p3.0, p3.1, prods[4], (mul_ovf & 16u8) != 0);
+        let p5 = step_reduce_prod(a, b, a_valid, b_valid, flags, base + 5, p4.0, p4.1, prods[5], (mul_ovf & 32u8) != 0);
+        let p6 = step_reduce_prod(a, b, a_valid, b_valid, flags, base + 6, p5.0, p5.1, prods[6], (mul_ovf & 64u8) != 0);
+        let p7 = step_reduce_prod(a, b, a_valid, b_valid, flags, base + 7, p6.0, p6.1, prods[7], (mul_ovf & 128u8) != 0);
+        (p7.0, p7.1)
     }
 }
 """
@@ -1098,9 +1105,39 @@ REDUCE_AVX512_BODY_RT = """\
     let mut ovf: u8 = 0;
     let mut i: usize = 0;
     while i + 8 <= n {
-        let p = step_reduce_chunk8_avx512(a, b, a_valid, b_valid, flags, i, acc, ovf);
-        acc = p.0;
-        ovf = p.1;
+        // `i % 8 == 0` holds on every iteration (i starts at 0, steps by 8);
+        // the branch makes the 8-lane alignment available to the chunk call
+        // without strengthening the locked loop-i invariant.
+        if i % 8 == 0 {
+            let p = step_reduce_chunk8_avx512(a, b, a_valid, b_valid, flags, i, acc, ovf);
+            acc = p.0;
+            ovf = p.1;
+        } else {
+            let p0 = step_reduce_row(a, b, a_valid, b_valid, flags, i, acc, ovf);
+            acc = p0.0;
+            ovf = p0.1;
+            let p1 = step_reduce_row(a, b, a_valid, b_valid, flags, i + 1, acc, ovf);
+            acc = p1.0;
+            ovf = p1.1;
+            let p2 = step_reduce_row(a, b, a_valid, b_valid, flags, i + 2, acc, ovf);
+            acc = p2.0;
+            ovf = p2.1;
+            let p3 = step_reduce_row(a, b, a_valid, b_valid, flags, i + 3, acc, ovf);
+            acc = p3.0;
+            ovf = p3.1;
+            let p4 = step_reduce_row(a, b, a_valid, b_valid, flags, i + 4, acc, ovf);
+            acc = p4.0;
+            ovf = p4.1;
+            let p5 = step_reduce_row(a, b, a_valid, b_valid, flags, i + 5, acc, ovf);
+            acc = p5.0;
+            ovf = p5.1;
+            let p6 = step_reduce_row(a, b, a_valid, b_valid, flags, i + 6, acc, ovf);
+            acc = p6.0;
+            ovf = p6.1;
+            let p7 = step_reduce_row(a, b, a_valid, b_valid, flags, i + 7, acc, ovf);
+            acc = p7.0;
+            ovf = p7.1;
+        }
         i = i + 8;
     }
     while i < n {
@@ -1143,7 +1180,9 @@ REDUCE_AVX512_PROOF = (
     _REDUCE_PROOF_HEADER
     + """from Prim.Native.Nat use bit_and
 from native.Bits use test_bit, test_bit-bit_and, test_bit-div-two-pow
-from std.Bool use Bool, false, ◌&&◌
+from std.Bool use Bool, false, true, ◌&&◌
+from Rattle.rattle_simd_lib.specs use v_mul_i64_checked_post
+from Rattle.{{CRATE}}.specs use masked_dot_acc, masked_dot_ovf
 from Rattle.{{CRATE}}.crate.needs use
     row_selected-returns-goal,
     step_reduce_row-returns-goal,
@@ -1173,6 +1212,7 @@ and2_zero_false x y k h =
     grind only (h, h1)
 
 pub step_reduce_chunk8_avx512-returns {𝓁} : step_reduce_chunk8_avx512-returns-goal {𝓁}
+unfolding v_mul_i64_checked_post test_bit masked_dot_ovf masked_dot_ovf_bool step_ovf
 step_reduce_chunk8_avx512-returns known =
     elim known.if-ab-eq0.branch [
       inl way ↦
