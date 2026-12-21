@@ -1,0 +1,113 @@
+//! Immutable functional specification (Track 4): overflow-safe filtered affine projection.
+//!
+//!   SELECT (a * 3 + b) AS result FROM data
+//!   WHERE a > 100 AND b IS NOT NULL AND c < 500
+//!
+//! Arrow LSB-first validity bitmap on `b`. Output is compacted in increasing
+//! input order. `out_valid[k] == 1` iff the k-th compacted row's `a*3+b` did
+//! not overflow signed i64 (ANSI checked arithmetic, poisoned-NULL immune:
+//! NULL `b` lanes are excluded by the predicate and cannot raise overflow).
+//!
+//! Level-5 postconditions (exact values, ordering, completeness, validity)
+//! are the LOCKED contract in contract.txt / specs.antt. Candidate generators
+//! receive only read-only metadata and MUST NOT rewrite this file.
+#![never_panics]
+
+ghost { from native.List use get_elem?, take };
+ghost { from std.Path use ◌≡◌ };
+
+/// Arrow LSB-first null validity bitmap lookup.
+/// Bit i is stored at byte (i >> 3), bit position (i & 7).
+#[inline]
+#[total]
+#[never_panics]
+pub fn bitmap_is_valid(bitmap: &[u8], idx: usize) -> bool
+    requires { (idx / 8) < length bitmap.now }
+    ensures {
+        elim (get_elem? bitmap.now (idx / 8)) [
+            Some byte ↦ elim result [
+                true  ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 1
+              | false ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 0
+            ]
+          | None ↦ ⊥
+        ]
+    }
+{
+    let byte = bitmap[idx >> 3];
+    ((byte >> (idx % 8)) % 2) != 0
+}
+
+/// Predicate: a[i] > 100 AND c[i] < 500 AND b IS NOT NULL.
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        bitmap_is_valid(b_valid, i)
+    } else {
+        false
+    }
+}
+
+/// Overflow-safe affine map (a * 3 + b). Returns (wrapping_result, overflowed).
+#[inline]
+#[total]
+#[never_panics]
+fn checked_mul3_add_i64(ai: i64, bi: i64) -> (i64, bool)
+    ensures { specs.checked_mul3_add_post ai bi result.0 result.1 }
+{
+    let (t, o1) = ai.overflowing_mul(3);
+    let (r, o2) = t.overflowing_add(bi);
+    if o1 {
+        (r, true)
+    } else {
+        (r, o2)
+    }
+}
+
+/// Level-5 fused filter + overflow-safe affine project.
+/// Returns the number of compacted output rows written to `out` / `out_valid`.
+#[total]
+#[never_panics]
+pub fn filtered_affine_project_i64(
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    out_valid: &mut [u8],
+) -> usize
+    requires {
+        (length a.now ≡ length b.now)
+        × (length a.now ≡ length c.now)
+        × (length a.now ≤ length out.old)
+        × (length a.now ≤ length b_valid.now * 8)
+        × (length a.now ≤ length out_valid.old)
+    }
+    ensures {
+        (result ≡ length (specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now)))
+        × (length out.new ≡ length out.old)
+        × (length out_valid.new ≡ length out_valid.old)
+        × (take result out.new ≡ specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now))
+        × (take result out_valid.new ≡ specs.fused_expected_valid a.now b.now c.now b_valid.now (length a.now))
+    }
+{
+    let n = a.len();
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        let ci = c[i];
+        if fused_row_matches(ai, ci, b_valid, i) {
+            let pair = checked_mul3_add_i64(ai, b[i]);
+            out[written] = pair.0;
+            out_valid[written] = if pair.1 { 0u8 } else { 1u8 };
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}

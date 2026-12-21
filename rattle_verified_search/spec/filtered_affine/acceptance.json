@@ -1,0 +1,30 @@
+{
+  "spec_id": "filtered_affine_v1",
+  "level": 5,
+  "postconditions": [
+    "exact_output_values",
+    "stable_input_order",
+    "completeness_all_matches",
+    "null_validity_semantics",
+    "overflow_safe_checked_arithmetic"
+  ],
+  "predicate": "a[i] > 100 AND c[i] < 500 AND bitmap_is_valid(b_valid, i)",
+  "projection": "overflowing_mul(a[i], 3) then overflowing_add(b[i])",
+  "self_test": {
+    "a": [50, 101, 200, 150, 101, 120],
+    "b": [10, 5, -100, 7, 0, 8],
+    "c": [0, 499, -10, 500, 0, 10],
+    "b_valid": [39],
+    "expected_count": 3,
+    "expected_out": [308, 500, 368],
+    "expected_valid": [1, 1, 1],
+    "notes": "bv=0x27 = bits 0,1,2,5. Row3 (150) fails c<500; row4 (101) fails b_valid (NULL)."
+  },
+  "overflow_self_test": {
+    "a": [3074457345618258603],
+    "b": [2],
+    "c": [0],
+    "b_valid": [1],
+    "notes": "a > 100, c < 500, b valid, but a*3 overflows i64 so out_valid[0] == 0"
+  }
+}

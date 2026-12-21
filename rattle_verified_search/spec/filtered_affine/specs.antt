@@ -1,0 +1,57 @@
+-- Universal Level-5 AnTT specification for filtered_affine_v1.
+-- Exact compacted values, stable order, completeness, NULL/overflow validity.
+-- Callers (candidate crates) import these unfoldable pub postconditions.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌
+from RattleIntegers.Integer use ltb_ℤ, neg_ℤ
+from RattleGenerated.Prelude use Bool, eqb, false, true, not, pos, ℤ, ◌+ℤ◌, ◌*ℤ◌, ◌&&◌, ◌||◌
+from Rattle.core.specs.Numbers.Int use wrapped
+from native.List use get_or, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use cond
+from std.Path use ◌≡◌
+
+abbrev pub bit_valid_at : List ℕ → ℕ → Bool
+bit_valid_at b_valid i = not (eqb ((get_or b_valid (i / 8) 0 / (2 ^ (i % 8))) % 2) 0)
+
+abbrev pub row_matches_val : ℤ → ℤ → List ℕ → ℕ → Bool
+row_matches_val ai ci b_valid i =
+    ltb_ℤ (pos 100) ai && ltb_ℤ ci (pos 500) && bit_valid_at b_valid i
+
+abbrev pub row_matches : List ℤ → List ℤ → List ℕ → ℕ → Bool
+row_matches a c b_valid i =
+    row_matches_val (get_or a i (pos 0)) (get_or c i (pos 0)) b_valid i
+
+abbrev pub fits_i64 : ℤ → Bool
+fits_i64 x = not (ltb_ℤ x (neg_ℤ (pos (2 ^ 63)))) && ltb_ℤ x (pos (2 ^ 63))
+
+abbrev pub row_proj_val : ℤ → ℤ → ℤ
+row_proj_val ai bi = wrapped 64 (wrapped 64 (ai *ℤ pos 3) +ℤ bi)
+
+abbrev pub row_proj_ovf : ℤ → ℤ → Bool
+row_proj_ovf ai bi =
+    not (fits_i64 (ai *ℤ pos 3)) || not (fits_i64 (wrapped 64 (ai *ℤ pos 3) +ℤ bi))
+
+unfoldable pub checked_mul3_add_post : (ai bi val : ℤ) (ovf : Bool) → Type 0
+checked_mul3_add_post ai bi val ovf =
+    (val ≡ row_proj_val ai bi) × (ovf ≡ row_proj_ovf ai bi)
+
+abbrev pub row_proj : List ℤ → List ℤ → ℕ → ℤ
+row_proj a b i = row_proj_val (get_or a i (pos 0)) (get_or b i (pos 0))
+
+abbrev pub row_valid_byte : List ℤ → List ℤ → ℕ → ℕ
+row_valid_byte a b i = cond (row_proj_ovf (get_or a i (pos 0)) (get_or b i (pos 0))) 0 1
+
+abbrev pub fused_expected_vals : List ℤ → List ℤ → List ℤ → List ℕ → ℕ → List ℤ
+fused_expected_vals a b c b_valid zero = []
+fused_expected_vals a b c b_valid (suc i) =
+    cond (row_matches a c b_valid i)
+         (fused_expected_vals a b c b_valid i ++ (row_proj a b i ∷ []))
+         (fused_expected_vals a b c b_valid i)
+
+abbrev pub fused_expected_valid : List ℤ → List ℤ → List ℤ → List ℕ → ℕ → List ℕ
+fused_expected_valid a b c b_valid zero = []
+fused_expected_valid a b c b_valid (suc i) =
+    cond (row_matches a c b_valid i)
+         (fused_expected_valid a b c b_valid i ++ (row_valid_byte a b i ∷ []))
+         (fused_expected_valid a b c b_valid i)
