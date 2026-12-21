@@ -1,0 +1,32 @@
+-- Zero-assembly composition specification for rattle_simd_compress + rattle_simd_lib.
+-- Imports ONLY public specs from rattle_simd_lib and rattle_simd_compress — ZERO RattleAssembly!
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use ltb_ℤ, ℤ
+from native.Bits use test_bit
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List
+from std.Path use ◌≡◌
+from Rattle.rattle_simd_lib.specs use lane_z, pack_mask8
+from Rattle.rattle_simd_compress.specs use
+    bits_prefix, filter_bits, filter_lanes, mask_suffix_zero,
+    popcount8_spec, prefix_n, suffix_zero
+
+-- Exact 8-bit SQL 3VL selection mask for (pred_col > thresh AND pred_valid).
+abbrev pub filter_sel_mask : List ℤ → List ℤ → ℕ → ℕ
+filter_sel_mask pred_col thresh pred_valid =
+    pack_mask8 (λ k. ltb_ℤ (lane_z thresh k) (lane_z pred_col k) && test_bit pred_valid k)
+
+-- End-to-end nullable 8-lane Filter tile postcondition (shared by i64 and i32).
+unfoldable pub filter_nullable_tile_post
+    : List ℤ → ℕ → List ℤ → List ℤ → ℕ
+    → List ℤ → ℕ → ℕ → Type 0
+filter_nullable_tile_post vals vals_valid pred_col thresh pred_valid out_vals count out_valid =
+    let sel = filter_sel_mask pred_col thresh pred_valid in
+    (count ≡ popcount8_spec sel)
+    × (count ≤ 8)
+    × (prefix_n out_vals count ≡ filter_lanes vals sel)
+    × suffix_zero out_vals count
+    × (out_valid < 256)
+    × (bits_prefix out_valid count ≡ filter_bits vals_valid sel)
+    × mask_suffix_zero out_valid count

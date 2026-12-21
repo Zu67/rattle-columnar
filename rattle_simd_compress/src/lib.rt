@@ -1,0 +1,207 @@
+//! rattle_simd_compress: Pre-proved 8-lane AVX-512 compaction library (Milestone G2-A).
+//!
+//! Additive companion crate to frozen G1 rattle_simd_lib@48173096.
+//! Shared 8-Lane Nullable Tile Contract (K = 8):
+//!   - i64 tile: (vals: [i64; 8], valid_mask: u8)
+//!   - i32 tile: (vals: [i32; 8], valid_mask: u8)
+//!   - mask:     u8 (LSB-first lane bits 0..7)
+//!
+//! Every primitive is #[total] #[never_panics] and proved once against universal
+//! compaction unfoldable pub AnTT postconditions in specs/Lib.antt, so callers
+//! can compose Filter pipelines with zero per-query assembly proofs.
+
+#![never_panics]
+
+ghost { from RattleAssembly.Mnemonics use and, at, imm, k1, kmovq, machine_code, pext, popcnt, rax, rdi, rdx, ret, rsi, vmovdqu32, vmovdqu64, vpcompressd, vpcompressq, vzeroupper, ymm0, ymm1, zmm0, zmm1 };
+ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌ };
+ghost { from native.Bits use test_bit };
+ghost { from std.Bool use cond };
+ghost { from std.List use [], ◌++◌, ◌∷◌ };
+ghost { from std.Path use ◌≡◌ };
+
+#[total]
+#[never_panics]
+fn compress_step_i64(out: &mut [i64; 8], a: &[i64; 8], mask: u8, i: usize, cnt: usize) -> usize
+    requires { (i < 8) × (cnt ≤ i) × specs.suffix_zero out.old cnt }
+    ensures {
+        (result ≡ cnt + cond (test_bit mask i) 1 0)
+        × (result ≤ i + 1)
+        × (specs.prefix_n out.new result ≡ specs.prefix_n out.old cnt ++ cond (test_bit mask i) (specs.lane_z a.now i ∷ []) [])
+        × specs.suffix_zero out.new result
+    }
+{
+    if (mask & (1u8 << i)) != 0 {
+        out[cnt] = a[i];
+        cnt + 1
+    } else {
+        cnt
+    }
+}
+
+#[total]
+#[never_panics]
+fn compress_step_i32(out: &mut [i32; 8], a: &[i32; 8], mask: u8, i: usize, cnt: usize) -> usize
+    requires { (i < 8) × (cnt ≤ i) × specs.suffix_zero out.old cnt }
+    ensures {
+        (result ≡ cnt + cond (test_bit mask i) 1 0)
+        × (result ≤ i + 1)
+        × (specs.prefix_n out.new result ≡ specs.prefix_n out.old cnt ++ cond (test_bit mask i) (specs.lane_z a.now i ∷ []) [])
+        × specs.suffix_zero out.new result
+    }
+{
+    if (mask & (1u8 << i)) != 0 {
+        out[cnt] = a[i];
+        cnt + 1
+    } else {
+        cnt
+    }
+}
+
+#[total]
+#[never_panics]
+fn compress_mask_step(valid_mask: u8, sel_mask: u8, i: usize, res: u8, cnt: usize) -> (u8, usize)
+    requires { (i < 8) × (cnt ≤ i) × specs.mask_suffix_zero res cnt }
+    ensures {
+        (result.1 ≡ cnt + cond (test_bit sel_mask i) 1 0)
+        × (result.1 ≤ i + 1)
+        × (specs.bits_prefix result.0 result.1 ≡ specs.bits_prefix res cnt ++ cond (test_bit sel_mask i) (test_bit valid_mask i ∷ []) [])
+        × specs.mask_suffix_zero result.0 result.1
+    }
+{
+    if (sel_mask & (1u8 << i)) != 0 {
+        let bit = if (valid_mask & (1u8 << i)) != 0 { 1u8 << cnt } else { 0u8 };
+        (res | bit, cnt + 1)
+    } else {
+        (res, cnt)
+    }
+}
+
+// ============================================================================
+// Public Verified Primitives
+// ============================================================================
+
+/// Exact 8-bit popcount returning usize (0..=8) for direct slice indexing.
+#[total]
+#[never_panics]
+pub asm fn popcount8(mask: u8) -> usize
+    ensures { specs.popcount8_post mask result }
+    for "x86-64-v3" {
+        machine_code [
+            and rdi (imm 255),
+            popcnt rax rdi,
+            ret
+        ]
+    }
+{
+    (((mask & 1) != 0) as usize)
+        + (((mask & 2) != 0) as usize)
+        + (((mask & 4) != 0) as usize)
+        + (((mask & 8) != 0) as usize)
+        + (((mask & 16) != 0) as usize)
+        + (((mask & 32) != 0) as usize)
+        + (((mask & 64) != 0) as usize)
+        + (((mask & 128) != 0) as usize)
+}
+
+/// Verified 8-lane i64 compaction via AVX-512 vpcompressq{z} + hardware popcnt.
+/// Writes the selected lanes in original order to out[0..count], zeroes out[count..8],
+/// and returns count = popcount8(mask) <= 8.
+#[total]
+#[never_panics]
+pub asm fn v_compress_i64(out: &mut [i64; 8], a: &[i64; 8], mask: u8) -> usize
+    ensures { specs.v_compress_post a.now mask out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            and rdx (imm 255),
+            kmovq k1 rdx,
+            vmovdqu64 zmm0 (at rsi 0),
+            vpcompressq zmm1 k1 zmm0,
+            vmovdqu64 (at rdi 0) zmm1,
+            popcnt rax rdx,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+    out[3] = 0;
+    out[4] = 0;
+    out[5] = 0;
+    out[6] = 0;
+    out[7] = 0;
+    let c0 = compress_step_i64(out, a, mask, 0, 0);
+    let c1 = compress_step_i64(out, a, mask, 1, c0);
+    let c2 = compress_step_i64(out, a, mask, 2, c1);
+    let c3 = compress_step_i64(out, a, mask, 3, c2);
+    let c4 = compress_step_i64(out, a, mask, 4, c3);
+    let c5 = compress_step_i64(out, a, mask, 5, c4);
+    let c6 = compress_step_i64(out, a, mask, 6, c5);
+    compress_step_i64(out, a, mask, 7, c6)
+}
+
+/// Verified 8-lane i32 compaction via AVX-512 vpcompressd{z} (ymm load/store) + hardware popcnt.
+/// Writes the selected lanes in original order to out[0..count], zeroes out[count..8],
+/// and returns count = popcount8(mask) <= 8.
+#[total]
+#[never_panics]
+pub asm fn v_compress_i32(out: &mut [i32; 8], a: &[i32; 8], mask: u8) -> usize
+    ensures { specs.v_compress_post a.now mask out.new result }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            and rdx (imm 255),
+            kmovq k1 rdx,
+            vmovdqu32 ymm0 (at rsi 0),
+            vpcompressd zmm1 k1 zmm0,
+            vmovdqu32 (at rdi 0) ymm1,
+            popcnt rax rdx,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+    out[3] = 0;
+    out[4] = 0;
+    out[5] = 0;
+    out[6] = 0;
+    out[7] = 0;
+    let c0 = compress_step_i32(out, a, mask, 0, 0);
+    let c1 = compress_step_i32(out, a, mask, 1, c0);
+    let c2 = compress_step_i32(out, a, mask, 2, c1);
+    let c3 = compress_step_i32(out, a, mask, 3, c2);
+    let c4 = compress_step_i32(out, a, mask, 4, c3);
+    let c5 = compress_step_i32(out, a, mask, 5, c4);
+    let c6 = compress_step_i32(out, a, mask, 6, c5);
+    compress_step_i32(out, a, mask, 7, c6)
+}
+
+/// Verified 8-bit validity-bitmap compaction via BMI2 pext.
+/// Packs the bits of valid_mask at positions where sel_mask is 1 into the lowest
+/// popcount8(sel_mask) bits of the returned u8 (LSB-first), zeroing upper bits.
+#[total]
+#[never_panics]
+pub asm fn v_compress_mask(valid_mask: u8, sel_mask: u8) -> u8
+    ensures { specs.v_compress_mask_post valid_mask sel_mask result }
+    for "x86-64-v3" {
+        machine_code [
+            and rdi (imm 255),
+            and rsi (imm 255),
+            pext rax rdi rsi,
+            ret
+        ]
+    }
+{
+    let (r0, c0) = compress_mask_step(valid_mask, sel_mask, 0, 0, 0);
+    let (r1, c1) = compress_mask_step(valid_mask, sel_mask, 1, r0, c0);
+    let (r2, c2) = compress_mask_step(valid_mask, sel_mask, 2, r1, c1);
+    let (r3, c3) = compress_mask_step(valid_mask, sel_mask, 3, r2, c2);
+    let (r4, c4) = compress_mask_step(valid_mask, sel_mask, 4, r3, c3);
+    let (r5, c5) = compress_mask_step(valid_mask, sel_mask, 5, r4, c4);
+    let (r6, c6) = compress_mask_step(valid_mask, sel_mask, 6, r5, c5);
+    let (r7, _c7) = compress_mask_step(valid_mask, sel_mask, 7, r6, c6);
+    r7
+}

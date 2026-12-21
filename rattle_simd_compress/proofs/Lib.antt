@@ -1,0 +1,969 @@
+-- Complete formal AnTT proofs for rattle_simd_compress (Milestone G2-A).
+-- Zero axiom / admit / sorry / postulate / unsafe / trusted.
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use ThisTarget, pos, ℤ
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.rattle_simd_compress.crate.assembly as assembly
+from Rattle.rattle_simd_compress.crate.needs use
+    compress_step_i64-returns-goal,
+    compress_step_i32-returns-goal,
+    compress_mask_step-returns-goal,
+    popcount8-returns-goal,
+    v_compress_i64-compress_step_i64-c0-requires-goal,
+    v_compress_i64-returns-goal,
+    v_compress_i32-compress_step_i32-c0-requires-goal,
+    v_compress_i32-returns-goal,
+    v_compress_mask-compress_mask_step-r0-requires-goal,
+    v_compress_mask-returns-goal
+from Rattle.rattle_simd_compress.specs use
+    bits_prefix, bits_prefix_from, filter_bits, filter_bits_from,
+    filter_lanes, filter_lanes_from, lane_z, mask_suffix_zero,
+    popcount8_post, popcount8_spec, prefix_n, prefix_n_from, suffix_zero,
+    v_compress_mask_post, v_compress_post
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleAssembly.Body use IsValid, signed
+from RattleAssembly.Proofs.Filling use fills, unfilled
+from RattleAssembly.Proofs.Lanes use lane-joined, lane-lt
+from RattleAssembly.Proofs.Running use begin, within
+from RattleAssembly.Scalar use extracted, ones
+from RattleAssembly.State use Size, bits, lane, size32, size64
+from RattleAssembly.Wide use has_bit, selected
+from RattleIntegers.Integer use ltb_ℤ, modulo, neg_ℤ
+from RattleIntegers.Proofs.Modulo use modulo-lt
+from native.Bits use
+    bit_and-le_right, bit_and-two-pow, digit_laws, eq_of_test_bit-eq, test_bit, test_bit-bit_and,
+    test_bit-bit_or, test_bit-mod-two-pow, test_bit-two-pow, test_bit-two-pow-sub-one,
+    test_bit_of_lt-two-pow, two-pow-le-two-pow
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from native.Nat use
+    add-mul-div_left, add-mul-mod_self_left, div-div-eq-div-mul, div-eq_of_lt,
+    mod-eq_of_lt, one-le-pow, pow-add
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ============================================================================
+-- List & 8-lane array helpers
+-- ============================================================================
+
+get_or_of_some {ℓ} : {A : Type ℓ} → (l : List A) → (i : ℕ) → (x d : A)
+    → get_elem? l i ≡ some x → get_or l i d ≡ x
+get_or_of_some [] i x d h = grind only (h)
+get_or_of_some (a ∷ xs) zero x d h = grind only (h)
+get_or_of_some (a ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+by_lane8 : {P : ℕ → Type 0} → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → P 6 → P 7 → (k : ℕ) → k < 8 → P k
+by_lane8 p0 _ _ _ _ _ _ _ zero _ = p0
+by_lane8 _ p1 _ _ _ _ _ _ (suc zero) _ = p1
+by_lane8 _ _ p2 _ _ _ _ _ (suc (suc zero)) _ = p2
+by_lane8 _ _ _ p3 _ _ _ _ (suc (suc (suc zero))) _ = p3
+by_lane8 _ _ _ _ p4 _ _ _ (suc (suc (suc (suc zero)))) _ = p4
+by_lane8 _ _ _ _ _ p5 _ _ (suc (suc (suc (suc (suc zero))))) _ = p5
+by_lane8 _ _ _ _ _ _ p6 _ (suc (suc (suc (suc (suc (suc zero)))))) _ = p6
+by_lane8 _ _ _ _ _ _ _ p7 (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = p7
+by_lane8 _ _ _ _ _ _ _ _ (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) h = absurd (omega h)
+
+abbrev tab8 : (ℕ → ℤ) → List ℤ
+tab8 f = f 0 ∷ f 1 ∷ f 2 ∷ f 3 ∷ f 4 ∷ f 5 ∷ f 6 ∷ f 7 ∷ []
+
+get_or_tab8 : (f : ℕ → ℤ) (k : ℕ) → k < 8 → get_or (tab8 f) k (pos 0) ≡ f k
+get_or_tab8 f = by_lane8 refl refl refl refl refl refl refl refl
+
+list8_ext : (xs ys : List ℤ) → length xs ≡ 8 → length ys ≡ 8
+    → ((k : ℕ) → k < 8 → get_or xs k (pos 0) ≡ get_or ys k (pos 0))
+    → xs ≡ ys
+list8_ext (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ [])
+          (y0 ∷ y1 ∷ y2 ∷ y3 ∷ y4 ∷ y5 ∷ y6 ∷ y7 ∷ []) _ _ h =
+    rw (h 0 omega, h 1 omega, h 2 omega, h 3 omega, h 4 omega, h 5 omega, h 6 omega, h 7 omega) refl
+list8_ext _ _ hx hy _ = absurd (omega (hx, hy))
+
+abbrev set8 : {A : Type 0} → List A → A → A → A → A → A → A → A → A → List A
+set8 l v0 v1 v2 v3 v4 v5 v6 v7 =
+    set (set (set (set (set (set (set (set l 0 v0) 1 v1) 2 v2) 3 v3) 4 v4) 5 v5) 6 v6) 7 v7
+
+set8_zero_lane : (l : List ℤ) → length l ≡ 8 → (k : ℕ) → k < 8
+    → get_or (set8 l (pos 0) (pos 0) (pos 0) (pos 0) (pos 0) (pos 0) (pos 0) (pos 0)) k (pos 0) ≡ pos 0
+set8_zero_lane l hl =
+    by_lane8
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+      (grind only (get_or-set-ne, get_or-set_same, length-set, hl))
+
+test_bit_zero_val : (k : ℕ) → test_bit 0 k ≡ false
+test_bit_zero_val k = test_bit_of_lt-two-pow 0 0 k omega omega
+
+get_or_prefix_n_from : (xs : List ℤ) (n first k : ℕ) → k < n
+    → get_or (prefix_n_from xs n first) k (pos 0) ≡ lane_z xs (first + k)
+unfolding prefix_n_from
+get_or_prefix_n_from _ zero _ _ hk = absurd (omega hk)
+get_or_prefix_n_from xs (suc n) first zero _ = ap (lane_z xs) omega
+get_or_prefix_n_from xs (suc n) first (suc k) hk =
+    get_or_prefix_n_from xs n (suc first) k omega ∙ ap (lane_z xs) omega
+
+prefix_n_from_cong : (xs ys : List ℤ) (n first : ℕ)
+    → ((k : ℕ) → k < n → lane_z xs (first + k) ≡ lane_z ys (first + k))
+    → prefix_n_from xs n first ≡ prefix_n_from ys n first
+unfolding prefix_n_from
+prefix_n_from_cong _ _ zero _ _ = refl
+prefix_n_from_cong xs ys (suc n) first h =
+    let z : first + 0 ≡ first = omega in
+    let h0 : lane_z xs first ≡ lane_z ys first =
+      sym (ap (lane_z xs) z) ∙ h 0 omega ∙ ap (lane_z ys) z in
+    rw (h0, prefix_n_from_cong xs ys n (suc first) λ k hk.
+        let e : suc first + k ≡ first + suc k = omega in
+        ap (lane_z xs) e ∙ h (suc k) omega ∙ sym (ap (lane_z ys) e)) refl
+
+prefix_n_from_snoc : (xs : List ℤ) (n first : ℕ)
+    → prefix_n_from xs (suc n) first ≡ prefix_n_from xs n first ++ (lane_z xs (first + n) ∷ [])
+unfolding prefix_n_from
+prefix_n_from_snoc xs zero first = ap (λ m. lane_z xs m ∷ []) omega
+prefix_n_from_snoc xs (suc n) first =
+    rw (prefix_n_from_snoc xs n (suc first))
+      (ap (λ m. lane_z xs first ∷ prefix_n_from xs n (suc first) ++ (lane_z xs m ∷ [])) omega)
+
+get_or_bits_prefix_from : (m n first k : ℕ) → k < n
+    → get_or (bits_prefix_from m n first) k false ≡ test_bit m (first + k)
+unfolding bits_prefix_from
+get_or_bits_prefix_from _ zero _ _ hk = absurd (omega hk)
+get_or_bits_prefix_from m (suc n) first zero _ = ap (test_bit m) omega
+get_or_bits_prefix_from m (suc n) first (suc k) hk =
+    get_or_bits_prefix_from m n (suc first) k omega ∙ ap (test_bit m) omega
+
+bits_prefix_from_cong : (m1 m2 n first : ℕ)
+    → ((k : ℕ) → k < n → test_bit m1 (first + k) ≡ test_bit m2 (first + k))
+    → bits_prefix_from m1 n first ≡ bits_prefix_from m2 n first
+unfolding bits_prefix_from
+bits_prefix_from_cong _ _ zero _ _ = refl
+bits_prefix_from_cong m1 m2 (suc n) first h =
+    let z : first + 0 ≡ first = omega in
+    let h0 : test_bit m1 first ≡ test_bit m2 first =
+      sym (ap (test_bit m1) z) ∙ h 0 omega ∙ ap (test_bit m2) z in
+    rw (h0, bits_prefix_from_cong m1 m2 n (suc first) λ k hk.
+        let e : suc first + k ≡ first + suc k = omega in
+        ap (test_bit m1) e ∙ h (suc k) omega ∙ sym (ap (test_bit m2) e)) refl
+
+bits_prefix_from_snoc : (m n first : ℕ)
+    → bits_prefix_from m (suc n) first ≡ bits_prefix_from m n first ++ (test_bit m (first + n) ∷ [])
+unfolding bits_prefix_from
+bits_prefix_from_snoc m zero first = ap (λ j. test_bit m j ∷ []) omega
+bits_prefix_from_snoc m (suc n) first =
+    rw (bits_prefix_from_snoc m n (suc first))
+      (ap (λ j. test_bit m first ∷ bits_prefix_from m n (suc first) ++ (test_bit m j ∷ [])) omega)
+
+append_nil : {A : Type 0} (xs : List A) → xs ++ [] ≡ xs
+append_nil [] = refl
+append_nil (x ∷ xs) = ap (λ t. x ∷ t) (append_nil xs)
+
+cond_append : {A : Type 0} (b : Bool) (x : A) (l1 l2 : List A)
+    → cond b (x ∷ (l1 ++ l2)) (l1 ++ l2) ≡ cond b (x ∷ l1) l1 ++ l2
+cond_append true _ _ _ = refl
+cond_append false _ _ _ = refl
+
+filter_lanes_from_add : (xs : List ℤ) (m a b first : ℕ)
+    → filter_lanes_from xs m (a + b) first
+      ≡ filter_lanes_from xs m a first ++ filter_lanes_from xs m b (first + a)
+unfolding filter_lanes_from
+filter_lanes_from_add xs m zero b first =
+    let eb : 0 + b ≡ b = omega in
+    let ef : first + 0 ≡ first = omega in
+    rw (eb, ef) refl
+filter_lanes_from_add xs m (suc a) b first =
+    let es : suc a + b ≡ suc (a + b) = omega in
+    let heq : suc first + a ≡ first + suc a = omega in
+    rw es
+      (rw (filter_lanes_from_add xs m a b (suc first), ap (filter_lanes_from xs m b) heq)
+        (cond_append (test_bit m first) (lane_z xs first)
+          (filter_lanes_from xs m a (suc first)) (filter_lanes_from xs m b (first + suc a))))
+
+filter_lanes_step : (xs : List ℤ) (m n : ℕ)
+    → filter_lanes_from xs m (n + 1) 0
+      ≡ filter_lanes_from xs m n 0 ++ cond (test_bit m n) (lane_z xs n ∷ []) []
+filter_lanes_step xs m n =
+    filter_lanes_from_add xs m n 1 0
+    ∙ ap (λ t. filter_lanes_from xs m n 0 ++ t)
+        (unfold filter_lanes_from in ap (λ j. cond (test_bit m j) (lane_z xs j ∷ []) []) omega)
+
+filter_bits_from_add : (valid sel a b first : ℕ)
+    → filter_bits_from valid sel (a + b) first
+      ≡ filter_bits_from valid sel a first ++ filter_bits_from valid sel b (first + a)
+unfolding filter_bits_from
+filter_bits_from_add valid sel zero b first =
+    let eb : 0 + b ≡ b = omega in
+    let ef : first + 0 ≡ first = omega in
+    rw (eb, ef) refl
+filter_bits_from_add valid sel (suc a) b first =
+    let es : suc a + b ≡ suc (a + b) = omega in
+    let heq : suc first + a ≡ first + suc a = omega in
+    rw es
+      (rw (filter_bits_from_add valid sel a b (suc first), ap (filter_bits_from valid sel b) heq)
+        (cond_append (test_bit sel first) (test_bit valid first)
+          (filter_bits_from valid sel a (suc first)) (filter_bits_from valid sel b (first + suc a))))
+
+filter_bits_step : (valid sel n : ℕ)
+    → filter_bits_from valid sel (n + 1) 0
+      ≡ filter_bits_from valid sel n 0 ++ cond (test_bit sel n) (test_bit valid n ∷ []) []
+filter_bits_step valid sel n =
+    filter_bits_from_add valid sel n 1 0
+    ∙ ap (λ t. filter_bits_from valid sel n 0 ++ t)
+        (unfold filter_bits_from in ap (λ j. cond (test_bit sel j) (test_bit valid j ∷ []) []) omega)
+
+-- ============================================================================
+-- Bit / popcount / selected / extracted bridge lemmas
+-- ============================================================================
+
+has_bit_eq_test_bit : (m k : ℕ) → has_bit m k ≡ test_bit m k
+unfolding test_bit
+has_bit_eq_test_bit m k = refl
+
+bit_and_255_of_low8 : (r m : ℕ) → m < 256 → r % 256 ≡ m → bit_and r 255 ≡ m
+bit_and_255_of_low8 r m hm h =
+    eq_of_test_bit-eq (bit_and r 255) m
+      (λ k.
+        rw (test_bit-bit_and r 255 k, test_bit-two-pow-sub-one 8 k)
+          (elim (ltb_cases k 8) [
+          | inl hk ↦
+              rw (sym h, test_bit-mod-two-pow 8 r k) (grind_qf only (hk))
+          | inr hge ↦
+              rw (test_bit_of_lt-two-pow 8 m k hm hge) (grind_qf only (hge))
+          ]))
+  where
+    ltb_cases : (x y : ℕ) → (x < y) ⊎ (y ≤ x)
+    ltb_cases x y = grind
+
+ones_zero : (w : ℕ) → ones w 0 ≡ 0
+unfolding ones
+ones_zero zero = refl
+ones_zero (suc w) = rw (ones_zero w) refl
+
+ones_64_of_lt_256 : (m : ℕ) → m < 256 → ones 64 m ≡ popcount8_spec m
+unfolding ones
+ones_64_of_lt_256 m hm =
+    let z : m / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 ≡ 0 = omega in
+    rw (z, ones_zero 56) (unfold test_bit in grind_qf only (hm))
+
+abbrev popcount_from : ℕ → ℕ → ℕ → ℕ
+popcount_from _ zero _ = 0
+popcount_from m (suc c) first = cond (test_bit m first) 1 0 + popcount_from m c (suc first)
+
+length_filter_lanes_from : (xs : List ℤ) (m c first : ℕ)
+    → length (filter_lanes_from xs m c first) ≡ popcount_from m c first
+unfolding filter_lanes_from
+length_filter_lanes_from _ _ zero _ = refl
+length_filter_lanes_from xs m (suc c) first =
+    rw (← length_filter_lanes_from xs m c (suc first)) grind_qf
+
+length_filter_lanes : (xs : List ℤ) (m : ℕ) → length (filter_lanes xs m) ≡ popcount8_spec m
+length_filter_lanes xs m =
+    length_filter_lanes_from xs m 8 0 ∙ grind_qf
+
+length_filter_bits_from : (valid sel c first : ℕ)
+    → length (filter_bits_from valid sel c first) ≡ popcount_from sel c first
+unfolding filter_bits_from
+length_filter_bits_from _ _ zero _ = refl
+length_filter_bits_from valid sel (suc c) first =
+    rw (← length_filter_bits_from valid sel c (suc first)) grind_qf
+
+length_filter_bits : (valid sel : ℕ) → length (filter_bits valid sel) ≡ popcount8_spec sel
+length_filter_bits valid sel =
+    length_filter_bits_from valid sel 8 0 ∙ grind_qf
+
+get_or_ge_len : {A : Type 0} (xs : List A) (k : ℕ) (d : A) → length xs ≤ k → get_or xs k d ≡ d
+get_or_ge_len [] _ _ _ = refl
+get_or_ge_len (_ ∷ _) zero _ h = absurd (omega h)
+get_or_ge_len (_ ∷ xs) (suc k) d h = get_or_ge_len xs k d omega
+
+prefix_n_of_same : (out target : List ℤ) (n : ℕ)
+    → length target ≡ n
+    → ((k : ℕ) → k < n → lane_z out k ≡ get_or target k (pos 0))
+    → prefix_n out n ≡ target
+unfolding prefix_n_from
+prefix_n_of_same out target n hlen hlane =
+    go target n 0 (sym hlen) (λ k hk. let z : 0 + k ≡ k = omega in ap (lane_z out) z ∙ hlane k hk)
+  where
+    go : (ys : List ℤ) (c f : ℕ) → c ≡ length ys
+        → ((k : ℕ) → k < c → lane_z out (f + k) ≡ get_or ys k (pos 0))
+        → prefix_n_from out c f ≡ ys
+    go [] zero _ _ _ = refl
+    go [] (suc _) _ hc _ = absurd (omega hc)
+    go (_ ∷ _) zero _ hc _ = absurd (omega hc)
+    go (y ∷ ys) (suc c) f hc hl =
+        let z : f + 0 ≡ f = omega in
+        let h0 : lane_z out f ≡ y = sym (ap (lane_z out) z) ∙ hl 0 omega in
+        rw (h0, go ys c (suc f) omega (λ k hk. let e : suc f + k ≡ f + suc k = omega in ap (lane_z out) e ∙ hl (suc k) omega)) refl
+
+bits_prefix_of_same : (res : ℕ) (target : List Bool) (n : ℕ)
+    → length target ≡ n
+    → ((k : ℕ) → k < n → test_bit res k ≡ get_or target k false)
+    → bits_prefix res n ≡ target
+unfolding bits_prefix_from
+bits_prefix_of_same res target n hlen hbit =
+    go target n 0 (sym hlen) (λ k hk. let z : 0 + k ≡ k = omega in ap (test_bit res) z ∙ hbit k hk)
+  where
+    go : (ys : List Bool) (c f : ℕ) → c ≡ length ys
+        → ((k : ℕ) → k < c → test_bit res (f + k) ≡ get_or ys k false)
+        → bits_prefix_from res c f ≡ ys
+    go [] zero _ _ _ = refl
+    go [] (suc _) _ hc _ = absurd (omega hc)
+    go (_ ∷ _) zero _ hc _ = absurd (omega hc)
+    go (y ∷ ys) (suc c) f hc hl =
+        let z : f + 0 ≡ f = omega in
+        let h0 : test_bit res f ≡ y = sym (ap (test_bit res) z) ∙ hl 0 omega in
+        rw (h0, go ys c (suc f) omega (λ k hk. let e : suc f + k ≡ f + suc k = omega in ap (test_bit res) e ∙ hl (suc k) omega)) refl
+
+-- Lane-wise semantics of AVX-512 Wide.selected (generic over size32 and size64!)
+lane_zero_vec : (s : Size) (k : ℕ) → lane s k 0 ≡ 0
+unfolding lane
+lane_zero_vec s k =
+    let p : 0 < 2 ^ (bits s * k) = one-le-pow (bits s * k) 2 omega in
+    let q : 0 < 2 ^ bits s = one-le-pow (bits s) 2 omega in
+    rw (div-eq_of_lt p) (mod-eq_of_lt q)
+
+lane_cons_zero : (s : Size) (v0 rest : ℕ) → v0 < 2 ^ bits s
+    → lane s 0 (v0 + 2 ^ bits s * rest) ≡ v0
+unfolding lane
+lane_cons_zero s v0 rest hv =
+    let z : bits s * 0 ≡ 0 = omega in
+    let d1 : (v0 + 2 ^ bits s * rest) / 1 ≡ v0 + 2 ^ bits s * rest = omega in
+    rw (z, ap (λ n. n % 2 ^ bits s) d1, add-mul-mod_self_left) (mod-eq_of_lt hv)
+
+lane_cons_suc : (s : Size) (j v0 rest : ℕ) → v0 < 2 ^ bits s
+    → lane s (suc j) (v0 + 2 ^ bits s * rest) ≡ lane s j rest
+unfolding lane
+lane_cons_suc s j v0 rest hv =
+    let p : 0 < 2 ^ bits s = one-le-pow (bits s) 2 omega in
+    let hm : bits s * suc j ≡ bits s + bits s * j = omega in
+    let sc : 2 ^ (bits s * suc j) ≡ 2 ^ bits s * 2 ^ (bits s * j) =
+      rw (ap (λ n. 2 ^ n) hm) (pow-add 2 (bits s) (bits s * j)) in
+    let d1 : (v0 + 2 ^ bits s * rest) / 2 ^ bits s ≡ rest =
+      omega (add-mul-div_left v0 rest {y = 2 ^ bits s} p, div-eq_of_lt hv) in
+    rw (sc, sym (div-div-eq-div-mul (v0 + 2 ^ bits s * rest) (2 ^ bits s) (2 ^ (bits s * j))), d1) refl
+
+lane_selected : (s : Size) (c first mask vec : ℕ) (xs : List ℤ) (k : ℕ)
+    → ((i : ℕ) → i < c → lane s (first + i) vec ≡ modulo (lane_z xs (first + i)) (2 ^ bits s))
+    → lane s k (selected s c first mask vec)
+      ≡ modulo (get_or (filter_lanes_from xs mask c first) k (pos 0)) (2 ^ bits s)
+unfolding selected filter_lanes_from
+lane_selected s zero first mask vec xs k _ =
+    lane_zero_vec s k ∙ sym (mod-eq_of_lt (one-le-pow (bits s) 2 omega))
+lane_selected s (suc c) first mask vec xs k hvec =
+    let ih : (j : ℕ) → lane s j (selected s c (suc first) mask vec)
+             ≡ modulo (get_or (filter_lanes_from xs mask c (suc first)) j (pos 0)) (2 ^ bits s) =
+      λ j. lane_selected s c (suc first) mask vec xs j
+             (λ i hi. let e : suc first + i ≡ first + suc i = omega in
+               ap (λ m. lane s m vec) e ∙ hvec (suc i) omega ∙ sym (ap (λ m. modulo (lane_z xs m) (2 ^ bits s)) e)) in
+    rw (has_bit_eq_test_bit mask first) (go ih (test_bit mask first) k)
+  where
+    go : ((j : ℕ) → lane s j (selected s c (suc first) mask vec)
+             ≡ modulo (get_or (filter_lanes_from xs mask c (suc first)) j (pos 0)) (2 ^ bits s))
+        → (b : Bool) (j : ℕ)
+        → lane s j (cond b (lane s first vec + 2 ^ bits s * selected s c (suc first) mask vec)
+                           (selected s c (suc first) mask vec))
+          ≡ modulo (get_or (cond b (lane_z xs first ∷ filter_lanes_from xs mask c (suc first))
+                                   (filter_lanes_from xs mask c (suc first))) j (pos 0)) (2 ^ bits s)
+    go ih false j = ih j
+    go _ true zero =
+        let z : first + 0 ≡ first = omega in
+        lane_cons_zero s (lane s first vec) (selected s c (suc first) mask vec) (lane-lt s first vec)
+        ∙ sym (ap (λ m. lane s m vec) z) ∙ hvec 0 omega ∙ ap (λ m. modulo (lane_z xs m) (2 ^ bits s)) z
+    go ih true (suc j) =
+        lane_cons_suc s j (lane s first vec) (selected s c (suc first) mask vec) (lane-lt s first vec)
+        ∙ ih j
+
+selected_zero_of_no_bits : (s : Size) (c first mask vec : ℕ)
+    → ((i : ℕ) → i < c → test_bit mask (first + i) ≡ false)
+    → selected s c first mask vec ≡ 0
+unfolding selected
+selected_zero_of_no_bits _ zero _ _ _ _ = refl
+selected_zero_of_no_bits s (suc c) first mask vec h =
+    let z : first + 0 ≡ first = omega in
+    let h0 : test_bit mask first ≡ false = sym (ap (test_bit mask) z) ∙ h 0 omega in
+    rw (has_bit_eq_test_bit mask first, h0)
+      (selected_zero_of_no_bits s c (suc first) mask vec
+        (λ i hi. let e : suc first + i ≡ first + suc i = omega in ap (test_bit mask) e ∙ h (suc i) omega))
+
+selected_add_zero : (s : Size) (a b first mask vec : ℕ)
+    → selected s b (first + a) mask vec ≡ 0
+    → selected s (a + b) first mask vec ≡ selected s a first mask vec
+unfolding selected
+selected_add_zero s zero b first mask vec hz =
+    let eb : 0 + b ≡ b = omega in
+    let ef : first + 0 ≡ first = omega in
+    rw eb (sym (ap (λ m. selected s b m mask vec) ef) ∙ hz)
+selected_add_zero s (suc a) b first mask vec hz =
+    let es : suc a + b ≡ suc (a + b) = omega in
+    let e : first + suc a ≡ suc first + a = omega in
+    let ih = selected_add_zero s a b (suc first) mask vec
+        (sym (ap (λ m. selected s b m mask vec) e) ∙ hz) in
+    rw es (rw ih refl)
+
+selected_16_eq_8 : (mask vec : ℕ) → mask < 256
+    → selected size32 16 0 mask vec ≡ selected size32 8 0 mask vec
+selected_16_eq_8 mask vec hm =
+    selected_add_zero size32 8 8 0 mask vec
+      (selected_zero_of_no_bits size32 8 8 mask vec
+        (λ i hi. test_bit_of_lt-two-pow 8 mask (8 + i) hm omega))
+
+-- Extracted (BMI2 pext) bridge lemmas
+extracted_zero_mask : (w n : ℕ) → extracted w n 0 ≡ 0
+unfolding extracted
+extracted_zero_mask zero _ = refl
+extracted_zero_mask (suc w) n = extracted_zero_mask w (n / 2)
+
+extracted_64_eq_8 : (n m : ℕ) → m < 256 → extracted 64 n m ≡ extracted 8 n m
+unfolding extracted
+extracted_64_eq_8 n m hm =
+    let zm : m / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2 ≡ 0 = omega in
+    rw (zm, extracted_zero_mask 56 (n / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2)) refl
+
+extracted_lt_pow : (w n m : ℕ) → extracted w n m < 2 ^ ones w m
+unfolding extracted ones
+extracted_lt_pow zero _ _ = omega
+extracted_lt_pow (suc w) n m =
+    let ih = extracted_lt_pow w (n / 2) (m / 2) in
+    grind (ih, pow-add 2 (m % 2) (ones w (m / 2)))
+
+ones_8_eq_popcount8 : (m : ℕ) → ones 8 m ≡ popcount8_spec m
+unfolding ones
+ones_8_eq_popcount8 m = unfold test_bit in grind_qf
+
+test_bit_cons_zero : (b : Bool) (rest : ℕ) → test_bit (cond b 1 0 + 2 * rest) 0 ≡ b
+test_bit_cons_zero true rest = unfold test_bit in grind_qf
+test_bit_cons_zero false rest = unfold test_bit in grind_qf
+
+test_bit_cons_suc : (b : Bool) (rest k : ℕ) → test_bit (cond b 1 0 + 2 * rest) (suc k) ≡ test_bit rest k
+test_bit_cons_suc true rest k =
+    let hp : 2 ^ suc k ≡ 2 * 2 ^ k =
+      ap (λ e. 2 ^ e) (let e : suc k ≡ 1 + k = omega in e) ∙ pow-add 2 1 k in
+    let h1 : (1 + 2 * rest) / 2 ≡ rest = omega in
+    let hd : (1 + 2 * rest) / 2 ^ suc k ≡ rest / 2 ^ k =
+      ap (λ d. (1 + 2 * rest) / d) hp ∙ sym (div-div-eq-div-mul (1 + 2 * rest) 2 (2 ^ k)) ∙ ap (λ n. n / 2 ^ k) h1 in
+    unfold test_bit in ap (λ n. eqb (n % 2) 1) hd
+test_bit_cons_suc false rest k =
+    let hp : 2 ^ suc k ≡ 2 * 2 ^ k =
+      ap (λ e. 2 ^ e) (let e : suc k ≡ 1 + k = omega in e) ∙ pow-add 2 1 k in
+    let h0 : (0 + 2 * rest) / 2 ≡ rest = omega in
+    let hd : (0 + 2 * rest) / 2 ^ suc k ≡ rest / 2 ^ k =
+      ap (λ d. (0 + 2 * rest) / d) hp ∙ sym (div-div-eq-div-mul (0 + 2 * rest) 2 (2 ^ k)) ∙ ap (λ n. n / 2 ^ k) h0 in
+    unfold test_bit in ap (λ n. eqb (n % 2) 1) hd
+
+div_two_pow_suc : (x f : ℕ) → x / 2 ^ f / 2 ≡ x / 2 ^ suc f
+div_two_pow_suc x f =
+    let hp : 2 ^ f * 2 ≡ 2 ^ suc f = sym (pow-add 2 f 1) ∙ ap (λ e. 2 ^ e) omega in
+    div-div-eq-div-mul x (2 ^ f) 2 ∙ ap (λ d. x / d) hp
+
+test_bit_extracted_gen : (w n m first k : ℕ)
+    → test_bit (extracted w (n / 2 ^ first) (m / 2 ^ first)) k
+      ≡ get_or (filter_bits_from n m w first) k false
+unfolding extracted filter_bits_from
+test_bit_extracted_gen zero _ _ _ k = test_bit_zero_val k
+test_bit_extracted_gen (suc w) n m first k =
+    let ih : (j : ℕ) → test_bit (extracted w (n / 2 ^ first / 2) (m / 2 ^ first / 2)) j
+             ≡ get_or (filter_bits_from n m w (suc first)) j false =
+      λ j. rw (div_two_pow_suc n first, div_two_pow_suc m first)
+             (test_bit_extracted_gen w n m (suc first) j) in
+    let hm : eqb (m / 2 ^ first % 2) 1 ≡ test_bit m first = unfold test_bit in grind_qf in
+    let hn : n / 2 ^ first % 2 ≡ cond (test_bit n first) 1 0 = unfold test_bit in grind_qf in
+    rw (hm, hn) (go ih (test_bit m first) k)
+  where
+    go : ((j : ℕ) → test_bit (extracted w (n / 2 ^ first / 2) (m / 2 ^ first / 2)) j
+             ≡ get_or (filter_bits_from n m w (suc first)) j false)
+        → (b : Bool) (j : ℕ)
+        → test_bit (cond b (cond (test_bit n first) 1 0 + 2 * extracted w (n / 2 ^ first / 2) (m / 2 ^ first / 2))
+                           (extracted w (n / 2 ^ first / 2) (m / 2 ^ first / 2))) j
+          ≡ get_or (cond b (test_bit n first ∷ filter_bits_from n m w (suc first))
+                           (filter_bits_from n m w (suc first))) j false
+    go ih false j = ih j
+    go _ true zero = test_bit_cons_zero (test_bit n first) _
+    go ih true (suc j) = test_bit_cons_suc (test_bit n first) _ j ∙ ih j
+
+test_bit_extracted : (n m k : ℕ)
+    → test_bit (extracted 8 n m) k ≡ get_or (filter_bits n m) k false
+test_bit_extracted n m k =
+    let dn : n / 1 ≡ n = omega in
+    let dm : m / 1 ≡ m = omega in
+    sym (ap (λ x. test_bit (extracted 8 x (m / 1)) k) dn ∙ ap (λ x. test_bit (extracted 8 n x) k) dm)
+    ∙ test_bit_extracted_gen 8 n m 0 k
+
+-- ============================================================================
+-- Helper step proofs (Rattle fallback bodies)
+-- ============================================================================
+
+shl1_mod256 : (i : ℕ) → i < 8 → 1 * 2 ^ i % 2 ^ 8 ≡ 2 ^ i
+shl1_mod256 i hi =
+    let e1 : 1 * 2 ^ i ≡ 2 ^ i = omega in
+    let hlt : 2 ^ i < 2 ^ 8 =
+      let hp : 2 ^ suc i ≤ 2 ^ 8 = two-pow-le-two-pow (suc i) 8 omega in
+      let hs : 2 ^ suc i ≡ 2 * 2 ^ i = ap (λ e. 2 ^ e) (let e : suc i ≡ 1 + i = omega in e) ∙ pow-add 2 1 i in
+      omega (hp, hs, one-le-pow i 2 omega) in
+    ap (λ x. x % 2 ^ 8) e1 ∙ mod-eq_of_lt hlt
+
+test_bit_of_shl_ne0 : (m i : ℕ) → i < 8 → ((bit_and m (1 * 2 ^ i % 2 ^ 8) ≡ 0) → ⊥) → test_bit m i ≡ true
+test_bit_of_shl_ne0 m i hi hne =
+    let heq : bit_and m (1 * 2 ^ i % 2 ^ 8) ≡ cond (test_bit m i) (2 ^ i) 0 =
+      ap (bit_and m) (shl1_mod256 i hi) ∙ bit_and-two-pow i m in
+    elim (bool_cases (test_bit m i)) [
+    | inl ht ↦ ht
+    | inr hf ↦ absurd (hne (heq ∙ rw hf refl))
+    ]
+  where
+    bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+    bool_cases true = inl refl
+    bool_cases false = inr refl
+
+test_bit_of_shl_eq0 : (m i : ℕ) → i < 8 → bit_and m (1 * 2 ^ i % 2 ^ 8) ≡ 0 → test_bit m i ≡ false
+test_bit_of_shl_eq0 m i hi he0 =
+    let heq : bit_and m (1 * 2 ^ i % 2 ^ 8) ≡ cond (test_bit m i) (2 ^ i) 0 =
+      ap (bit_and m) (shl1_mod256 i hi) ∙ bit_and-two-pow i m in
+    let hpos : 0 < 2 ^ i = one-le-pow i 2 omega in
+    elim (bool_cases (test_bit m i)) [
+    | inl ht ↦ let hc : cond (test_bit m i) (2 ^ i) 0 ≡ 2 ^ i = rw ht refl in absurd (omega (sym heq ∙ he0, hc, hpos))
+    | inr hf ↦ hf
+    ]
+  where
+    bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+    bool_cases true = inl refl
+    bool_cases false = inr refl
+
+pub compress_step_i64-returns {𝓁} : compress_step_i64-returns-goal {𝓁}
+compress_step_i64-returns = λ way.
+    elim way.if-mask-ne0.branch [
+    | inl t ↦
+        let hb : test_bit way.args.mask way.args.i ≡ true =
+          test_bit_of_shl_ne0 way.args.mask way.args.i way.requires.0 t.if-mask-ne0.is in
+        let ai : lane_z way.args.a.now way.args.i ≡ t.element-a.value =
+          get_or_of_some way.args.a.now way.args.i t.element-a.value (pos 0) t.element-a.is in
+        let h_at : lane_z (set way.args.out.old way.args.cnt t.element-a.value) (0 + way.args.cnt) ≡ t.element-a.value =
+          grind only (get_or-set_same, way.requires, way.ranges.out-length) in
+        let h_pref : prefix_n (set way.args.out.old way.args.cnt t.element-a.value) (suc way.args.cnt)
+            ≡ prefix_n way.args.out.old way.args.cnt ++ (t.element-a.value ∷ []) =
+          prefix_n_from_snoc (set way.args.out.old way.args.cnt t.element-a.value) way.args.cnt 0
+          ∙ rw (prefix_n_from_cong (set way.args.out.old way.args.cnt t.element-a.value) way.args.out.old way.args.cnt 0
+                  (λ k hk. grind only (get_or-set-ne, hk)),
+                h_at)
+               refl in
+        let e1 : way.args.cnt + 1 ≡ suc way.args.cnt = omega in
+        (rw (t.value-is, hb) omega,
+         rw t.value-is (omega (way.requires.0, way.requires.1)),
+         rw (t.value-is, hb, ai, way.end-out, t.out-is, ap (λ n. prefix_n (set way.args.out.old way.args.cnt t.element-a.value) n) e1) h_pref,
+         λ k hk1 hk2.
+           let hk1' : way.args.cnt + 1 ≤ k = rw (← t.value-is) hk1 in let hlt : way.args.cnt < k = omega hk1' in
+           rw (way.end-out, t.out-is) (grind only (get_or-set-ne, hlt) ∙ way.requires.2 k omega hk2))
+    | inr f ↦
+        let hb : test_bit way.args.mask way.args.i ≡ false =
+          test_bit_of_shl_eq0 way.args.mask way.args.i way.requires.0 f.if-mask-ne0.is in
+        (rw (f.value-is, hb) omega,
+         rw f.value-is (omega (way.requires.0, way.requires.1)),
+         rw (f.value-is, hb, way.end-out, f.out-is) (sym (append_nil (prefix_n way.args.out.old way.args.cnt))),
+         λ k hk1 hk2. rw (way.end-out, f.out-is) (way.requires.2 k (rw (← f.value-is) hk1) hk2))
+    ]
+
+pub compress_step_i32-returns {𝓁} : compress_step_i32-returns-goal {𝓁}
+compress_step_i32-returns = λ way.
+    elim way.if-mask-ne0.branch [
+    | inl t ↦
+        let hb : test_bit way.args.mask way.args.i ≡ true =
+          test_bit_of_shl_ne0 way.args.mask way.args.i way.requires.0 t.if-mask-ne0.is in
+        let ai : lane_z way.args.a.now way.args.i ≡ t.element-a.value =
+          get_or_of_some way.args.a.now way.args.i t.element-a.value (pos 0) t.element-a.is in
+        let h_at : lane_z (set way.args.out.old way.args.cnt t.element-a.value) (0 + way.args.cnt) ≡ t.element-a.value =
+          grind only (get_or-set_same, way.requires, way.ranges.out-length) in
+        let h_pref : prefix_n (set way.args.out.old way.args.cnt t.element-a.value) (suc way.args.cnt)
+            ≡ prefix_n way.args.out.old way.args.cnt ++ (t.element-a.value ∷ []) =
+          prefix_n_from_snoc (set way.args.out.old way.args.cnt t.element-a.value) way.args.cnt 0
+          ∙ rw (prefix_n_from_cong (set way.args.out.old way.args.cnt t.element-a.value) way.args.out.old way.args.cnt 0
+                  (λ k hk. grind only (get_or-set-ne, hk)),
+                h_at)
+               refl in
+        let e1 : way.args.cnt + 1 ≡ suc way.args.cnt = omega in
+        (rw (t.value-is, hb) omega,
+         rw t.value-is (omega (way.requires.0, way.requires.1)),
+         rw (t.value-is, hb, ai, way.end-out, t.out-is, ap (λ n. prefix_n (set way.args.out.old way.args.cnt t.element-a.value) n) e1) h_pref,
+         λ k hk1 hk2.
+           let hk1' : way.args.cnt + 1 ≤ k = rw (← t.value-is) hk1 in let hlt : way.args.cnt < k = omega hk1' in
+           rw (way.end-out, t.out-is) (grind only (get_or-set-ne, hlt) ∙ way.requires.2 k omega hk2))
+    | inr f ↦
+        let hb : test_bit way.args.mask way.args.i ≡ false =
+          test_bit_of_shl_eq0 way.args.mask way.args.i way.requires.0 f.if-mask-ne0.is in
+        (rw (f.value-is, hb) omega,
+         rw f.value-is (omega (way.requires.0, way.requires.1)),
+         rw (f.value-is, hb, way.end-out, f.out-is) (sym (append_nil (prefix_n way.args.out.old way.args.cnt))),
+         λ k hk1 hk2. rw (way.end-out, f.out-is) (way.requires.2 k (rw (← f.value-is) hk1) hk2))
+    ]
+
+pub compress_mask_step-returns {𝓁} : compress_mask_step-returns-goal {𝓁}
+compress_mask_step-returns = λ way.
+    elim way.if-sel_mask-ne0.branch [
+    | inl t ↦
+        let hsel : test_bit way.args.sel_mask way.args.i ≡ true =
+          test_bit_of_shl_ne0 way.args.sel_mask way.args.i way.requires.0 t.if-sel_mask-ne0.is in
+        elim t.if-valid_mask-ne0.branch [
+        | inl tv ↦
+            let hval : test_bit way.args.valid_mask way.args.i ≡ true =
+              test_bit_of_shl_ne0 way.args.valid_mask way.args.i way.requires.0 tv.if-valid_mask-ne0.is in
+            let r = bit_or way.args.res (1 * 2 ^ way.args.cnt % 2 ^ 8) in
+            let hr : r ≡ bit_or way.args.res (2 ^ way.args.cnt) =
+              ap (bit_or way.args.res) (shl1_mod256 way.args.cnt (omega (way.requires.0, way.requires.1))) in
+            let h_at : test_bit (bit_or way.args.res (2 ^ way.args.cnt)) (0 + way.args.cnt) ≡ true =
+              simp (test_bit-bit_or, test_bit-two-pow) grind_qf in
+            let hpref : bits_prefix r (suc way.args.cnt) ≡ bits_prefix way.args.res way.args.cnt ++ (true ∷ []) =
+              rw hr
+                (bits_prefix_from_snoc (bit_or way.args.res (2 ^ way.args.cnt)) way.args.cnt 0
+                ∙ rw (bits_prefix_from_cong (bit_or way.args.res (2 ^ way.args.cnt)) way.args.res way.args.cnt 0
+                        (λ k hk. simp (test_bit-bit_or, test_bit-two-pow) (grind_qf only (hk))),
+                      h_at) refl) in
+            let e1 : way.args.cnt + 1 ≡ suc way.args.cnt = omega in
+            (rw (t.value-is, hsel) omega,
+             rw t.value-is (omega (way.requires.0, way.requires.1)),
+             rw (t.value-is, tv.bit-is, tv.bit.is, hsel, hval, ap (λ n. bits_prefix r n) e1) hpref,
+             λ k hk1 hk2.
+               let hk1' : way.args.cnt + 1 ≤ k = rw (← ap (λ p. p.1) t.value-is) hk1 in
+               rw (t.value-is, tv.bit-is, tv.bit.is, hr, test_bit-bit_or way.args.res (2 ^ way.args.cnt) k, test_bit-two-pow way.args.cnt k, way.requires.2 k omega hk2) (grind_qf only (hk1')))
+        | inr fv ↦
+            let hval : test_bit way.args.valid_mask way.args.i ≡ false =
+              test_bit_of_shl_eq0 way.args.valid_mask way.args.i way.requires.0 fv.if-valid_mask-ne0.is in
+            let r = bit_or way.args.res 0 in
+            let h_at0 : test_bit r (0 + way.args.cnt) ≡ false =
+              rw (test_bit-bit_or way.args.res 0 (0 + way.args.cnt), test_bit_zero_val (0 + way.args.cnt), way.requires.2 (0 + way.args.cnt) omega omega) refl in
+            let hpref : bits_prefix r (suc way.args.cnt) ≡ bits_prefix way.args.res way.args.cnt ++ (false ∷ []) =
+              bits_prefix_from_snoc r way.args.cnt 0
+              ∙ rw (bits_prefix_from_cong r way.args.res way.args.cnt 0
+                      (λ k hk. simp (test_bit-bit_or, test_bit_zero_val) grind_qf),
+                    h_at0) refl in
+            let e1 : way.args.cnt + 1 ≡ suc way.args.cnt = omega in
+            (rw (t.value-is, hsel) omega,
+             rw t.value-is (omega (way.requires.0, way.requires.1)),
+             rw (t.value-is, fv.bit-is, hsel, hval, ap (λ n. bits_prefix r n) e1) hpref,
+             λ k hk1 hk2.
+               let hk1' : way.args.cnt + 1 ≤ k = rw (← ap (λ p. p.1) t.value-is) hk1 in
+               rw (t.value-is, fv.bit-is, test_bit-bit_or way.args.res 0 k, test_bit_zero_val k, way.requires.2 k omega hk2) refl)
+        ]
+    | inr f ↦
+        let hsel : test_bit way.args.sel_mask way.args.i ≡ false =
+          test_bit_of_shl_eq0 way.args.sel_mask way.args.i way.requires.0 f.if-sel_mask-ne0.is in
+        (rw (f.value-is, hsel) omega,
+         rw f.value-is (omega (way.requires.0, way.requires.1)),
+         rw (f.value-is, hsel) (sym (append_nil (bits_prefix way.args.res way.args.cnt))),
+         λ k hk1 hk2. let hk1' : way.args.cnt ≤ k = rw (← ap (λ p. p.1) f.value-is) hk1 in rw f.value-is (way.requires.2 k hk1' hk2))
+    ]
+
+-- ============================================================================
+-- Public Primitive Proofs: popcount8, v_compress_i64, v_compress_i32, v_compress_mask
+-- ============================================================================
+
+popcount8_body_eq : (m : ℕ) → m < 256
+    → cond (not (eqb (bit_and m 1) 0)) 1 0
+      + cond (not (eqb (bit_and m 2) 0)) 1 0
+      + cond (not (eqb (bit_and m 4) 0)) 1 0
+      + cond (not (eqb (bit_and m 8) 0)) 1 0
+      + cond (not (eqb (bit_and m 16) 0)) 1 0
+      + cond (not (eqb (bit_and m 32) 0)) 1 0
+      + cond (not (eqb (bit_and m 64) 0)) 1 0
+      + cond (not (eqb (bit_and m 128) 0)) 1 0
+      ≡ popcount8_spec m
+popcount8_body_eq m _ =
+    rw (bit_and-two-pow 0 m, bit_and-two-pow 1 m, bit_and-two-pow 2 m, bit_and-two-pow 3 m,
+        bit_and-two-pow 4 m, bit_and-two-pow 5 m, bit_and-two-pow 6 m, bit_and-two-pow 7 m)
+      grind_qf
+
+pub popcount8-returns {𝓁} : popcount8-returns-goal {𝓁}
+popcount8-returns = λ way.
+    unfold popcount8_post in
+      (popcount8_body_eq way.args.mask way.ranges.mask,
+       grind_qf)
+
+pub popcount8-asm-by_hand {𝓁} : assembly.popcount8 {𝓁}
+unfolding popcount8_post
+popcount8-asm-by_hand _ mask valid _ =
+    let hlt : popcount8_spec mask < 2 ^ 64 = grind_qf in
+    record {
+      result = popcount8_spec mask;
+      left = tt;
+      is_valid = (hlt, tt);
+      is_allowed = (refl, grind_qf);
+      is_only = λ res _ _ each. (each.0, refl);
+      computes = begin omega λ entry known.
+          let h_and : bit_and _ 255 ≡ mask =
+            bit_and_255_of_low8 _ mask valid.0 known.passes.0 in
+          (refl, rw (h_and, ones_64_of_lt_256 mask valid.0) refl, tt);
+    }
+
+pub v_compress_i64-compress_step_i64-c0-requires {𝓁} : v_compress_i64-compress_step_i64-c0-requires-goal {𝓁}
+v_compress_i64-compress_step_i64-c0-requires known =
+    (omega, omega, λ k _ hk. set8_zero_lane known.args.out.old known.ranges.out-length k hk)
+
+pub v_compress_i64-returns {𝓁} : v_compress_i64-returns-goal {𝓁}
+unfolding filter_lanes_from prefix_n_from
+v_compress_i64-returns = λ way.
+    unfold v_compress_post in
+      let s0 = way.compress_step_i64-c0.ensures.value in
+      let s1 = way.compress_step_i64-c1.ensures.value in
+      let s2 = way.compress_step_i64-c2.ensures.value in
+      let s3 = way.compress_step_i64-c3.ensures.value in
+      let s4 = way.compress_step_i64-c4.ensures.value in
+      let s5 = way.compress_step_i64-c5.ensures.value in
+      let s6 = way.compress_step_i64-c6.ensures.value in
+      let s7 = way.compress_step_i64.ensures.value in
+      let h_pref : prefix_n way.args.out.new way.compress_step_i64.result ≡ filter_lanes way.args.a.now way.args.mask =
+        rw (s7.2, s6.2, s5.2, s4.2, s3.2, s2.2, s1.2, s0.2,
+            filter_lanes_step way.args.a.now way.args.mask 7,
+            filter_lanes_step way.args.a.now way.args.mask 6,
+            filter_lanes_step way.args.a.now way.args.mask 5,
+            filter_lanes_step way.args.a.now way.args.mask 4,
+            filter_lanes_step way.args.a.now way.args.mask 3,
+            filter_lanes_step way.args.a.now way.args.mask 2,
+            filter_lanes_step way.args.a.now way.args.mask 1,
+            filter_lanes_step way.args.a.now way.args.mask 0)
+          refl in
+      (grind only (s0.0, s1.0, s2.0, s3.0, s4.0, s5.0, s6.0, s7.0),
+       grind only (s7.1),
+       h_pref,
+       s7.3)
+
+go_valid : {P : ℤ → Type 0} (xs : List ℤ) (m c first k : ℕ) → first + c ≤ 8
+    → ((j : ℕ) → j < 8 → P (get_or xs j (pos 0)))
+    → P (pos 0)
+    → P (get_or (filter_lanes_from xs m c first) k (pos 0))
+unfolding filter_lanes_from
+go_valid _ _ zero _ _ _ _ p0 = p0
+go_valid {P = P} xs m (suc c) first k hb hv p0 =
+    let ih = λ (j : ℕ). go_valid {P = P} xs m c (suc first) j omega hv p0 in
+    go_branch ih (test_bit m first) k
+  where
+    go_branch : ((j : ℕ) → P (get_or (filter_lanes_from xs m c (suc first)) j (pos 0)))
+        → (b : Bool) (j : ℕ)
+        → P (get_or (cond b (lane_z xs first ∷ filter_lanes_from xs m c (suc first)) (filter_lanes_from xs m c (suc first))) j (pos 0))
+    go_branch ih false j = ih j
+    go_branch _ true zero = hv first (omega hb)
+    go_branch ih true (suc j) = ih j
+
+pub v_compress_i64-asm-by_hand {𝓁} : assembly.v_compress_i64 {𝓁}
+unfolding v_compress_post
+v_compress_i64-asm-by_hand _ out a mask valid _ =
+    let fl = filter_lanes a.now mask in
+    let wanted : ℕ → ℤ = λ k. get_or fl k (pos 0) in
+    let cnt = popcount8_spec mask in
+    let hlen : length fl ≡ cnt = length_filter_lanes a.now mask in
+    let hlt64 : cnt < 2 ^ 64 = grind_qf in
+    record {
+      result = cnt;
+      left = (tab8 wanted, tt);
+      is_valid =
+          (hlt64,
+           ((refl,
+             λ i hi. rw (get_or_tab8 wanted i hi) (go_valid {P = IsValid (signed size64)} a.now mask 8 0 i omega valid.1.0.1 grind_qf)), tt));
+      is_allowed =
+          (refl,
+           grind_qf,
+           prefix_n_of_same (tab8 wanted) fl cnt hlen (λ k hk. get_or_tab8 wanted k (grind_qf only (hk))),
+           λ k hk1 hk2. get_or_tab8 wanted k hk2 ∙ get_or_ge_len fl k (pos 0) (rw hlen hk1));
+      is_only = λ res others fit each.
+          let same = list8_ext others.0 (tab8 wanted) fit.1.0.0 refl
+              (λ k hk.
+                elim (ltb_cases k res) [
+                | inl hlt ↦
+                    let zk : 0 + k ≡ k = omega in
+                    sym (ap (lane_z others.0) zk) ∙ sym (get_or_prefix_n_from others.0 res 0 k hlt)
+                    ∙ ap (λ l. get_or l k (pos 0)) each.2
+                    ∙ sym (get_or_tab8 wanted k hk)
+                | inr hge ↦
+                    each.3 k hge hk
+                    ∙ sym (get_or_ge_len fl k (pos 0) (rw (hlen, sym each.0) hge))
+                    ∙ sym (get_or_tab8 wanted k hk)
+                ]) in
+          (each.0, λ i. (same i, tt));
+      computes = begin omega λ entry known.
+          let h_and : bit_and _ 255 ≡ mask =
+            bit_and_255_of_low8 _ mask valid.1.1.0 known.passes.1.1.0 in
+          within 1 0 omega (within 0 0 omega (
+            refl,
+            rw (h_and, ones_64_of_lt_256 mask valid.1.1.0) refl,
+            (λ i hi.
+              (fills {after = λ k. modulo (wanted k) (2 ^ 64)} unfilled λ k hk.
+                  let zk : 0 + k ≡ k = omega in
+                  rw (h_and, zk) (lane_selected size64 8 0 mask _ a.now k
+                    (λ j hj. let zj : 0 + j ≡ j = omega in rw zj (simp lane-joined (rw zj (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now j)))))))).below i hi
+              ∙ sym (rw (get_or_tab8 wanted i hi) refl),
+             tt)));
+    }
+  where
+    ltb_cases : (x y : ℕ) → (x < y) ⊎ (y ≤ x)
+    ltb_cases x y = grind
+
+pub v_compress_i32-compress_step_i32-c0-requires {𝓁} : v_compress_i32-compress_step_i32-c0-requires-goal {𝓁}
+v_compress_i32-compress_step_i32-c0-requires known =
+    (omega, omega, λ k _ hk. set8_zero_lane known.args.out.old known.ranges.out-length k hk)
+
+pub v_compress_i32-returns {𝓁} : v_compress_i32-returns-goal {𝓁}
+unfolding filter_lanes_from prefix_n_from
+v_compress_i32-returns = λ way.
+    unfold v_compress_post in
+      let s0 = way.compress_step_i32-c0.ensures.value in
+      let s1 = way.compress_step_i32-c1.ensures.value in
+      let s2 = way.compress_step_i32-c2.ensures.value in
+      let s3 = way.compress_step_i32-c3.ensures.value in
+      let s4 = way.compress_step_i32-c4.ensures.value in
+      let s5 = way.compress_step_i32-c5.ensures.value in
+      let s6 = way.compress_step_i32-c6.ensures.value in
+      let s7 = way.compress_step_i32.ensures.value in
+      let h_pref : prefix_n way.args.out.new way.compress_step_i32.result ≡ filter_lanes way.args.a.now way.args.mask =
+        rw (s7.2, s6.2, s5.2, s4.2, s3.2, s2.2, s1.2, s0.2,
+            filter_lanes_step way.args.a.now way.args.mask 7,
+            filter_lanes_step way.args.a.now way.args.mask 6,
+            filter_lanes_step way.args.a.now way.args.mask 5,
+            filter_lanes_step way.args.a.now way.args.mask 4,
+            filter_lanes_step way.args.a.now way.args.mask 3,
+            filter_lanes_step way.args.a.now way.args.mask 2,
+            filter_lanes_step way.args.a.now way.args.mask 1,
+            filter_lanes_step way.args.a.now way.args.mask 0)
+          refl in
+      (grind only (s0.0, s1.0, s2.0, s3.0, s4.0, s5.0, s6.0, s7.0),
+       grind only (s7.1),
+       h_pref,
+       s7.3)
+
+
+
+pub v_compress_i32-asm-by_hand {𝓁} : assembly.v_compress_i32 {𝓁}
+unfolding v_compress_post
+v_compress_i32-asm-by_hand _ out a mask valid _ =
+    let fl = filter_lanes a.now mask in
+    let wanted : ℕ → ℤ = λ k. get_or fl k (pos 0) in
+    let cnt = popcount8_spec mask in
+    let hlen : length fl ≡ cnt = length_filter_lanes a.now mask in
+    let hlt64 : cnt < 2 ^ 64 = grind_qf in
+    record {
+      result = cnt;
+      left = (tab8 wanted, tt);
+      is_valid =
+          (hlt64,
+           ((refl,
+             λ i hi. rw (get_or_tab8 wanted i hi) (go_valid {P = IsValid (signed size32)} a.now mask 8 0 i omega valid.1.0.1 grind_qf)), tt));
+      is_allowed =
+          (refl,
+           grind_qf,
+           prefix_n_of_same (tab8 wanted) fl cnt hlen (λ k hk. get_or_tab8 wanted k (grind_qf only (hk))),
+           λ k hk1 hk2. get_or_tab8 wanted k hk2 ∙ get_or_ge_len fl k (pos 0) (rw hlen hk1));
+      is_only = λ res others fit each.
+          let same = list8_ext others.0 (tab8 wanted) fit.1.0.0 refl
+              (λ k hk.
+                elim (ltb_cases k res) [
+                | inl hlt ↦
+                    let zk : 0 + k ≡ k = omega in
+                    sym (ap (lane_z others.0) zk) ∙ sym (get_or_prefix_n_from others.0 res 0 k hlt)
+                    ∙ ap (λ l. get_or l k (pos 0)) each.2
+                    ∙ sym (get_or_tab8 wanted k hk)
+                | inr hge ↦
+                    each.3 k hge hk
+                    ∙ sym (get_or_ge_len fl k (pos 0) (rw (hlen, sym each.0) hge))
+                    ∙ sym (get_or_tab8 wanted k hk)
+                ]) in
+          (each.0, λ i. (same i, tt));
+      computes = begin omega λ entry known.
+          let h_and : bit_and _ 255 ≡ mask =
+            bit_and_255_of_low8 _ mask valid.1.1.0 known.passes.1.1.0 in
+          within 1 0 omega (within 0 0 omega (
+            refl,
+            rw (h_and, ones_64_of_lt_256 mask valid.1.1.0) refl,
+            (λ i hi.
+              (fills {after = λ k. modulo (wanted k) (2 ^ 32)} unfilled λ k hk.
+                  let zk : 0 + k ≡ k = omega in
+                  rw (h_and, selected_16_eq_8 mask _ valid.1.1.0, zk)
+                    (lane_selected size32 8 0 mask _ a.now k
+                      (λ j hj. let zj : 0 + j ≡ j = omega in rw zj (simp lane-joined (rw zj (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now j)))))))).below i hi
+              ∙ sym (rw (get_or_tab8 wanted i hi) refl),
+             tt)));
+    }
+  where
+    ltb_cases : (x y : ℕ) → (x < y) ⊎ (y ≤ x)
+    ltb_cases x y = grind
+
+pub v_compress_mask-compress_mask_step-r0-requires {𝓁} : v_compress_mask-compress_mask_step-r0-requires-goal {𝓁}
+v_compress_mask-compress_mask_step-r0-requires known =
+    (omega, omega, λ k _ _. test_bit_zero_val k)
+
+pub v_compress_mask-returns {𝓁} : v_compress_mask-returns-goal {𝓁}
+unfolding filter_bits_from bits_prefix_from
+v_compress_mask-returns = λ way.
+    unfold v_compress_mask_post in
+      let s0 = way.compress_mask_step-r0.ensures.value in
+      let s1 = way.compress_mask_step-r1.ensures.value in
+      let s2 = way.compress_mask_step-r2.ensures.value in
+      let s3 = way.compress_mask_step-r3.ensures.value in
+      let s4 = way.compress_mask_step-r4.ensures.value in
+      let s5 = way.compress_mask_step-r5.ensures.value in
+      let s6 = way.compress_mask_step-r6.ensures.value in
+      let s7 = way.compress_mask_step-r7.ensures.value in
+      let hcnt : way.compress_mask_step-r7.result.1 ≡ popcount8_spec way.args.sel_mask =
+        grind only (s0.0, s1.0, s2.0, s3.0, s4.0, s5.0, s6.0, s7.0) in
+      (way.compress_mask_step-r7.range-field-0,
+       rw (sym hcnt, s7.2, s6.2, s5.2, s4.2, s3.2, s2.2, s1.2, s0.2,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 7,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 6,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 5,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 4,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 3,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 2,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 1,
+           filter_bits_step way.args.valid_mask way.args.sel_mask 0)
+         refl,
+       rw (sym hcnt) s7.3)
+
+pub v_compress_mask-asm-by_hand {𝓁} : assembly.v_compress_mask {𝓁}
+unfolding v_compress_mask_post
+v_compress_mask-asm-by_hand _ valid_mask sel_mask valid _ =
+    let res = extracted 8 valid_mask sel_mask in
+    let cnt = popcount8_spec sel_mask in
+    let fb = filter_bits valid_mask sel_mask in
+    let hlen : length fb ≡ cnt = length_filter_bits valid_mask sel_mask in
+    let hlt_cnt : res < 2 ^ cnt =
+      rw (← ones_8_eq_popcount8 sel_mask) (extracted_lt_pow 8 valid_mask sel_mask) in
+    let hle : cnt ≤ 8 = grind_qf in
+    let hlt_256 : res < 256 =
+      omega (hlt_cnt, two-pow-le-two-pow cnt 8 hle) in
+    record {
+      result = res;
+      left = tt;
+      is_valid = (hlt_256, tt);
+      is_allowed =
+          (hlt_256,
+           bits_prefix_of_same res fb cnt hlen (λ k hk. test_bit_extracted valid_mask sel_mask k),
+           λ k hk1 hk2. test_bit_extracted valid_mask sel_mask k ∙ get_or_ge_len fb k false (rw hlen hk1));
+      is_only = λ other _ fit each.
+          (eq_of_test_bit-eq other res
+            (λ k.
+              elim (ltb_cases k 8) [
+              | inl hk ↦
+                  elim (ltb_cases k cnt) [
+                  | inl hlt ↦
+                      let zk : 0 + k ≡ k = omega in
+                      sym (ap (test_bit other) zk) ∙ sym (get_or_bits_prefix_from other cnt 0 k hlt)
+                      ∙ ap (λ l. get_or l k false) each.1
+                      ∙ sym (test_bit_extracted valid_mask sel_mask k)
+                  | inr hge ↦
+                      each.2 k hge hk
+                      ∙ sym (test_bit_extracted valid_mask sel_mask k ∙ get_or_ge_len fb k false (rw hlen hge))
+                  ]
+              | inr hge8 ↦
+                  test_bit_of_lt-two-pow 8 other k fit.0 hge8
+                  ∙ sym (test_bit_of_lt-two-pow 8 res k hlt_256 hge8)
+              ]),
+           refl);
+      computes = begin omega λ entry known.
+          let h_v : bit_and _ 255 ≡ valid_mask =
+            bit_and_255_of_low8 _ valid_mask valid.0 known.passes.0 in
+          let h_s : bit_and _ 255 ≡ sel_mask =
+            bit_and_255_of_low8 _ sel_mask valid.1.0 known.passes.1.0 in
+          (refl, rw (h_v, h_s, extracted_64_eq_8 valid_mask sel_mask valid.1.0) (mod-eq_of_lt hlt_256), tt);
+    }
+  where
+    ltb_cases : (x y : ℕ) → (x < y) ⊎ (y ≤ x)
+    ltb_cases x y = grind
