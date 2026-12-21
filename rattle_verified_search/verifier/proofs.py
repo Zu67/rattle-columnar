@@ -1,0 +1,232 @@
+"""Zero-axiom AnTT proof & invariant templates for live Rattle verification.
+
+Every proof is checked by `rattle theorem` against the IMMUTABLE locked
+`specs.antt` and locked `requires`/`ensures` contract. Zero `axiom`, `admit`,
+`sorry`, `postulate`, `unsafe`, or `--unproved`.
+"""
+
+from __future__ import annotations
+
+from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
+
+_HARNESS_INVARIANTS_AFFINE = """
+abbrev pub h_read_exact_fd {𝓁} : h_read_exact_fd-given {𝓁, _}
+h_read_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub h_write_exact_fd {𝓁} : h_write_exact_fd-given {𝓁, _}
+h_write_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total); }
+
+abbrev pub h_bytes_to_i64_slice {𝓁} : h_bytes_to_i64_slice-given {𝓁, _}
+h_bytes_to_i64_slice = record {
+  loop-i = λ now. (now.i ≤ now.args.count) × (length now.dst.old ≡ length now.args.dst.old);
+  loop-i-measure = λ now. now.args.count - now.i;
+}
+
+abbrev pub h_i64_slice_to_bytes {𝓁} : h_i64_slice_to_bytes-given {𝓁, _}
+h_i64_slice_to_bytes = record {
+  loop-i = λ now. (now.i ≤ now.args.count) × (length now.dst.old ≡ length now.args.dst.old);
+  loop-i-measure = λ now. now.args.count - now.i;
+}
+
+abbrev pub h_bench_loop {𝓁} : h_bench_loop-given {𝓁, _}
+h_bench_loop = record {
+  loop-k = λ now. (length now.out.old ≡ length now.args.out.old) × (length now.ov.old ≡ length now.args.ov.old);
+}
+"""
+
+_HARNESS_INVARIANTS_REDUCE = """
+abbrev pub h_read_exact_fd {𝓁} : h_read_exact_fd-given {𝓁, _}
+h_read_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.old ≡ now.total); }
+
+abbrev pub h_write_exact_fd {𝓁} : h_write_exact_fd-given {𝓁, _}
+h_write_exact_fd = record { loop-off = λ now. (now.off ≤ now.total) × (length now.buf.now ≡ now.total); }
+
+abbrev pub h_bytes_to_i64_slice {𝓁} : h_bytes_to_i64_slice-given {𝓁, _}
+h_bytes_to_i64_slice = record {
+  loop-i = λ now. (now.i ≤ now.args.count) × (length now.dst.old ≡ length now.args.dst.old);
+  loop-i-measure = λ now. now.args.count - now.i;
+}
+
+abbrev pub h_bench_loop {𝓁} : h_bench_loop-given {𝓁, _}
+h_bench_loop = record { loop-k = λ now. length now.args.a.now ≡ length now.args.b.now; }
+"""
+
+_AFFINE_INV_BASE = """from native.List use take, length
+from Rattle.{{CRATE}}.specs use fused_expected_vals, fused_expected_valid
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.{{CRATE}}.crate.given use
+    filtered_affine_project_i64-given,
+    h_read_exact_fd-given, h_write_exact_fd-given,
+    h_bytes_to_i64_slice-given, h_i64_slice_to_bytes-given, h_bench_loop-given
+from std.Path use ◌≡◌
+""" + _HARNESS_INVARIANTS_AFFINE + """
+abbrev pub filtered_affine_project_i64 {𝓁} : filtered_affine_project_i64-given {𝓁, _}
+filtered_affine_project_i64 = record {
+  loop-i = λ now.
+    (now.i ≤ now.n)
+    × (now.written ≤ now.i)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (length now.out_valid.old ≡ length now.args.out_valid.old)
+    × (take now.written now.out.old ≡ fused_expected_vals now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i)
+    × (take now.written now.out_valid.old ≡ fused_expected_valid now.args.a.now now.args.b.now now.args.c.now now.args.b_valid.now now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}
+"""
+
+_REDUCE_INV_BASE = """from native.List use length
+from Rattle.{{CRATE}}.specs use masked_dot_acc, masked_dot_ovf
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.{{CRATE}}.crate.given use
+    masked_dot_i64-given,
+    h_read_exact_fd-given, h_write_exact_fd-given,
+    h_bytes_to_i64_slice-given, h_bench_loop-given
+from std.Path use ◌≡◌
+""" + _HARNESS_INVARIANTS_REDUCE + """
+abbrev pub masked_dot_i64 {𝓁} : masked_dot_i64-given {𝓁, _}
+masked_dot_i64 = record {
+  loop-i = λ now.
+    (now.i ≤ now.n)
+    × (now.acc ≡ masked_dot_acc now.args.a.now now.args.b.now now.args.a_valid.now now.args.b_valid.now now.args.flags.now now.i)
+    × (now.ovf ≡ masked_dot_ovf now.args.a.now now.args.b.now now.args.a_valid.now now.args.b_valid.now now.args.flags.now now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}
+"""
+
+_AFFINE_PROOF_BASE = """from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Nat use le_of_suc-le-suc, not-suc-le-zero
+from native.List use get_elem?, get_or, length, length-set, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌≡◌
+from Rattle.{{CRATE}}.specs use
+    bit_valid_at, row_matches_val, row_matches, checked_mul3_add_post,
+    row_proj_val, row_proj_ovf, row_proj, row_valid_byte,
+    fused_expected_vals, fused_expected_valid
+from Rattle.{{CRATE}}.crate.needs use
+    fused_row_matches-returns-goal,
+    checked_mul3_add_i64-returns-goal,
+    checked_mul3_add_sr_i64-returns-goal,
+    filtered_affine_project_i64-loop-i-preserved-goal
+
+get_or_of_some {ℓ} : {A : Type ℓ} → (l : List A) → (i : ℕ) → (x d : A)
+    → get_elem? l i ≡ some x
+    → get_or l i d ≡ x
+get_or_of_some [] i x d h = grind only (h)
+get_or_of_some (a ∷ xs) zero x d h = grind only (h)
+get_or_of_some (a ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+take_set_snoc {ℓ} : {A : Type ℓ} → (l : List A) → (w : ℕ) → (v : A)
+    → w < length l
+    → take (suc w) (set l w v) ≡ take w l ++ (v ∷ [])
+take_set_snoc [] w v h = absurd (not-suc-le-zero h)
+take_set_snoc (x ∷ xs) zero v h = refl
+take_set_snoc (x ∷ xs) (suc w) v h =
+    ap (λ r. x ∷ r) (take_set_snoc xs w v (le_of_suc-le-suc h))
+
+take_set_ge {ℓ} : {A : Type ℓ} → (l : List A) → (w k : ℕ) → (v : A)
+    → w ≤ k
+    → take w (set l k v) ≡ take w l
+take_set_ge [] w k v h = refl
+take_set_ge (x ∷ xs) zero k v h = refl
+take_set_ge (x ∷ xs) (suc w) zero v h = absurd (not-suc-le-zero h)
+take_set_ge (x ∷ xs) (suc w) (suc k) v h =
+    ap (λ r. x ∷ r) (take_set_ge xs w k v (le_of_suc-le-suc h))
+
+pub fused_row_matches-returns {𝓁} : fused_row_matches-returns-goal {𝓁}
+fused_row_matches-returns known =
+    grind (with_elements, get_or_of_some)
+
+pub checked_mul3_add_i64-returns {𝓁} : checked_mul3_add_i64-returns-goal {𝓁}
+unfolding checked_mul3_add_post
+checked_mul3_add_i64-returns known =
+    grind
+
+pub checked_mul3_add_sr_i64-returns {𝓁} : checked_mul3_add_sr_i64-returns-goal {𝓁}
+unfolding checked_mul3_add_post
+checked_mul3_add_sr_i64-returns known =
+    grind
+
+pub filtered_affine_project_i64-loop-i-preserved {𝓁} : filtered_affine_project_i64-loop-i-preserved-goal {𝓁}
+unfolding checked_mul3_add_post
+filtered_affine_project_i64-loop-i-preserved known =
+    let next_i : known.i.result ≡ suc known.loop-i.i =
+      grind only (known.i.is) in
+    grind (with_elements, get_or_of_some, take_set_snoc, take_set_ge, length-set, next_i)
+"""
+
+_REDUCE_PROOF_BASE = """from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from native.List use get_elem?, get_or, length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from Rattle.{{CRATE}}.specs use
+    bit_valid_at, flag_selected, row_selected_val,
+    masked_dot_acc, step_ovf, masked_dot_ovf_bool, masked_dot_ovf
+from Rattle.{{CRATE}}.crate.needs use
+    row_selected-returns-goal,
+    masked_dot_i64-loop-i-preserved-goal
+
+get_or_of_some {ℓ} : {A : Type ℓ} → (l : List A) → (i : ℕ) → (x d : A)
+    → get_elem? l i ≡ some x
+    → get_or l i d ≡ x
+get_or_of_some [] i x d h = grind only (h)
+get_or_of_some (a ∷ xs) zero x d h = grind only (h)
+get_or_of_some (a ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+pub row_selected-returns {𝓁} : row_selected-returns-goal {𝓁}
+row_selected-returns known =
+    grind (with_elements, get_or_of_some)
+
+pub masked_dot_i64-loop-i-preserved {𝓁} : masked_dot_i64-loop-i-preserved-goal {𝓁}
+masked_dot_i64-loop-i-preserved known =
+    let next_i : known.i.result ≡ suc known.loop-i.i =
+      grind only (known.i.is) in
+    grind (with_elements, get_or_of_some, next_i)
+"""
+
+
+def build_invariants_antt(
+    spec_id: str,
+    crate_name: str,
+    *,
+    custom_invariants: str | None = None,
+) -> str:
+    if custom_invariants is not None:
+        return custom_invariants.replace("{{CRATE}}", crate_name)
+    if spec_id == FILTERED_AFFINE_ID:
+        base = _AFFINE_INV_BASE
+    elif spec_id == MASKED_REDUCTION_ID:
+        base = _REDUCE_INV_BASE
+    else:
+        raise KeyError(spec_id)
+    return base.replace("{{CRATE}}", crate_name)
+
+
+def build_proofs_antt(spec_id: str, crate_name: str, custom_proof: str | None = None) -> str:
+    if custom_proof is not None:
+        return custom_proof.replace("{{CRATE}}", crate_name)
+    if spec_id == FILTERED_AFFINE_ID:
+        base = _AFFINE_PROOF_BASE
+    elif spec_id == MASKED_REDUCTION_ID:
+        base = _REDUCE_PROOF_BASE
+    else:
+        raise KeyError(spec_id)
+    return base.replace("{{CRATE}}", crate_name)

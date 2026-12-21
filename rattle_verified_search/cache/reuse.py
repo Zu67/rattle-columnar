@@ -41,10 +41,14 @@ def evaluate_reuse(
     warmup: int = 1,
     trials: int = 5,
     spec_root: Path | None = None,
+    extra_candidates: dict[str, object] | None = None,
+    verified_by_id: dict[str, VerifyResult] | None = None,
 ) -> list[ReuseRow]:
     verify_spec_integrity(spec_root)
     rows: list[ReuseRow] = []
     pool = {c.metadata.candidate_id: c for c in generate_candidates(spec_id)}
+    if extra_candidates:
+        pool.update(extra_candidates)  # type: ignore[arg-type]
     for wl in generate_held_out_workloads(spec_id):
         hit = lookup(cache_path, wl.signature, provenance=provenance, spec_root=spec_root)
         if hit is None:
@@ -62,8 +66,9 @@ def evaluate_reuse(
             continue
         winner = pool[hit.winner_candidate_id]
         scalar = pool["scalar_baseline"]
-        w_res = verify_candidate(winner, work_dir, mode, spec_root=spec_root)
-        s_res = verify_candidate(scalar, work_dir, mode, spec_root=spec_root)
+        vmap = verified_by_id or {}
+        w_res = vmap.get(hit.winner_candidate_id) or verify_candidate(winner, work_dir, mode, spec_root=spec_root)
+        s_res = vmap.get("scalar_baseline") or verify_candidate(scalar, work_dir, mode, spec_root=spec_root)
         if not w_res.accepted or not s_res.accepted:
             rows.append(
                 ReuseRow(

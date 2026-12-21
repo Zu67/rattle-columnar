@@ -159,7 +159,7 @@ fn row_selected(a_valid: &[u8], b_valid: &[u8], flags: &[u8], i: usize) -> bool
     }
     ensures { result ≡ specs.row_selected_val a_valid.now b_valid.now flags.now i }
 {
-    if (flags[i] & 1u8) != 0 {
+    if (flags[i] % 2u8) != 0 {
         if bitmap_is_valid(a_valid, i) {
             bitmap_is_valid(b_valid, i)
         } else {

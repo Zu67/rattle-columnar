@@ -7,6 +7,36 @@ never rewrites acceptance criteria, never injects axiom/admit/unsafe/--unproved.
 from __future__ import annotations
 
 from rattle_verified_search.candidates.c_common import C_PREAMBLE
+from rattle_verified_search.candidates.rattle_strategies import (
+    AFFINE_AVX512_BODY_RT,
+    AFFINE_AVX512_HELPER_RT,
+    AFFINE_AVX512_INV,
+    AFFINE_AVX512_PROOF,
+    AFFINE_STEP_BRANCHLESS_HELPER_RT,
+    AFFINE_STEP_HELPER_RT,
+    AFFINE_STEP_PROOF,
+    AFFINE_TILE_HELPER_RT,
+    AFFINE_TILED_INV,
+    AFFINE_TILED_PROOF,
+    AFFINE_UNFUSED_BODY_RT,
+    AFFINE_UNFUSED_HELPERS_RT,
+    AFFINE_UNFUSED_INV,
+    AFFINE_UNFUSED_PROOF,
+    AFFINE_UNROLL4_BODY_RT,
+    REDUCE_AVX512_BODY_RT,
+    REDUCE_AVX512_HELPER_RT,
+    REDUCE_AVX512_INV,
+    REDUCE_AVX512_PROOF,
+    REDUCE_STEP_BRANCHLESS_HELPER_RT,
+    REDUCE_STEP_HELPER_RT,
+    REDUCE_STEP_PROOF,
+    REDUCE_TILE_HELPER_RT,
+    REDUCE_TILED_INV,
+    REDUCE_TILED_PROOF,
+    REDUCE_UNROLL4_BODY_RT,
+    affine_tiled_body_rt,
+    reduce_tiled_body_rt,
+)
 from rattle_verified_search.candidates.contracts import (
     AFFINE_HELPERS_RT,
     AFFINE_KERNEL_HEADER,
@@ -942,41 +972,52 @@ def _affine_candidates(meta: SpecMetadata) -> list[Candidate]:
     sid = meta.spec_id
     fused_rt = _AFFINE_SCALAR_RT
     fused_c = _AFFINE_SCALAR_C
+    # tuple: (cid, fam, tags, tile, isa, valid, rt, csrc, inv, proof, uses_simd, proc)
     specs: list[tuple] = [
         ("scalar_baseline", StrategyFamily.SCALAR, ("scalar",), None, SimdIsa.NONE, True,
-         _affine_rattle(_AFFINE_SCALAR_RT), _c_affine(_AFFINE_SCALAR_C)),
+         _affine_rattle(_AFFINE_SCALAR_RT), _c_affine(_AFFINE_SCALAR_C), None, None, False, None),
         ("unrolled_4x", StrategyFamily.UNROLLED, ("unroll4",), None, SimdIsa.NONE, True,
-         _affine_rattle(_AFFINE_UNROLL_RT), _c_affine(_AFFINE_UNROLL_C)),
+         _affine_rattle(AFFINE_UNROLL4_BODY_RT, extra_helpers=AFFINE_STEP_HELPER_RT), _c_affine(_AFFINE_UNROLL_C),
+         None, AFFINE_STEP_PROOF, False, None),
         ("branchless_select", StrategyFamily.BRANCHLESS, ("branchless", "cmov"), None, SimdIsa.NONE, True,
-         _affine_rattle(_AFFINE_BRANCHLESS_RT), _c_affine(_AFFINE_BRANCHLESS_C)),
+         _affine_rattle(_AFFINE_BRANCHLESS_RT), _c_affine(_AFFINE_BRANCHLESS_C), None, None, False, None),
         ("shift_add_strength_reduced", StrategyFamily.STRENGTH_REDUCED, ("strength_reduce", "lea3"), None, SimdIsa.NONE, True,
-         _affine_rattle(_AFFINE_SR_RT), _c_affine(_AFFINE_SR_C)),
+         _affine_rattle(_AFFINE_SR_RT), _c_affine(_AFFINE_SR_C), None, None, False, None),
         ("tiled_l2_small", StrategyFamily.TILED, ("tile",), TILE_SMALL, SimdIsa.NONE, True,
-         _affine_rattle(_affine_tiled_rt(TILE_SMALL)), _c_affine(_affine_tiled_c(TILE_SMALL))),
+         _affine_rattle(affine_tiled_body_rt(TILE_SMALL), extra_helpers=AFFINE_TILE_HELPER_RT), _c_affine(_affine_tiled_c(TILE_SMALL)),
+         AFFINE_TILED_INV, AFFINE_TILED_PROOF, False, None),
         ("tiled_l2_large", StrategyFamily.TILED, ("tile",), TILE_LARGE, SimdIsa.NONE, True,
-         _affine_rattle(_affine_tiled_rt(TILE_LARGE)), _c_affine(_affine_tiled_c(TILE_LARGE))),
+         _affine_rattle(affine_tiled_body_rt(TILE_LARGE), extra_helpers=AFFINE_TILE_HELPER_RT), _c_affine(_affine_tiled_c(TILE_LARGE)),
+         AFFINE_TILED_INV, AFFINE_TILED_PROOF, False, None),
         ("fused_streaming", StrategyFamily.FUSED, ("fused", "streaming"), None, SimdIsa.NONE, True,
-         _affine_rattle(fused_rt), _c_affine(fused_c)),
+         _affine_rattle(fused_rt), _c_affine(fused_c), None, None, False, None),
         ("unfused_materialized", StrategyFamily.UNFUSED, ("unfused", "materialize_pred"), None, SimdIsa.NONE, True,
-         _affine_rattle(_AFFINE_UNFUSED_RT), _c_affine(_AFFINE_UNFUSED_C)),
-        ("simd_avx2", StrategyFamily.SIMD, ("simd", "avx2", "vpcmpgtq"), 8, SimdIsa.AVX2, True,
-         _affine_rattle(_AFFINE_SIMD_BODY_RT, extra_helpers=_AFFINE_SIMD_ASM_AVX2), _c_affine(_AFFINE_AVX2_C)),
-        ("simd_avx512", StrategyFamily.SIMD, ("simd", "avx512", "vpcmpltq"), 8, SimdIsa.AVX512, True,
-         _affine_rattle(_AFFINE_SIMD_BODY_RT, extra_helpers=_AFFINE_SIMD_ASM_AVX512), _c_affine(_AFFINE_AVX512_C)),
+         _affine_rattle(AFFINE_UNFUSED_BODY_RT, extra_helpers=AFFINE_UNFUSED_HELPERS_RT), _c_affine(_AFFINE_UNFUSED_C),
+         AFFINE_UNFUSED_INV, AFFINE_UNFUSED_PROOF, False, None),
+        ("simd_avx2", StrategyFamily.SIMD, ("simd", "avx2", "x86-64-v3"), 4, SimdIsa.AVX2, True,
+         _affine_rattle(AFFINE_UNROLL4_BODY_RT, extra_helpers=AFFINE_STEP_BRANCHLESS_HELPER_RT), _c_affine(_AFFINE_AVX2_C),
+         None, AFFINE_STEP_PROOF, False, "x86-64-v3"),
+        ("simd_avx512", StrategyFamily.SIMD, ("simd", "avx512", "vpcmpltq", "rattle_simd_lib"), 8, SimdIsa.AVX512, True,
+         _affine_rattle(AFFINE_AVX512_BODY_RT, extra_helpers=AFFINE_AVX512_HELPER_RT), _c_affine(_AFFINE_AVX512_C),
+         AFFINE_AVX512_INV, AFFINE_AVX512_PROOF, True, "x86-64-v4+vbmi2+vnni+vpopcntdq"),
         ("neg_wrong_predicate", StrategyFamily.NEGATIVE_CONTROL, ("negative", "predicate_ge"), None, SimdIsa.NONE, False,
-         _affine_rattle(_AFFINE_NEG_PRED_RT), _c_affine(_AFFINE_NEG_PRED_C)),
+         _affine_rattle(_AFFINE_NEG_PRED_RT), _c_affine(_AFFINE_NEG_PRED_C), None, None, False, None),
         ("neg_off_by_one", StrategyFamily.NEGATIVE_CONTROL, ("negative", "drop_last"), None, SimdIsa.NONE, False,
-         _affine_rattle(_AFFINE_NEG_OBO_RT), _c_affine(_AFFINE_NEG_OBO_C)),
+         _affine_rattle(_AFFINE_NEG_OBO_RT), _c_affine(_AFFINE_NEG_OBO_C), None, None, False, None),
         ("neg_broken_null_or_overflow", StrategyFamily.NEGATIVE_CONTROL, ("negative", "skip_null_and_ovf"), None, SimdIsa.NONE, False,
-         _affine_rattle(_AFFINE_NEG_NULL_RT), _c_affine(_AFFINE_NEG_NULL_C)),
+         _affine_rattle(_AFFINE_NEG_NULL_RT), _c_affine(_AFFINE_NEG_NULL_C), None, None, False, None),
     ]
     out = []
-    for cid, fam, tags, tile, isa, valid, rt, csrc in specs:
+    for cid, fam, tags, tile, isa, valid, rt, csrc, inv, proof, uses_simd, proc in specs:
         out.append(
             Candidate(
                 metadata=_md(sid, cid, fam, tags, tile=tile, isa=isa, valid=valid),
                 rattle_kernel=rt,
                 c_kernel=csrc,
+                rattle_invariants=inv,
+                rattle_proof=proof,
+                uses_simd_lib=uses_simd,
+                processor=proc,
             )
         )
     return out
@@ -986,41 +1027,48 @@ def _reduce_candidates(meta: SpecMetadata) -> list[Candidate]:
     sid = meta.spec_id
     specs: list[tuple] = [
         ("scalar_baseline", StrategyFamily.SCALAR, ("scalar",), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C)),
+         _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
         ("unrolled_4x", StrategyFamily.UNROLLED, ("unroll4",), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_UNROLL_RT), _c_reduce(_RED_UNROLL_C)),
+         _reduce_rattle(REDUCE_UNROLL4_BODY_RT, extra_helpers=REDUCE_STEP_HELPER_RT), _c_reduce(_RED_UNROLL_C),
+         None, REDUCE_STEP_PROOF, False, None),
         ("branchless_select", StrategyFamily.BRANCHLESS, ("branchless",), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_BRANCHLESS_RT), _c_reduce(_RED_BRANCHLESS_C)),
+         _reduce_rattle(_RED_BRANCHLESS_RT), _c_reduce(_RED_BRANCHLESS_C), None, None, False, None),
         ("shift_add_strength_reduced", StrategyFamily.STRENGTH_REDUCED, ("mul_identity",), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_SR_RT), _c_reduce(_RED_SR_C)),
+         _reduce_rattle(_RED_SR_RT), _c_reduce(_RED_SR_C), None, None, False, None),
         ("tiled_l2_small", StrategyFamily.TILED, ("tile",), TILE_SMALL, SimdIsa.NONE, True,
-         _reduce_rattle(_red_tiled_rt(TILE_SMALL)), _c_reduce(_red_tiled_c(TILE_SMALL))),
+         _reduce_rattle(reduce_tiled_body_rt(TILE_SMALL), extra_helpers=REDUCE_TILE_HELPER_RT), _c_reduce(_red_tiled_c(TILE_SMALL)),
+         REDUCE_TILED_INV, REDUCE_TILED_PROOF, False, None),
         ("tiled_l2_large", StrategyFamily.TILED, ("tile",), TILE_LARGE, SimdIsa.NONE, True,
-         _reduce_rattle(_red_tiled_rt(TILE_LARGE)), _c_reduce(_red_tiled_c(TILE_LARGE))),
+         _reduce_rattle(reduce_tiled_body_rt(TILE_LARGE), extra_helpers=REDUCE_TILE_HELPER_RT), _c_reduce(_red_tiled_c(TILE_LARGE)),
+         REDUCE_TILED_INV, REDUCE_TILED_PROOF, False, None),
         ("fused_streaming", StrategyFamily.FUSED, ("fused", "streaming"), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C)),
+         _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
         ("unfused_materialized", StrategyFamily.UNFUSED, ("unfused",), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_UNFUSED_RT), _c_reduce(_RED_SCALAR_C)),
-        ("simd_avx2", StrategyFamily.SIMD, ("simd", "avx2"), 4, SimdIsa.AVX2, True,
-         _reduce_rattle(_RED_SCALAR_RT, extra_helpers=_AFFINE_SIMD_ASM_AVX2.replace("pred8_avx2", "pred8_avx2_unused")),
-         _c_reduce(_RED_AVX2_C)),
-        ("simd_avx512", StrategyFamily.SIMD, ("simd", "avx512"), 8, SimdIsa.AVX512, True,
-         _reduce_rattle(_RED_SCALAR_RT, extra_helpers=_AFFINE_SIMD_ASM_AVX512.replace("pred8_avx512", "pred8_avx512_unused")),
-         _c_reduce(_RED_AVX512_C)),
+         _reduce_rattle(_RED_UNFUSED_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
+        ("simd_avx2", StrategyFamily.SIMD, ("simd", "avx2", "x86-64-v3"), 4, SimdIsa.AVX2, True,
+         _reduce_rattle(REDUCE_UNROLL4_BODY_RT, extra_helpers=REDUCE_STEP_BRANCHLESS_HELPER_RT), _c_reduce(_RED_AVX2_C),
+         None, REDUCE_STEP_PROOF, False, "x86-64-v3"),
+        ("simd_avx512", StrategyFamily.SIMD, ("simd", "avx512", "vpmullq", "rattle_simd_lib"), 8, SimdIsa.AVX512, True,
+         _reduce_rattle(REDUCE_AVX512_BODY_RT, extra_helpers=REDUCE_AVX512_HELPER_RT), _c_reduce(_RED_AVX512_C),
+         REDUCE_AVX512_INV, REDUCE_AVX512_PROOF, True, "x86-64-v4+vbmi2+vnni+vpopcntdq"),
         ("neg_wrong_predicate", StrategyFamily.NEGATIVE_CONTROL, ("negative", "flag_inverted"), None, SimdIsa.NONE, False,
-         _reduce_rattle(_RED_NEG_PRED_RT), _c_reduce(_RED_NEG_PRED_C)),
+         _reduce_rattle(_RED_NEG_PRED_RT), _c_reduce(_RED_NEG_PRED_C), None, None, False, None),
         ("neg_off_by_one", StrategyFamily.NEGATIVE_CONTROL, ("negative", "drop_last"), None, SimdIsa.NONE, False,
-         _reduce_rattle(_RED_NEG_OBO_RT), _c_reduce(_RED_NEG_OBO_C)),
+         _reduce_rattle(_RED_NEG_OBO_RT), _c_reduce(_RED_NEG_OBO_C), None, None, False, None),
         ("neg_broken_null_or_overflow", StrategyFamily.NEGATIVE_CONTROL, ("negative", "skip_null_wrap"), None, SimdIsa.NONE, False,
-         _reduce_rattle(_RED_NEG_NULL_RT), _c_reduce(_RED_NEG_NULL_C)),
+         _reduce_rattle(_RED_NEG_NULL_RT), _c_reduce(_RED_NEG_NULL_C), None, None, False, None),
     ]
     out = []
-    for cid, fam, tags, tile, isa, valid, rt, csrc in specs:
+    for cid, fam, tags, tile, isa, valid, rt, csrc, inv, proof, uses_simd, proc in specs:
         out.append(
             Candidate(
                 metadata=_md(sid, cid, fam, tags, tile=tile, isa=isa, valid=valid),
                 rattle_kernel=rt,
                 c_kernel=csrc,
+                rattle_invariants=inv,
+                rattle_proof=proof,
+                uses_simd_lib=uses_simd,
+                processor=proc,
             )
         )
     return out

@@ -144,6 +144,8 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
                 warmup=max(1, cfg.warmup // 2),
                 trials=max(3, cfg.trials // 2),
                 spec_root=cfg.spec_root,
+                extra_candidates=cand_by_id,
+                verified_by_id={v.candidate_id: v for v in accepted},
             )
         )
 

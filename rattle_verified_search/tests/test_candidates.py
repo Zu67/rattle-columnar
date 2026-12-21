@@ -34,8 +34,8 @@ def test_metadata_fields_and_expected_valid() -> None:
     avx512 = next(c for c in generate_candidates(FILTERED_AFFINE_ID) if c.metadata.candidate_id == "simd_avx512")
     assert avx2.metadata.simd_isa is SimdIsa.AVX2
     assert avx512.metadata.simd_isa is SimdIsa.AVX512
-    assert "vpcmpgtq" in avx2.rattle_kernel
-    assert "vpcmpltq" in avx512.rattle_kernel
+    assert avx2.processor == "x86-64-v3"
+    assert avx512.uses_simd_lib and "rattle_simd_lib::v_cmp_gt_i64" in avx512.rattle_kernel
     small = next(c for c in generate_candidates(FILTERED_AFFINE_ID) if c.metadata.candidate_id == "tiled_l2_small")
     large = next(c for c in generate_candidates(FILTERED_AFFINE_ID) if c.metadata.candidate_id == "tiled_l2_large")
     assert small.metadata.tile_size == 256

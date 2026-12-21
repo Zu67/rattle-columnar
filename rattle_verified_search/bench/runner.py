@@ -6,9 +6,12 @@ and strict bit-for-bit SHA-256 parity against the locked Python oracle.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
+import struct
 import subprocess
+import time
 from pathlib import Path
 
 from rattle_verified_search import SIMULATED_CI_LABEL
@@ -56,6 +59,103 @@ def run_bench_json(binary: Path, payload: bytes, *, warmup: int, trials: int) ->
     return json.loads(text)
 
 
+def _read_exact(stream, n: int) -> bytes:
+    chunks: list[bytes] = []
+    got = 0
+    while got < n:
+        part = stream.read(n - got)
+        if not part:
+            raise BenchError(f"unexpected EOF reading {n} bytes (got {got})")
+        chunks.append(part)
+        got += len(part)
+    return b"".join(chunks)
+
+
+def _read_proc_vmhwm_kb(pid: int) -> int:
+    try:
+        text = Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace")
+        for line in text.splitlines():
+            if line.startswith("VmHWM:"):
+                parts = line.split()
+                if len(parts) >= 2:
+                    return int(parts[1])
+    except OSError:
+        pass
+    return 0
+
+
+def _run_rattle_parity_and_bench(
+    binary: Path,
+    spec_id: str,
+    payload: bytes,
+    *,
+    warmup: int,
+    trials: int,
+) -> tuple[bytes, list[float], int]:
+    """Run a real `rattle verdict -O3` binary via its persistent pipe harness.
+
+    Protocol:
+      op=1 + payload  -> exact binary output (identical to oracle wire format)
+      op=2 + u64(k)   -> run verified kernel k times in-memory, return u64
+    """
+    proc = subprocess.Popen(
+        [str(binary)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    try:
+        # 1. Load payload + run once for bit-for-bit oracle parity
+        proc.stdin.write(b"\x01")
+        proc.stdin.write(payload)
+        proc.stdin.flush()
+        if spec_id == FILTERED_AFFINE_ID:
+            hdr = _read_exact(proc.stdout, 4)
+            cnt = struct.unpack("<I", hdr)[0]
+            body = _read_exact(proc.stdout, cnt * 9) if cnt else b""
+            got = hdr + body
+        elif spec_id == MASKED_REDUCTION_ID:
+            got = _read_exact(proc.stdout, 9)
+        else:
+            raise KeyError(spec_id)
+
+        # 2. Warmup + auto-calibrate inner iterations so each trial >= 5 ms
+        #    (pipe round-trip overhead is ~3 us -> <0.06% of trial time).
+        def _call_op2(iters: int) -> float:
+            t0 = time.perf_counter_ns()
+            proc.stdin.write(b"\x02" + struct.pack("<Q", iters))
+            proc.stdin.flush()
+            _ = _read_exact(proc.stdout, 8)
+            return float(time.perf_counter_ns() - t0)
+
+        for _ in range(max(1, warmup)):
+            dt0 = _call_op2(1)
+
+        target_ns = 5_000_000.0  # 5 ms per trial
+        iters = max(1, min(1000, int(target_ns / max(dt0, 1.0))))
+        if iters > 1:
+            # One calibration warmup at chosen batch size
+            _call_op2(iters)
+
+        trials_ns: list[float] = []
+        for _ in range(trials):
+            dt = _call_op2(iters)
+            trials_ns.append(dt / float(iters))
+
+        vmhwm_kb = _read_proc_vmhwm_kb(proc.pid)
+        proc.stdin.close()
+        rc = proc.wait(timeout=10)
+        if rc != 0:
+            err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+            raise BenchError(f"{binary} exited rc={rc}: {err[-400:]}")
+        return got, trials_ns, vmhwm_kb
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 def bench_verified(
     verified: list[VerifyResult],
     spec_id: str,
@@ -69,26 +169,31 @@ def bench_verified(
     verify_spec_integrity(spec_root)
     payload = workload.to_bytes()
     oracle = _oracle_bytes(spec_id, workload)
-    oracle_sha = __import__("hashlib").sha256(oracle).hexdigest()
+    oracle_sha = hashlib.sha256(oracle).hexdigest()
     order = [v for v in verified if v.accepted and v.executable_path]
     rng = random.Random(seed)
     rng.shuffle(order)
     results: list[BenchResult] = []
     for v in order:
         binary = Path(v.executable_path)  # type: ignore[arg-type]
-        got = run_once(binary, payload)
-        got_sha = __import__("hashlib").sha256(got).hexdigest()
-        parity = got == oracle
-        if not parity:
-            # Verified-but-divergent must not enter the cache.
-            continue
-        js = run_bench_json(binary, payload, warmup=warmup, trials=trials)
-        if js.get("label") != SIMULATED_CI_LABEL and v.simulated:
-            raise BenchError("simulated executable missing SIMULATED_CI_ONLY label")
-        if (not v.simulated) and js.get("label") == SIMULATED_CI_LABEL:
-            raise BenchError("refusing to mix SIMULATED_CI_ONLY timings into a rattle report")
-        trials_ns = [float(x) for x in js["trials_ns"]]
-        rss = int(js.get("vmhwm_kb") or 0)
+        if v.simulated:
+            got = run_once(binary, payload)
+            got_sha = hashlib.sha256(got).hexdigest()
+            if got != oracle:
+                continue
+            js = run_bench_json(binary, payload, warmup=warmup, trials=trials)
+            if js.get("label") != SIMULATED_CI_LABEL:
+                raise BenchError("simulated executable missing SIMULATED_CI_ONLY label")
+            trials_ns = [float(x) for x in js["trials_ns"]]
+            rss = int(js.get("vmhwm_kb") or 0)
+        else:
+            got, trials_ns, rss = _run_rattle_parity_and_bench(
+                binary, spec_id, payload, warmup=warmup, trials=trials
+            )
+            got_sha = hashlib.sha256(got).hexdigest()
+            if got != oracle:
+                continue
+
         stats = summarize_trials(
             trials_ns,
             warmup=warmup,

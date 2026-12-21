@@ -71,6 +71,10 @@ class Candidate:
     rattle_kernel: str
     c_kernel: str
     helper_fns: tuple[str, ...] = ()
+    rattle_invariants: str | None = None
+    rattle_proof: str | None = None
+    uses_simd_lib: bool = False
+    processor: str | None = None
 
 
 @dataclass(frozen=True)
