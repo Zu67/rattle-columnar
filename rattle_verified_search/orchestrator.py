@@ -17,7 +17,7 @@ from rattle_verified_search.bench.workloads import (
     generate_search_workloads,
 )
 from rattle_verified_search.cache.reuse import ReuseRow, evaluate_reuse
-from rattle_verified_search.cache.store import CacheIntegrityError, put_winner
+from rattle_verified_search.cache.store import put_winner
 from rattle_verified_search.candidates.generator import generate_candidates
 from rattle_verified_search.plugins.protocol import AIStrategyPlugin
 from rattle_verified_search.plugins.sandbox import SandboxGuard
@@ -175,25 +175,23 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
             (scalar.stats.p50_ns / winner.stats.p50_ns) if winner.stats.p50_ns else 1.0
         )
         w_cand = cand_by_id[winner.candidate_id]
-        try:
-            put_winner(
-                cfg.cache_path,
-                winner,
-                primary.signature,
-                speedup_vs_scalar=speedup,
-                strategy_family=w_cand.metadata.strategy_family.value,
-                transform_tags=list(w_cand.metadata.transform_tags),
-                provenance=provenance,
-                spec_root=cfg.spec_root,
-                scalar=scalar,
-                recorded_winner_sha256=winner.executable_sha256,
-                recorded_scalar_sha256=scalar.executable_sha256,
-            )
-            cache_path = str(cfg.cache_path)
-        except CacheIntegrityError:
-            # F-111 / EXT-14: mismatched post-record bytes must not inherit
-            # the original verdict/speedup; any prior cache entry stays intact.
-            cache_path = None
+        # F-112: CacheIntegrityError is a hard audit failure. Do not swallow it
+        # and still emit a verified winner / speedup report. put_winner already
+        # refuses insertion, so any prior valid cache entry stays intact.
+        put_winner(
+            cfg.cache_path,
+            winner,
+            primary.signature,
+            speedup_vs_scalar=speedup,
+            strategy_family=w_cand.metadata.strategy_family.value,
+            transform_tags=list(w_cand.metadata.transform_tags),
+            provenance=provenance,
+            spec_root=cfg.spec_root,
+            scalar=scalar,
+            recorded_winner_sha256=winner.executable_sha256,
+            recorded_scalar_sha256=scalar.executable_sha256,
+        )
+        cache_path = str(cfg.cache_path)
 
     reuse: tuple[ReuseRow, ...] = ()
     if cfg.run_reuse and cache_path:
