@@ -8,10 +8,14 @@ CXX_CLANG ?= clang++
 CC_GCC ?= gcc
 C_CLANG ?= clang
 CXXFLAGS := -std=c++20 -O3 -flto -Wall -Wextra -march=native -fno-math-errno
-# LLVM's default C++ stdlib search can miss distro libstdc++ headers.
-CLANG_CXXFLAGS := $(CXXFLAGS) -stdlib=libstdc++ -I/usr/include/c++/13 -I/usr/include/x86_64-linux-gnu/c++/13 -L/usr/lib/gcc/x86_64-linux-gnu/13
 CFLAGS := -O3 -flto -Wall -Wextra -march=native -fno-math-errno -std=c11 -fPIC
 LIBS := -lz -ldl
+
+# Discover libstdc++ include/lib dirs from g++ so clang++ does not hardcode a GCC version.
+GCC_LIBSTDCPP_SO := $(shell $(CXX_GCC) -print-file-name=libstdc++.so 2>/dev/null)
+GCC_LIBDIR := $(dir $(GCC_LIBSTDCPP_SO))
+GCC_CXX_INCS := $(shell $(CXX_GCC) -x c++ -E -Wp,-v /dev/null 2>&1 | awk '/^ /{print "-I"$$1}')
+CLANG_CXXFLAGS := $(CXXFLAGS) -stdlib=libstdc++ $(GCC_CXX_INCS) -L$(GCC_LIBDIR)
 
 .PHONY: all clean dirs
 

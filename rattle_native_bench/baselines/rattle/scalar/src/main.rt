@@ -1,11 +1,19 @@
-//! Track 1 scalar Rattle worker: six columnar kernels, stdin file protocol.
-//! Verified via `rattle theorem` + `rattle verdict -O3` (zero axiom/admit/unsafe/--unproved).
-//! Matches the locked Track-1 oracle: wrapping i64 Horner / filter-compress /
-//! masked 3*a+b / wrapping reductions / u10 unpack+compact / fused zlib tiles.
+//! Track 1 scalar Rattle worker: six columnar kernels, persistent stdin protocol.
+//!
+//! Proof level: **Level 3 — memory-safety and termination** via `rattle theorem`
+//! + `rattle verdict -O3` (zero axiom/admit/unsafe/--unproved). This is **not**
+//! a Level-5 functional-equivalence proof against the Track-1 oracle; bit-for-bit
+//! parity is checked empirically by the harness.
+//!
+//! SIMD scope: this crate is scalar (no SIMD instructions).
+//!
+//! Protocol (load once, kernel-only GO/ACK loop, dump after the timer):
+//!   header 64B: n, lo, hi, thresh, wl, page_rows, warmup, trials
+//!   then a|b|c|valid|packed|zlib; READY 0xA4; then `warmup+trials` × (GO 0x01 → kernel → ACK 0xA5);
+//!   DUMP 0x02 → stdout: u64 count | u64 extra | payload.
 #![never_panics]
 
 use std::io;
-use std::os::linux;
 
 const STDIN: u32 = 0;
 const STDOUT: u32 = 1;
@@ -300,14 +308,11 @@ fn ensure_cap(v: &mut Vec<u8>, need: usize) -> bool
     true
 }
 
-/// Protocol (stdin):
-///   u64 n | i64 lo | i64 hi | i64 thresh | u64 workload (1..6) | u64 page_rows
-///   then a[n] i64 | b[n] i64 | c[n] i64 | valid | packed | zlib (u64 len + bytes)
-/// stdout: u64 count | u64 extra | payload
+/// Persistent worker: load once, GO/ACK kernel loop, DUMP result after the timer.
 #[never_panics]
 #[unconfined]
 fn main() -> u8 {
-    let mut hdr = [0u8; 48];
+    let mut hdr = [0u8; 64];
     if !read_exact_fd(STDIN, &mut hdr) { return 1; }
     let n_u = read_u64_le(&hdr, 0);
     let lo = read_i64_le(&hdr, 8);
@@ -315,9 +320,13 @@ fn main() -> u8 {
     let thresh = read_i64_le(&hdr, 24);
     let wl = read_u64_le(&hdr, 32);
     let page_rows_u = read_u64_le(&hdr, 40);
+    let warmup_u = read_u64_le(&hdr, 48);
+    let trials_u = read_u64_le(&hdr, 56);
     if n_u > 16_000_000 { return 2; }
+    if warmup_u > 10_000 || trials_u > 10_000 { return 9; }
     let n = n_u as usize;
     let page_rows = page_rows_u as usize;
+    let rounds = (warmup_u as usize) + (trials_u as usize);
     let col = n * 8;
     let vlen = (n + 7) / 8;
     let plen = (n / 4) * 5;
@@ -346,61 +355,81 @@ fn main() -> u8 {
         if !read_exact_fd(STDIN, zbuf.split_at_mut(zlen).0) { return 4; }
     }
 
+    // W6 page scratch is allocated once, outside the timed GO/ACK loop.
+    let mut scratch: Vec<u8> = Vec::new();
+    let pb = page_rows * 24 + page_rows / 8;
+    if wl == 6 {
+        if page_rows == 0 || page_rows > 4096 { return 6; }
+        if !ensure_cap(&mut scratch, pb) { return 3; }
+    }
+
+    let ready = [0xA4u8];
+    if !write_exact_fd(STDOUT, &ready) { return 8; }
+
     let mut count: usize = 0;
     let mut extra: u64 = 0;
     let mut payload_bytes: usize = 0;
-
-    if wl == 1 {
-        count = w1_horner(&a, &b, &mut out, n);
-        payload_bytes = count * 8;
-    } else if wl == 2 {
-        count = w2_filter(&a, &v, &mut out, n, lo, hi);
-        payload_bytes = count * 8;
-    } else if wl == 3 {
-        count = w3_cond(&a, &b, &v, &mut out, n, thresh);
-        payload_bytes = count * 8;
-    } else if wl == 4 {
-        count = w4_reduce(&a, &v, &mut out, n, thresh);
-        payload_bytes = 32;
-    } else if wl == 5 {
-        let r = w5_bits(&pk, &v, &mut out, n);
-        count = r.0;
-        extra = r.1;
-        payload_bytes = count * 4;
-    } else if wl == 6 {
-        if page_rows == 0 || page_rows > 4096 { return 6; }
-        let pb = page_rows * 24 + page_rows / 8;
-        let mut scratch: Vec<u8> = Vec::new();
-        if !ensure_cap(&mut scratch, pb) { return 3; }
-        let n_pages = if page_rows == 0 { 0 } else { n / page_rows };
-        let mut pos: usize = 0;
-        let mut w: usize = 0;
-        let mut p: usize = 0;
-        while p < n_pages {
-            if pos + 4 > zlen { break; }
-            let clen = (zbuf[pos] as usize)
-                + ((zbuf[pos + 1] as usize) << 8)
-                + ((zbuf[pos + 2] as usize) << 16)
-                + ((zbuf[pos + 3] as usize) << 24);
-            pos = pos + 4;
-            if pos + clen > zlen { break; }
-            let comp = zbuf.split_at(pos).1.split_at(clen).0;
-            pos = pos + clen;
-            match zip::decompress(comp, &mut scratch) {
-                Ok(got) => {
-                    if got == pb {
-                        w = w6_page(&scratch, &mut out, page_rows, thresh, w);
+    let mut r: usize = 0;
+    while r < rounds {
+        let mut cmd = [0u8; 1];
+        if !read_exact_fd(STDIN, &mut cmd) { return 10; }
+        if cmd[0] != 1 { return 11; }
+        extra = 0;
+        if wl == 1 {
+            count = w1_horner(&a, &b, &mut out, n);
+            payload_bytes = count * 8;
+        } else if wl == 2 {
+            count = w2_filter(&a, &v, &mut out, n, lo, hi);
+            payload_bytes = count * 8;
+        } else if wl == 3 {
+            count = w3_cond(&a, &b, &v, &mut out, n, thresh);
+            payload_bytes = count * 8;
+        } else if wl == 4 {
+            count = w4_reduce(&a, &v, &mut out, n, thresh);
+            payload_bytes = 32;
+        } else if wl == 5 {
+            let bits = w5_bits(&pk, &v, &mut out, n);
+            count = bits.0;
+            extra = bits.1;
+            payload_bytes = count * 4;
+        } else if wl == 6 {
+            let n_pages = if page_rows == 0 { 0 } else { n / page_rows };
+            let mut pos: usize = 0;
+            let mut w: usize = 0;
+            let mut p: usize = 0;
+            while p < n_pages {
+                if pos + 4 > zlen { break; }
+                let clen = (zbuf[pos] as usize)
+                    + ((zbuf[pos + 1] as usize) << 8)
+                    + ((zbuf[pos + 2] as usize) << 16)
+                    + ((zbuf[pos + 3] as usize) << 24);
+                pos = pos + 4;
+                if pos + clen > zlen { break; }
+                let comp = zbuf.split_at(pos).1.split_at(clen).0;
+                pos = pos + clen;
+                match zip::decompress(comp, &mut scratch) {
+                    Ok(got) => {
+                        if got == pb {
+                            w = w6_page(&scratch, &mut out, page_rows, thresh, w);
+                        }
                     }
+                    Err(_) => { break; }
                 }
-                Err(_) => { break; }
+                p = p + 1;
             }
-            p = p + 1;
+            count = w;
+            payload_bytes = count * 8;
+        } else {
+            return 7;
         }
-        count = w;
-        payload_bytes = count * 8;
-    } else {
-        return 7;
+        let ack = [0xA5u8];
+        if !write_exact_fd(STDOUT, &ack) { return 8; }
+        r = r + 1;
     }
+
+    let mut dump = [0u8; 1];
+    if !read_exact_fd(STDIN, &mut dump) { return 10; }
+    if dump[0] != 2 { return 12; }
 
     let mut meta = [0u8; 16];
     write_u64_le(&mut meta, 0, count as u64);

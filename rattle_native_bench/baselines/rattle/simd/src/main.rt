@@ -1,7 +1,18 @@
 //! Track 1 SIMD Rattle worker.
-//! 8-lane AVX-512 tiles copied from the frozen G1/G2 contracts
-//! (`v_add_i64_wrapping`, `v_mul_i64_wrapping`, `v_cmp_gt_i64`, `vpcompressq`)
-//! and composed with scalar tails for W3–W6. Zero axiom/admit/unsafe/--unproved.
+//!
+//! Proof level: **Level 3 — memory-safety and termination** via `rattle theorem`
+//! + `rattle verdict -O3` (zero axiom/admit/unsafe/--unproved). This is **not**
+//! a Level-5 functional-equivalence proof against the Track-1 oracle.
+//!
+//! SIMD scope (this crate):
+//!   W1 Horner           — SIMD (`vpmullq`/`vpaddq` 8-lane tiles)
+//!   W2 filter-compress  — partial SIMD (`vpcompressq` + scalar validity mask)
+//!   W3 cond-arith       — partial SIMD (SIMD mul/add/cmp, scalar lane select)
+//!   W4 reduction        — scalar
+//!   W5 bitmanip         — scalar
+//!   W6 zlib tiles       — scalar (`zip::decompress` + scalar filter-project)
+//!
+//! Persistent protocol matches the scalar worker (load once, GO/ACK kernel loop).
 #![never_panics]
 
 ghost { from RattleAssembly.Mnemonics use and, at, imm, k1, kmovq, machine_code, popcnt, rax, rdi, rdx, ret, rsi, vmovdqu64, vpcmpltq, vpaddq, vpcompressq, vpmullq, vzeroupper, zmm0, zmm1 };
@@ -239,11 +250,11 @@ fn store8(dst: &mut [u8], i: usize, src: &[i64; 8])
     }
 }
 
-/// Same stdin protocol as the scalar worker.
+/// Persistent protocol: 64-byte header (n,lo,hi,thresh,wl,page_rows,warmup,trials).
 #[never_panics]
 #[unconfined]
 fn main() -> u8 {
-    let mut hdr = [0u8; 48];
+    let mut hdr = [0u8; 64];
     if !read_exact_fd(STDIN, &mut hdr) { return 1; }
     let n_u = u64::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3], hdr[4], hdr[5], hdr[6], hdr[7]]);
     if n_u > 16_000_000 { return 2; }
@@ -252,6 +263,12 @@ fn main() -> u8 {
     let hi = i64::from_le_bytes([hdr[16], hdr[17], hdr[18], hdr[19], hdr[20], hdr[21], hdr[22], hdr[23]]);
     let thresh = i64::from_le_bytes([hdr[24], hdr[25], hdr[26], hdr[27], hdr[28], hdr[29], hdr[30], hdr[31]]);
     let wl = u64::from_le_bytes([hdr[32], hdr[33], hdr[34], hdr[35], hdr[36], hdr[37], hdr[38], hdr[39]]);
+    let page_rows_u = u64::from_le_bytes([hdr[40], hdr[41], hdr[42], hdr[43], hdr[44], hdr[45], hdr[46], hdr[47]]);
+    let warmup_u = u64::from_le_bytes([hdr[48], hdr[49], hdr[50], hdr[51], hdr[52], hdr[53], hdr[54], hdr[55]]);
+    let trials_u = u64::from_le_bytes([hdr[56], hdr[57], hdr[58], hdr[59], hdr[60], hdr[61], hdr[62], hdr[63]]);
+    if warmup_u > 10_000 || trials_u > 10_000 { return 9; }
+    let page_rows = page_rows_u as usize;
+    let rounds = (warmup_u as usize) + (trials_u as usize);
     let col = n * 8;
     let vlen = (n + 7) / 8;
     let plen = (n / 4) * 5;
@@ -279,6 +296,16 @@ fn main() -> u8 {
         if !read_exact_fd(STDIN, zbuf.split_at_mut(zlen).0) { return 4; }
     }
 
+    let pb = page_rows * 24 + page_rows / 8;
+    let mut scratch: Vec<u8> = Vec::new();
+    if wl == 6 {
+        if page_rows == 0 || page_rows > 4096 { return 6; }
+        if !ensure_cap(&mut scratch, pb) { return 3; }
+    }
+
+    let ready = [0xA4u8];
+    if !write_exact_fd(STDOUT, &ready) { return 8; }
+
     let mut count: usize = 0;
     let mut extra: u64 = 0;
     let mut payload_bytes: usize = 0;
@@ -287,7 +314,13 @@ fn main() -> u8 {
     let ths: [i64; 8] = [thresh, thresh, thresh, thresh, thresh, thresh, thresh, thresh];
     let threes: [i64; 8] = [3, 3, 3, 3, 3, 3, 3, 3];
 
-    if wl == 1 {
+    let mut r: usize = 0;
+    while r < rounds {
+        let mut cmd = [0u8; 1];
+        if !read_exact_fd(STDIN, &mut cmd) { return 10; }
+        if cmd[0] != 1 { return 11; }
+        extra = 0;
+        if wl == 1 {
         let mut i: usize = 0;
         while i + 8 <= n {
             let mut ta: [i64; 8] = [0; 8];
@@ -427,12 +460,6 @@ fn main() -> u8 {
         count = w;
         payload_bytes = w * 4;
     } else if wl == 6 {
-        let page_rows_u = u64::from_le_bytes([hdr[40], hdr[41], hdr[42], hdr[43], hdr[44], hdr[45], hdr[46], hdr[47]]);
-        let page_rows = page_rows_u as usize;
-        if page_rows == 0 || page_rows > 4096 { return 6; }
-        let pb = page_rows * 24 + page_rows / 8;
-        let mut scratch: Vec<u8> = Vec::new();
-        if !ensure_cap(&mut scratch, pb) { return 3; }
         let n_pages = n / page_rows;
         let mut pos: usize = 0;
         let mut w: usize = 0;
@@ -471,6 +498,14 @@ fn main() -> u8 {
     } else {
         return 7;
     }
+        let ack = [0xA5u8];
+        if !write_exact_fd(STDOUT, &ack) { return 8; }
+        r = r + 1;
+    }
+
+    let mut dump = [0u8; 1];
+    if !read_exact_fd(STDIN, &mut dump) { return 10; }
+    if dump[0] != 2 { return 12; }
 
     let mut meta = [0u8; 16];
     write_u64_le(&mut meta, 0, count as u64);

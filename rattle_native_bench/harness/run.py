@@ -9,11 +9,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
 import random
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,6 +28,12 @@ from rattle_native_bench.baselines.engines.impls import (  # noqa: E402
     _engine_versions,
     available_engines,
 )
+from rattle_native_bench.baselines.rattle.proof_meta import (  # noqa: E402
+    MANIFEST_NAME,
+    PROOF_LEVEL,
+    PROOF_LEVEL_NOTE,
+    SIMD_SCOPE,
+)
 from rattle_native_bench.datasets.format import WORKLOADS, load_dataset  # noqa: E402
 from rattle_native_bench.datasets.generators import write_generated  # noqa: E402
 from rattle_native_bench.harness.build import build_all  # noqa: E402
@@ -39,9 +45,87 @@ from rattle_native_bench.workloads.oracle import ORACLE_VERSION  # noqa: E402
 
 BENCH = Path(__file__).resolve().parents[1]
 
+# Explicit W6 decompressors — never "auto". Native rows are compared apples-to-apples
+# on stock zlib as well as fast libdeflate / zlib-ng. Rattle uses zip::decompress
+# (rattle_zip). Python engines use the stdlib zlib module (stock zlib).
+NATIVE_W6_DECOMPRESSORS = ("libdeflate", "zlib-ng", "zlib")
+ENGINE_W6_DECOMPRESSORS = ("zlib",)
+RATTLE_W6_DECOMPRESSORS = ("rattle_zip",)
+
+THREAD_ENV = {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+    "POLARS_MAX_THREADS": "1",
+    "ARROW_NUM_THREADS": "1",
+    "RAYON_NUM_THREADS": "1",
+}
+
+
+def _sha256_file(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load_proof_manifest() -> dict:
+    path = BENCH / "baselines/rattle/work" / MANIFEST_NAME
+    if not path.is_file():
+        return {}
+    try:
+        return json.loads(path.read_text())
+    except json.JSONDecodeError:
+        return {}
+
+
+def _rattle_gate(label: str, binary: Path | None, manifest: dict) -> dict:
+    """Refuse unverified binaries. Always returns a gate record."""
+    key = "simd" if "simd" in label else "scalar"
+    rec = ((manifest.get("binaries") or {}).get(key)) or {}
+    out = {
+        "proved": False,
+        "binary_sha256": None,
+        "proof_level": rec.get("proof_level") or manifest.get("proof_level") or PROOF_LEVEL,
+        "ok": False,
+        "reason": None,
+    }
+    if binary is None or not binary.is_file():
+        out["reason"] = "rattle binary absent"
+        return out
+    sha = _sha256_file(binary)
+    out["binary_sha256"] = sha
+    if not manifest:
+        out["reason"] = "proof manifest missing; refuse unverified rattle binary"
+        return out
+    if not rec.get("proved"):
+        out["reason"] = rec.get("reason") or "rattle binary not proved (Level-3 manifest)"
+        return out
+    expected = rec.get("binary_sha256")
+    if not expected or expected != sha:
+        out["reason"] = "binary SHA-256 does not match proof manifest; refuse unverified binary"
+        return out
+    out["proved"] = True
+    out["ok"] = True
+    return out
+
+
+def _decompressors(kind: str, workload: str) -> tuple[str, ...]:
+    if workload != "W6_compressed":
+        return ("none",)
+    if kind == "engine":
+        return ENGINE_W6_DECOMPRESSORS
+    if kind == "rattle":
+        return RATTLE_W6_DECOMPRESSORS
+    return NATIVE_W6_DECOMPRESSORS
+
 
 def _impls(builds: dict) -> list[dict]:
-    """Each impl: name, argv-prefix factory, kind."""
+    """Each impl: name, argv-prefix factory, kind. Rattle rows are ALWAYS present."""
     impls = []
 
     def add_bin(name: str, path: str | None, extra: list[str] | None = None):
@@ -87,19 +171,39 @@ def _impls(builds: dict) -> list[dict]:
             "extra": [],
         })
 
-    # Rattle binaries, if previously verified.
+    # Always emit rattle_* rows (SKIPPED when absent/unproved — never drop silently).
     for label, rel in (
         ("rattle_scalar", "baselines/rattle/work/scalar/track1_rattle_scalar"),
         ("rattle_simd", "baselines/rattle/work/simd/track1_rattle_simd"),
     ):
         p = BENCH / rel
-        if p.is_file():
-            impls.append({"name": label, "kind": "rattle", "path": str(p), "extra": []})
+        impls.append({
+            "name": label,
+            "kind": "rattle",
+            "path": str(p) if p.is_file() else None,
+            "extra": [],
+        })
 
     return impls
 
 
-def _run_native(impl: dict, workload: str, ds_path: Path, out_path: Path, warmup: int, trials: int) -> dict:
+def _pin_env() -> dict:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(_REPO) + os.pathsep + env.get("PYTHONPATH", "")
+    for k, v in THREAD_ENV.items():
+        env[k] = v
+    return env
+
+
+def _run_native(
+    impl: dict,
+    workload: str,
+    ds_path: Path,
+    out_path: Path,
+    warmup: int,
+    trials: int,
+    decompressor: str,
+) -> dict:
     if impl["kind"] == "engine":
         cmd = [
             sys.executable, impl["path"],
@@ -109,9 +213,9 @@ def _run_native(impl: dict, workload: str, ds_path: Path, out_path: Path, warmup
             "--output", str(out_path),
             "--warmup", str(warmup),
             "--trials", str(trials),
+            "--inflater", decompressor if decompressor != "none" else "zlib",
         ]
     elif impl["kind"] == "rattle":
-        # Rattle workers speak the stdin protocol; a thin adapter is invoked.
         cmd = [
             sys.executable, str(BENCH / "harness/rattle_adapter.py"),
             "--bin", impl["path"],
@@ -131,8 +235,9 @@ def _run_native(impl: dict, workload: str, ds_path: Path, out_path: Path, warmup
             "--trials", str(trials),
             *impl.get("extra", []),
         ]
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(_REPO) + os.pathsep + env.get("PYTHONPATH", "")
+        if workload == "W6_compressed" and decompressor != "none":
+            cmd.extend(["--inflater", decompressor])
+    env = _pin_env()
     pcmd, perf_path = wrap_perf(cmd)
     p = subprocess.run(pcmd, capture_output=True, text=True, env=env, timeout=180)
     rec: dict = {
@@ -163,6 +268,8 @@ def _run_native(impl: dict, workload: str, ds_path: Path, out_path: Path, warmup
     if payload and payload.get("status") == "SKIPPED":
         rec["status"] = "SKIPPED"
         rec["reason"] = payload.get("reason", "skipped")
+        rec["timing_scope"] = payload.get("timing_scope", "kernel_only")
+        rec["decompressor"] = payload.get("decompressor", decompressor)
         return rec
     rec["status"] = "ok"
     rec["samples_ns"] = (payload or {}).get("ns") or []
@@ -170,11 +277,13 @@ def _run_native(impl: dict, workload: str, ds_path: Path, out_path: Path, warmup
     rec["ru_maxrss_kb"] = (payload or {}).get("ru_maxrss_kb")
     rec["isa"] = (payload or {}).get("isa")
     rec["inflater"] = (payload or {}).get("inflater")
+    rec["timing_scope"] = (payload or {}).get("timing_scope") or "kernel_only"
+    rec["decompressor"] = (payload or {}).get("decompressor") or decompressor
     return rec
 
 
-def _cell_id(workload: str, dataset: str, impl: str) -> str:
-    return f"{workload}|{dataset}|{impl}"
+def _cell_id(workload: str, dataset: str, impl: str, decompressor: str) -> str:
+    return f"{workload}|{dataset}|{impl}|{decompressor}"
 
 
 def main() -> int:
@@ -202,6 +311,19 @@ def main() -> int:
     workloads = tuple(args.workloads.split(",")) if args.workloads else WORKLOADS
     kinds = tuple(args.kinds.split(",")) if args.kinds else None
 
+    # Refresh the proof manifest (Level-3 theorem+verdict when the toolchain is
+    # present; SKIPPED records when it is not). Never execute an unverified binary.
+    try:
+        subprocess.run(
+            [sys.executable, str(BENCH / "baselines/rattle/verify_rattle.py")],
+            cwd=str(_REPO),
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    proof_manifest = _load_proof_manifest()
     results: dict = {
         "oracle_version": ORACLE_VERSION,
         "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -218,6 +340,20 @@ def main() -> int:
             "trials": trials,
             "seed": args.seed,
             "n_boot": n_boot,
+            "timing_scope": "kernel_only",
+            "w6_decompressors": {
+                "native": list(NATIVE_W6_DECOMPRESSORS),
+                "engine": list(ENGINE_W6_DECOMPRESSORS),
+                "rattle": list(RATTLE_W6_DECOMPRESSORS),
+            },
+            "threads": {**THREAD_ENV, "duckdb": "PRAGMA threads=1"},
+        },
+        "proof": {
+            "proof_level": proof_manifest.get("proof_level") or PROOF_LEVEL,
+            "proof_level_note": proof_manifest.get("proof_level_note") or PROOF_LEVEL_NOTE,
+            "not_functional_equivalence": True,
+            "simd_scope": proof_manifest.get("simd_scope") or dict(SIMD_SCOPE),
+            "manifest_present": bool(proof_manifest),
         },
         "engines": _engine_versions(),
         "cells": [],
@@ -230,7 +366,6 @@ def main() -> int:
     if not args.skip_build:
         build_all(results)
     else:
-        # Reconstruct paths from previous layout.
         results["builds"] = {}
         c_build = BENCH / "baselines/c/build"
         cpp_build = BENCH / "baselines/cpp/build"
@@ -255,19 +390,18 @@ def main() -> int:
     for wl in workloads:
         for dname, dpath in datasets.items():
             for impl in impls:
-                cells.append((wl, dname, dpath, impl))
+                for decomp in _decompressors(impl["kind"], wl):
+                    cells.append((wl, dname, dpath, impl, decomp))
     rng = random.Random(args.seed)
     order = list(range(len(cells)))
     rng.shuffle(order)
     results["execution_order"] = [
-        _cell_id(cells[i][0], cells[i][1], cells[i][3]["name"]) for i in order
+        _cell_id(cells[i][0], cells[i][1], cells[i][3]["name"], cells[i][4]) for i in order
     ]
-    # Reproducibility: the shuffled order is a permutation of all cells.
     results["order_is_permutation"] = sorted(results["execution_order"]) == sorted(
-        _cell_id(w, d, i["name"]) for w, d, _, i in cells
+        _cell_id(w, d, i["name"], dec) for w, d, _, i, dec in cells
     )
 
-    # Preload datasets + oracles.
     loaded = {name: load_dataset(path) for name, path in datasets.items()}
     oracles: dict[tuple[str, str], bytes] = {}
     for wl in workloads:
@@ -277,25 +411,46 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="rnb_"))
     abort_parity = False
     for idx in order:
-        wl, dname, dpath, impl = cells[idx]
-        cell_name = _cell_id(wl, dname, impl["name"])
+        wl, dname, dpath, impl, decomp = cells[idx]
+        cell_name = _cell_id(wl, dname, impl["name"], decomp)
         outp = tmp / f"{idx}.bin"
         rec = {
             "id": cell_name,
             "workload": wl,
             "dataset": dname,
             "impl": impl["name"],
+            "decompressor": decomp,
+            "timing_scope": "kernel_only",
         }
+        if impl["kind"] == "rattle":
+            gate = _rattle_gate(
+                impl["name"],
+                Path(impl["path"]) if impl.get("path") else None,
+                proof_manifest,
+            )
+            rec["proved"] = gate["proved"]
+            rec["binary_sha256"] = gate["binary_sha256"]
+            rec["proof_level"] = gate["proof_level"]
+            rec["simd_scope"] = SIMD_SCOPE.get(wl)
+            if not gate["ok"]:
+                rec["status"] = "SKIPPED"
+                rec["reason"] = gate["reason"]
+                results["skipped"].append(cell_name)
+                results["cells"].append(rec)
+                continue
         try:
-            runrec = _run_native(impl, wl, dpath, outp, warmup, trials)
+            runrec = _run_native(impl, wl, dpath, outp, warmup, trials, decomp)
         except subprocess.TimeoutExpired:
             rec["status"] = "TIMEOUT"
             results["cells"].append(rec)
             continue
         rec.update({k: runrec.get(k) for k in (
             "status", "reason", "samples_ns", "vmhwm_kb", "ru_maxrss_kb",
-            "isa", "inflater", "perf", "returncode",
+            "isa", "inflater", "perf", "returncode", "timing_scope", "decompressor",
         )})
+        if rec.get("decompressor") in (None, ""):
+            rec["decompressor"] = decomp
+        rec["timing_scope"] = rec.get("timing_scope") or "kernel_only"
         if runrec.get("status") == "SKIPPED":
             results["skipped"].append(cell_name)
             results["cells"].append(rec)
@@ -321,12 +476,10 @@ def main() -> int:
             rec["throughput"] = thr
         results["cells"].append(rec)
         if abort_parity:
-            # Flag loudly but continue remaining cells so the report is complete.
             pass
 
     out_json = args.out or (BENCH / "results" / ("track1_results_smoke.json" if smoke else "track1_results.json"))
     out_json.parent.mkdir(parents=True, exist_ok=True)
-    # Keep the name the spec asked for on non-smoke runs.
     if not smoke:
         canonical = BENCH / "results" / "track1_results.json"
         out_json = canonical

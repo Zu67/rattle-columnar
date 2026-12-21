@@ -43,6 +43,8 @@ typedef struct {
     uint8_t *zlib;
     int64_t *out_i64;
     uint32_t *out_u32;
+    uint32_t *w5_tmp;   /* hoist W5 unpack scratch outside the timed loop */
+    uint8_t *w6_page;   /* hoist W6 inflate tile outside the timed loop */
     size_t file_size;
     uint8_t *file_bytes; /* original mapping / malloc of file */
 } Dataset;

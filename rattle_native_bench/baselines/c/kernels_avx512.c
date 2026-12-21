@@ -183,7 +183,7 @@ size_t kernel_w5(const KernelIn *in, uint32_t *restrict out, uint64_t *popcount)
     }
     *popcount = pop;
 
-    uint32_t *tmp = (uint32_t *)rtnb_alloc64(n * 4);
+    uint32_t *tmp = in->w5_tmp;
     if (!tmp) return 0;
     size_t groups = n >> 2;
     size_t g = 0;
@@ -226,7 +226,6 @@ size_t kernel_w5(const KernelIn *in, uint32_t *restrict out, uint64_t *popcount)
         out[w] = tmp[r];
         w += (size_t)keep;
     }
-    rtnb_free64(tmp);
     return w;
 }
 
@@ -260,7 +259,7 @@ static size_t filter_project_page_avx512(
 size_t kernel_w6(const KernelIn *in, int64_t *restrict out, const char *inflater) {
     const uint32_t page_rows = in->page_rows;
     const size_t pb = rtnb_page_bytes(page_rows);
-    uint8_t *scratch = (uint8_t *)rtnb_alloc64(pb);
+    uint8_t *scratch = in->w6_page;
     if (!scratch) return 0;
     size_t pos = 0, w = 0;
     const uint8_t *stream = in->zlib;
@@ -271,13 +270,11 @@ size_t kernel_w6(const KernelIn *in, int64_t *restrict out, const char *inflater
         pos += 4;
         if (pos + clen > in->zlib_len) break;
         if (inflate_page(inflater, stream + pos, clen, scratch, pb) != 0) {
-            rtnb_free64(scratch);
             return 0;
         }
         pos += clen;
         w = filter_project_page_avx512(scratch, page_rows, in->thresh, out, w);
     }
-    rtnb_free64(scratch);
     return w;
 }
 

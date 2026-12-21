@@ -56,7 +56,10 @@ int dataset_load(const char *path, Dataset *ds) {
     ds->packed = (uint8_t *)rtnb_alloc64(plen);
     ds->out_i64 = (int64_t *)rtnb_alloc64(n * 8);
     ds->out_u32 = (uint32_t *)rtnb_alloc64(n * 4);
-    if (!ds->a || !ds->b || !ds->c || !ds->valid || !ds->packed || !ds->out_i64 || !ds->out_u32) {
+    ds->w5_tmp = (uint32_t *)rtnb_alloc64(n * 4);
+    ds->w6_page = (uint8_t *)rtnb_alloc64(rtnb_page_bytes(ds->h.page_rows));
+    if (!ds->a || !ds->b || !ds->c || !ds->valid || !ds->packed || !ds->out_i64 || !ds->out_u32
+        || !ds->w5_tmp || !ds->w6_page) {
         dataset_free(ds);
         return -4;
     }
@@ -77,6 +80,8 @@ void dataset_free(Dataset *ds) {
     rtnb_free64(ds->packed);
     rtnb_free64(ds->out_i64);
     rtnb_free64(ds->out_u32);
+    rtnb_free64(ds->w5_tmp);
+    rtnb_free64(ds->w6_page);
     rtnb_free64(ds->file_bytes);
     memset(ds, 0, sizeof(*ds));
 }

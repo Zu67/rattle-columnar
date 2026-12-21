@@ -54,7 +54,7 @@ fn main() {
         Ok(i) => i,
         Err(e) => {
             println!(
-                "{{\"status\":\"SKIPPED\",\"reason\":\"{}\",\"isa\":\"{}\"}}",
+                "{{\"status\":\"SKIPPED\",\"reason\":\"{}\",\"isa\":\"{}\",\"timing_scope\":\"kernel_only\",\"decompressor\":\"none\"}}",
                 e, isa_req
             );
             return;
@@ -65,32 +65,42 @@ fn main() {
     }
     if workload == "W6_compressed" && !inflate::has(&inflater) {
         println!(
-            "{{\"status\":\"SKIPPED\",\"reason\":\"inflater {} not available\",\"isa\":\"{:?}\"}}",
-            inflater, isa
+            "{{\"status\":\"SKIPPED\",\"reason\":\"decompressor {} not available\",\"isa\":\"{:?}\",\"timing_scope\":\"kernel_only\",\"decompressor\":\"{}\"}}",
+            inflater, isa, inflater
         );
         return;
     }
 
     let ds = dataset::load(Path::new(&dataset)).expect("load dataset");
-    let mut last = None;
+    let mut scratch = kernels::Scratch::new(&ds);
     let mut samples = Vec::with_capacity(trials as usize);
     for r in 0..(warmup + trials) {
         let t0 = Instant::now();
-        let out = kernels::run(&workload, &ds, isa, &inflater).expect("kernel");
+        kernels::run(&workload, &ds, isa, &inflater, &mut scratch).expect("kernel");
         let ns = t0.elapsed().as_nanos() as f64;
         if r >= warmup {
             samples.push(ns);
         }
-        last = Some(out);
     }
-    let out = last.unwrap();
-    write_result(Path::new(&output), out.count, out.extra, &out.payload).unwrap();
+    write_result(
+        Path::new(&output),
+        scratch.count,
+        scratch.extra,
+        scratch.payload_bytes(),
+    )
+    .unwrap();
+    let decomp = if workload == "W6_compressed" {
+        inflater.as_str()
+    } else {
+        "none"
+    };
     print!(
-        "{{\"status\":\"ok\",\"isa\":\"{:?}\",\"inflater\":\"{}\",\"count\":{},\"extra\":{},\"vmhwm_kb\":{},\"ru_maxrss_kb\":-1,\"ns\":[",
+        "{{\"status\":\"ok\",\"isa\":\"{:?}\",\"inflater\":\"{}\",\"decompressor\":\"{}\",\"timing_scope\":\"kernel_only\",\"count\":{},\"extra\":{},\"vmhwm_kb\":{},\"ru_maxrss_kb\":-1,\"ns\":[",
         isa,
         inflater,
-        out.count,
-        out.extra,
+        decomp,
+        scratch.count,
+        scratch.extra,
         vmhwm_kb()
     );
     for (i, s) in samples.iter().enumerate() {

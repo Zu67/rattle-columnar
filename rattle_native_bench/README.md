@@ -28,8 +28,8 @@ Datasets cover **structured** (`sorted`, `random_walk`, `low_entropy`) and **unp
   - W6 inflaters: `libdeflate` (dlopen `libdeflate.so.0`), `zlib-ng` (dlopen), stock `zlib`
 - **C++20** — GCC and Clang, `-std=c++20 -O3 -march=native -flto`, `std::span`, SIMD-friendly loops
 - **Rust** — `RUSTFLAGS='-C target-cpu=native'`, release `opt-level=3, lto="fat", codegen-units=1`; `--isa scalar|avx2|avx512`; `flate2`+zlib and dlopen libdeflate/zlib-ng. Explicit `_mm512_*` kernels use `--features nightly-avx512` (the harness tries `RUSTC_BOOTSTRAP=1` first, then stable AVX2)
-- **Engines** — NumPy, PyArrow compute, DuckDB (single-threaded, Arrow register, `ORDER BY idx`), Polars. Missing engines are skipped with logged versions
-- **Rattle** — scalar + SIMD `.rt` workers, `rattle theorem` + `rattle verdict -O3`, zero axioms/admits/unsafe/`--unproved`. Skipped with a clear JSON status when `rattle` is not installed
+- **Engines** — NumPy, PyArrow compute, DuckDB (single-threaded, Arrow register, `ORDER BY idx`), Polars. Inputs (arrays / frames / `duckdb.connect()`) are built once; the timer is kernel/query only. W5 PyArrow/DuckDB/Polars rows are `SKIPPED` (`no_native_10bit_unpack`) — they never silently alias NumPy. Missing engines are skipped with logged versions. Threads pinned: `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `POLARS_MAX_THREADS=1`, `ARROW_NUM_THREADS=1`, DuckDB `PRAGMA threads=1`
+- **Rattle** — scalar + SIMD `.rt` workers, persistent stdin protocol (load once, GO/ACK kernel loop, dump after the timer). Proofs are **Level-3 memory-safety & termination**, **not** functional equivalence to the oracle. `verify_rattle.py` writes `work/proof_manifest.json` (`proved`, `theorem_path`, `binary_sha256`) and exits non-zero if **either** crate fails. The harness refuses unverified binaries and always emits `SKIPPED` rattle rows (never drops them). SIMD scope: W1 SIMD, W2–W3 partial SIMD, W4–W6 scalar. Zero axioms/admits/unsafe/`--unproved`
 
 ## Smoke run (this VM)
 
@@ -81,12 +81,15 @@ Optional knobs: `--seed`, `--warmup`, `--trials`, `--n`, `--page-rows`, `--workl
 
 ## Harness methodology
 
-1. **Randomized cell order** of `(workload × dataset × implementation)` with a seeded RNG (permutation check in the JSON)
-2. **Statistics**: p50, p95, mean, sample std, 95% bootstrap CI on the median; GB/s and Mrows/s from p50
-3. **RSS**: `/proc/self/status` `VmHWM` per implementation process (`ru_maxrss` as a second channel)
-4. **`perf stat`**: cycles, instructions, IPC, branches, branch-misses, cache-misses, LLC loads/misses — skipped with a logged reason if restricted
-5. **Parity**: canonical `u64 count | u64 extra | payload` SHA-256 vs the locked oracle. Any mismatch is `PARITY_FAIL` and listed loudly
-6. **Structured outputs**: JSON + Markdown
+1. **Randomized cell order** of `(workload × dataset × implementation × decompressor)` with a seeded RNG (permutation check in the JSON)
+2. **`timing_scope=kernel_only` on every row**: C/C++/Rust pre-allocate output + W5/W6 scratch outside the loop and pack result bytes after the timer; engines construct inputs once; Rattle is a persistent worker (no spawn / no full data pipe per trial)
+3. **W6 decompressors are explicit** — never opaque `auto`. Native rows run `libdeflate`, `zlib-ng`, and stock `zlib` as separate cells so C/C++/Rust/Python can be compared on `zlib` and fast paths are compared only within the same decompressor. Rattle records `rattle_zip`. Engines record `zlib`
+4. **Statistics**: p50, p95, mean, sample std, 95% bootstrap CI on the median; GB/s and Mrows/s from p50
+5. **RSS**: `/proc/self/status` `VmHWM` per implementation process (`ru_maxrss` as a second channel)
+6. **`perf stat`**: cycles, instructions, IPC, branches, branch-misses, cache-misses, LLC loads/misses — skipped with a logged reason if restricted
+7. **Parity**: canonical `u64 count | u64 extra | payload` SHA-256 vs the locked Python oracle. Any mismatch is `PARITY_FAIL` and listed loudly
+8. **Rattle proof gating**: `proved` + `binary_sha256` on every rattle row; absent/unverified binaries are explicit `SKIPPED`
+9. **Structured outputs**: JSON + Markdown, including `timing_scope`, `decompressor`, and Level-3 proof labels
 
 ## Layout
 

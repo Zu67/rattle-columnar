@@ -49,26 +49,43 @@ fn avx512_ok() -> bool {
         && is_x86_feature_detected!("avx512bw")
 }
 
-pub struct Output {
+/// Pre-allocated output + scratch reused across warmup/trial iterations.
+/// Kernel-only timing never allocates or serializes through this struct.
+pub struct Scratch {
+    pub out_i64: Vec<i64>,
+    pub out_u32: Vec<u32>,
+    pub w5_tmp: Vec<u32>,
+    pub w6_page: Vec<u8>,
     pub count: u64,
     pub extra: u64,
-    pub payload: Vec<u8>,
+    pub payload_elems: usize,
+    pub payload_is_u32: bool,
 }
 
-fn pack_i64(xs: &[i64]) -> Vec<u8> {
-    let mut o = Vec::with_capacity(xs.len() * 8);
-    for v in xs {
-        o.extend_from_slice(&v.to_le_bytes());
+impl Scratch {
+    pub fn new(ds: &Dataset) -> Self {
+        let pb = ds.page_rows as usize * 24 + ds.page_rows as usize / 8;
+        Self {
+            out_i64: vec![0; ds.n.max(4)],
+            out_u32: vec![0; ds.n],
+            w5_tmp: vec![0; ds.n],
+            w6_page: vec![0; pb.max(1)],
+            count: 0,
+            extra: 0,
+            payload_elems: 0,
+            payload_is_u32: false,
+        }
     }
-    o
-}
 
-fn pack_u32(xs: &[u32]) -> Vec<u8> {
-    let mut o = Vec::with_capacity(xs.len() * 4);
-    for v in xs {
-        o.extend_from_slice(&v.to_le_bytes());
+    pub fn payload_bytes(&self) -> &[u8] {
+        if self.payload_is_u32 {
+            let n = self.payload_elems;
+            unsafe { std::slice::from_raw_parts(self.out_u32.as_ptr() as *const u8, n * 4) }
+        } else {
+            let n = self.payload_elems;
+            unsafe { std::slice::from_raw_parts(self.out_i64.as_ptr() as *const u8, n * 8) }
+        }
     }
-    o
 }
 
 #[inline]
@@ -78,45 +95,42 @@ fn horner(a: i64, b: i64) -> i64 {
         .wrapping_add(b as u64)) as i64
 }
 
-pub fn run(workload: &str, ds: &Dataset, isa: Isa, inflater: &str) -> Result<Output, String> {
+pub fn run(workload: &str, ds: &Dataset, isa: Isa, inflater: &str, scratch: &mut Scratch) -> Result<(), String> {
     match workload {
-        "W1_numerical" => Ok(w1(ds, isa)),
-        "W2_filter" => Ok(w2(ds, isa)),
-        "W3_cond_arith" => Ok(w3(ds, isa)),
-        "W4_reduction" => Ok(w4(ds, isa)),
-        "W5_bitmanip" => Ok(w5(ds)),
-        "W6_compressed" => w6(ds, isa, inflater),
+        "W1_numerical" => Ok(w1(ds, isa, scratch)),
+        "W2_filter" => Ok(w2(ds, isa, scratch)),
+        "W3_cond_arith" => Ok(w3(ds, isa, scratch)),
+        "W4_reduction" => Ok(w4(ds, isa, scratch)),
+        "W5_bitmanip" => Ok(w5(ds, scratch)),
+        "W6_compressed" => w6(ds, isa, inflater, scratch),
         other => Err(format!("unknown workload {other}")),
     }
 }
 
-fn w1(ds: &Dataset, isa: Isa) -> Output {
+fn w1(ds: &Dataset, isa: Isa, scratch: &mut Scratch) {
     let n = ds.n;
-    let mut out = vec![0i64; n];
+    let out = &mut scratch.out_i64[..n];
     match isa {
-        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w1(&ds.a, &ds.b, &mut out) },
-        Isa::Avx2 if is_x86_feature_detected!("avx2") => unsafe {
-            crate::avx2::w1(&ds.a, &ds.b, &mut out)
-        },
+        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w1(&ds.a, &ds.b, out) },
+        Isa::Avx2 if is_x86_feature_detected!("avx2") => unsafe { crate::avx2::w1(&ds.a, &ds.b, out) },
         _ => {
             for i in 0..n {
                 out[i] = horner(ds.a[i], ds.b[i]);
             }
         }
     }
-    Output {
-        count: n as u64,
-        extra: 0,
-        payload: pack_i64(&out),
-    }
+    scratch.count = n as u64;
+    scratch.extra = 0;
+    scratch.payload_elems = n;
+    scratch.payload_is_u32 = false;
 }
 
-fn w2(ds: &Dataset, isa: Isa) -> Output {
-    let mut out = vec![0i64; ds.n];
+fn w2(ds: &Dataset, isa: Isa, scratch: &mut Scratch) {
+    let out = &mut scratch.out_i64[..ds.n];
     let w = match isa {
-        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w2(&ds.a, &ds.valid, ds.lo, ds.hi, &mut out) },
+        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w2(&ds.a, &ds.valid, ds.lo, ds.hi, out) },
         Isa::Avx2 if is_x86_feature_detected!("avx2") => unsafe {
-            crate::avx2::w2(&ds.a, &ds.valid, ds.lo, ds.hi, &mut out)
+            crate::avx2::w2(&ds.a, &ds.valid, ds.lo, ds.hi, out)
         },
         _ => {
             let mut w = 0usize;
@@ -129,19 +143,18 @@ fn w2(ds: &Dataset, isa: Isa) -> Output {
             w
         }
     };
-    Output {
-        count: w as u64,
-        extra: 0,
-        payload: pack_i64(&out[..w]),
-    }
+    scratch.count = w as u64;
+    scratch.extra = 0;
+    scratch.payload_elems = w;
+    scratch.payload_is_u32 = false;
 }
 
-fn w3(ds: &Dataset, isa: Isa) -> Output {
-    let mut out = vec![0i64; ds.n];
+fn w3(ds: &Dataset, isa: Isa, scratch: &mut Scratch) {
+    let out = &mut scratch.out_i64[..ds.n];
     match isa {
-        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w3(&ds.a, &ds.b, &ds.valid, ds.thresh, &mut out) },
+        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w3(&ds.a, &ds.b, &ds.valid, ds.thresh, out) },
         Isa::Avx2 if is_x86_feature_detected!("avx2") => unsafe {
-            crate::avx2::w3(&ds.a, &ds.b, &ds.valid, ds.thresh, &mut out)
+            crate::avx2::w3(&ds.a, &ds.b, &ds.valid, ds.thresh, out)
         },
         _ => {
             for i in 0..ds.n {
@@ -151,19 +164,19 @@ fn w3(ds: &Dataset, isa: Isa) -> Output {
             }
         }
     }
-    Output {
-        count: ds.n as u64,
-        extra: 0,
-        payload: pack_i64(&out),
-    }
+    scratch.count = ds.n as u64;
+    scratch.extra = 0;
+    scratch.payload_elems = ds.n;
+    scratch.payload_is_u32 = false;
 }
 
-fn w4(ds: &Dataset, isa: Isa) -> Output {
-    let mut acc = [0i64; 4];
+fn w4(ds: &Dataset, isa: Isa, scratch: &mut Scratch) {
+    let acc = &mut scratch.out_i64[..4];
+    let mut tmp = [0i64; 4];
     match isa {
-        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w4(&ds.a, &ds.valid, ds.thresh, &mut acc) },
+        Isa::Avx512 if avx512_ok() => unsafe { crate::avx512::w4(&ds.a, &ds.valid, ds.thresh, &mut tmp) },
         Isa::Avx2 if is_x86_feature_detected!("avx2") => unsafe {
-            crate::avx2::w4(&ds.a, &ds.valid, ds.thresh, &mut acc)
+            crate::avx2::w4(&ds.a, &ds.valid, ds.thresh, &mut tmp)
         },
         _ => {
             let mut sum = 0u64;
@@ -185,14 +198,14 @@ fn w4(ds: &Dataset, isa: Isa) -> Output {
                 mn = i64::MAX;
                 mx = i64::MIN;
             }
-            acc = [sum as i64, mn, mx, count as i64];
+            tmp = [sum as i64, mn, mx, count as i64];
         }
     }
-    Output {
-        count: 4,
-        extra: 0,
-        payload: pack_i64(&acc),
-    }
+    acc.copy_from_slice(&tmp);
+    scratch.count = 4;
+    scratch.extra = 0;
+    scratch.payload_elems = 4;
+    scratch.payload_is_u32 = false;
 }
 
 fn unpack_u10(packed: &[u8], n: usize, out: &mut [u32]) {
@@ -212,7 +225,7 @@ fn unpack_u10(packed: &[u8], n: usize, out: &mut [u32]) {
     }
 }
 
-fn w5(ds: &Dataset) -> Output {
+fn w5(ds: &Dataset, scratch: &mut Scratch) {
     let n = ds.n;
     let nbytes = (n + 7) / 8;
     let mut pop = 0u64;
@@ -233,22 +246,21 @@ fn w5(ds: &Dataset) -> Output {
         let mask = ((1u32 << (8 - spare)) - 1) as u8;
         pop -= (last & !mask).count_ones() as u64;
     }
-    let mut tmp = vec![0u32; n];
-    unpack_u10(&ds.packed, n, &mut tmp);
-    let mut compact = Vec::with_capacity(n);
+    unpack_u10(&ds.packed, n, &mut scratch.w5_tmp[..n]);
+    let mut w = 0usize;
     for r in 0..n {
         if bit_valid(&ds.valid, r) {
-            compact.push(tmp[r]);
+            scratch.out_u32[w] = scratch.w5_tmp[r];
+            w += 1;
         }
     }
-    Output {
-        count: compact.len() as u64,
-        extra: pop,
-        payload: pack_u32(&compact),
-    }
+    scratch.count = w as u64;
+    scratch.extra = pop;
+    scratch.payload_elems = w;
+    scratch.payload_is_u32 = true;
 }
 
-fn w6(ds: &Dataset, isa: Isa, inflater: &str) -> Result<Output, String> {
+fn w6(ds: &Dataset, isa: Isa, inflater: &str, scratch: &mut Scratch) -> Result<(), String> {
     if inflater != "auto" && !inflate::has(inflater) {
         return Err(format!("inflater {inflater} not available"));
     }
@@ -258,9 +270,6 @@ fn w6(ds: &Dataset, isa: Isa, inflater: &str) -> Result<Output, String> {
         inflater
     };
     let page_rows = ds.page_rows as usize;
-    let pb = page_rows * 24 + page_rows / 8;
-    let mut scratch = vec![0u8; pb];
-    let mut out = vec![0i64; ds.n];
     let mut pos = 0usize;
     let mut w = 0usize;
     let stream = &ds.zlib;
@@ -273,16 +282,16 @@ fn w6(ds: &Dataset, isa: Isa, inflater: &str) -> Result<Output, String> {
         if pos + clen > stream.len() {
             break;
         }
-        inflate::inflate_page(inflater, &stream[pos..pos + clen], &mut scratch)
+        inflate::inflate_page(inflater, &stream[pos..pos + clen], &mut scratch.w6_page)
             .map_err(|_| "inflate failed".to_string())?;
         pos += clen;
-        w = filter_project_page(&scratch, page_rows, ds.thresh, &mut out, w, isa);
+        w = filter_project_page(&scratch.w6_page, page_rows, ds.thresh, &mut scratch.out_i64, w, isa);
     }
-    Ok(Output {
-        count: w as u64,
-        extra: 0,
-        payload: pack_i64(&out[..w]),
-    })
+    scratch.count = w as u64;
+    scratch.extra = 0;
+    scratch.payload_elems = w;
+    scratch.payload_is_u32 = false;
+    Ok(())
 }
 
 fn filter_project_page(

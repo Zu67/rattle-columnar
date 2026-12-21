@@ -104,13 +104,18 @@ def test_rust_scalar_matches_oracle():
 
 @pytest.mark.parametrize("engine", ["numpy", "pyarrow", "duckdb", "polars"])
 def test_engine_matches_oracle(engine):
-    from rattle_native_bench.baselines.engines.impls import _engine_versions, run_engine
+    from rattle_native_bench.baselines.engines.impls import SkipEngine, _engine_versions, run_engine
 
     ver = _engine_versions().get(engine, "MISSING")
     if str(ver).startswith("MISSING"):
         pytest.skip(f"{engine} not installed")
     ds = generate_dataset("splitmix64", n=256, page_rows=64)
     for wl in WORKLOADS:
+        if wl == "W5_bitmanip" and engine != "numpy":
+            with pytest.raises(SkipEngine) as ei:
+                run_engine(engine, wl, ds)
+            assert ei.value.reason == "no_native_10bit_unpack"
+            continue
         got = run_engine(engine, wl, ds)
         exp = run_oracle(wl, ds)
         assert got == exp, f"{engine} {wl} mismatch"

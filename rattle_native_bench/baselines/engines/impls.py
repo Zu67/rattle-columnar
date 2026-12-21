@@ -7,15 +7,22 @@ Row order is preserved (DuckDB uses an explicit idx + ORDER BY).
 from __future__ import annotations
 
 import struct
-import time
 import zlib
 from typing import Callable
 
 import numpy as np
 
-from rattle_native_bench.datasets.format import Dataset, encode_result, page_bytes, valid_nbytes
+from rattle_native_bench.datasets.format import Dataset, encode_result, page_bytes
 from rattle_native_bench.datasets.generators import unpack_u10
 from rattle_native_bench.workloads.oracle import _horner_y, _proj_3a_b
+
+
+class SkipEngine(Exception):
+    """Engine cannot run this workload with a native (non-NumPy) implementation."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _engine_versions() -> dict:
@@ -157,9 +164,7 @@ def _w4_pyarrow(ds: Dataset) -> bytes:
 
 
 def _w5_pyarrow(ds: Dataset) -> bytes:
-    # Popcount via PyArrow bit-wise on the validity buffer; unpack stays vectorized NumPy
-    # (no Arrow 10-bit packed type). Filter uses Arrow.
-    return _w5_numpy(ds)
+    raise SkipEngine("no_native_10bit_unpack")
 
 
 def _w6_pyarrow(ds: Dataset) -> bytes:
@@ -299,7 +304,7 @@ def _w4_duckdb(ds: Dataset) -> bytes:
 
 
 def _w5_duckdb(ds: Dataset) -> bytes:
-    return _w5_numpy(ds)
+    raise SkipEngine("no_native_10bit_unpack")
 
 
 def _w6_duckdb(ds: Dataset) -> bytes:
@@ -429,7 +434,7 @@ def _w4_polars(ds: Dataset) -> bytes:
 
 
 def _w5_polars(ds: Dataset) -> bytes:
-    return _w5_numpy(ds)
+    raise SkipEngine("no_native_10bit_unpack")
 
 
 def _w6_polars(ds: Dataset) -> bytes:
@@ -483,7 +488,7 @@ KERNELS: dict[str, dict[str, Callable[[Dataset], bytes]]] = {
         "W2_filter": _w2_pyarrow,
         "W3_cond_arith": _w3_pyarrow,
         "W4_reduction": _w4_pyarrow,
-        "W5_bitmanip": _w5_pyarrow,
+        # W5 skipped: Arrow has no native 10-bit packed type.
         "W6_compressed": _w6_pyarrow,
     },
     "duckdb": {
@@ -491,7 +496,7 @@ KERNELS: dict[str, dict[str, Callable[[Dataset], bytes]]] = {
         "W2_filter": _w2_duckdb,
         "W3_cond_arith": _w3_duckdb,
         "W4_reduction": _w4_duckdb,
-        "W5_bitmanip": _w5_duckdb,
+        # W5 skipped: no native 10-bit unpack.
         "W6_compressed": _w6_duckdb,
     },
     "polars": {
@@ -499,11 +504,15 @@ KERNELS: dict[str, dict[str, Callable[[Dataset], bytes]]] = {
         "W2_filter": _w2_polars,
         "W3_cond_arith": _w3_polars,
         "W4_reduction": _w4_polars,
-        "W5_bitmanip": _w5_polars,
+        # W5 skipped: no native 10-bit unpack.
         "W6_compressed": _w6_polars,
     },
 }
 
 
 def run_engine(engine: str, workload: str, ds: Dataset) -> bytes:
-    return KERNELS[engine][workload](ds)
+    fns = KERNELS.get(engine) or {}
+    fn = fns.get(workload)
+    if fn is None:
+        raise SkipEngine("no_native_10bit_unpack" if workload == "W5_bitmanip" else f"unsupported {workload}")
+    return fn(ds)

@@ -86,7 +86,7 @@ size_t w4(std::span<const int64_t> a, std::span<const uint8_t> valid, int64_t th
 }
 
 size_t w5(std::span<const uint8_t> packed, std::span<const uint8_t> valid, size_t n,
-          std::span<uint32_t> out, uint64_t *popcount) {
+          std::span<uint32_t> out, std::span<uint32_t> tmp, uint64_t *popcount) {
     const size_t nbytes = (n + 7) / 8;
     uint64_t pop = 0;
     size_t i = 0;
@@ -104,8 +104,7 @@ size_t w5(std::span<const uint8_t> packed, std::span<const uint8_t> valid, size_
     }
     *popcount = pop;
 
-    auto *tmp = static_cast<uint32_t *>(rtnb_alloc64(n * 4));
-    if (!tmp) return 0;
+    if (tmp.size() < n) return 0;
     const size_t groups = n >> 2;
     for (size_t g = 0; g < groups; ++g) {
         size_t bi = g * 5, vi = g << 2;
@@ -122,14 +121,13 @@ size_t w5(std::span<const uint8_t> packed, std::span<const uint8_t> valid, size_
         out[w] = tmp[r];
         w += static_cast<size_t>(keep);
     }
-    rtnb_free64(tmp);
     return w;
 }
 
 size_t w6(const uint8_t *zlib, size_t zlib_len, uint32_t n_pages, uint32_t page_rows, int64_t thresh,
-          std::span<int64_t> out, const char *inflater) {
+          std::span<int64_t> out, uint8_t *page_scratch, const char *inflater) {
     const size_t pb = page_rows * 24 + page_rows / 8;
-    auto *scratch = static_cast<uint8_t *>(rtnb_alloc64(pb));
+    uint8_t *scratch = page_scratch;
     if (!scratch) return 0;
     size_t pos = 0, w = 0;
     for (uint32_t p = 0; p < n_pages; ++p) {
@@ -139,7 +137,6 @@ size_t w6(const uint8_t *zlib, size_t zlib_len, uint32_t n_pages, uint32_t page_
         pos += 4;
         if (pos + clen > zlib_len) break;
         if (inflate_page(inflater, zlib + pos, clen, scratch, pb) != 0) {
-            rtnb_free64(scratch);
             return 0;
         }
         pos += clen;
@@ -153,7 +150,6 @@ size_t w6(const uint8_t *zlib, size_t zlib_len, uint32_t n_pages, uint32_t page_
             w += static_cast<size_t>(keep);
         }
     }
-    rtnb_free64(scratch);
     return w;
 }
 

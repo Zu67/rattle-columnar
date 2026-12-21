@@ -59,6 +59,8 @@ w6_page = record {
 
 abbrev pub main {𝓁} : main-given {𝓁, _}
 main = record {
+  loop-r = λ now. now.r ≤ now.rounds;
+  loop-r-measure = λ now. now.rounds - now.r;
   loop-p = λ now. now.p ≤ now.n_pages;
   loop-p-measure = λ now. now.n_pages - now.p;
 }

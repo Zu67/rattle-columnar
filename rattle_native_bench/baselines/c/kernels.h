@@ -16,6 +16,8 @@ typedef struct {
     size_t n;
     int64_t lo, hi, thresh;
     uint32_t n_pages, page_rows;
+    uint32_t *w5_tmp;
+    uint8_t *w6_page;
 } KernelIn;
 
 size_t kernel_w1(const KernelIn *in, int64_t *out);

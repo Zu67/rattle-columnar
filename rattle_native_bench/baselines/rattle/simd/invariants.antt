@@ -31,6 +31,8 @@ store8 = record {
 
 abbrev pub main {𝓁} : main-given {𝓁, _}
 main = record {
+  loop-r = λ now. now.r ≤ now.rounds;
+  loop-r-measure = λ now. now.rounds - now.r;
   loop-i = λ now. ⊤;
   loop-i-measure = λ now. 0;
   loop-k = λ now. ⊤;

@@ -73,7 +73,8 @@ int main(int argc, char **argv) {
     if (!workload || !dataset || !output) return 2;
     if (!std::strcmp(inflater, "auto")) inflater = inflate_auto_name();
     if (!std::strcmp(workload, "W6_compressed") && !inflate_has(inflater)) {
-        std::printf("{\"status\":\"SKIPPED\",\"reason\":\"inflater %s not available\",\"isa\":\"cxx20\"}\n", inflater);
+        std::printf("{\"status\":\"SKIPPED\",\"reason\":\"decompressor %s not available\",\"isa\":\"cxx20\","
+                    "\"timing_scope\":\"kernel_only\",\"decompressor\":\"%s\"}\n", inflater, inflater);
         return 0;
     }
 
@@ -113,12 +114,12 @@ int main(int argc, char **argv) {
             payload = ds.out_i64;
             payload_bytes = 32;
         } else if (!std::strcmp(workload, "W5_bitmanip")) {
-            count = rnb::w5(packed, valid, n, out32, &extra);
+            count = rnb::w5(packed, valid, n, out32, std::span<uint32_t>(ds.w5_tmp, n), &extra);
             payload = ds.out_u32;
             payload_bytes = count * 4;
         } else if (!std::strcmp(workload, "W6_compressed")) {
             count = rnb::w6(ds.zlib, static_cast<size_t>(ds.h.zlib_len), ds.h.n_pages, ds.h.page_rows,
-                            ds.h.thresh, out64, inflater);
+                            ds.h.thresh, out64, ds.w6_page, inflater);
             payload = ds.out_i64;
             payload_bytes = count * 8;
         } else {
@@ -128,9 +129,12 @@ int main(int argc, char **argv) {
         if (r >= warmup) samples[static_cast<size_t>(r - warmup)] = t1 - t0;
     }
     if (write_result(output, count, extra, payload, payload_bytes) != 0) return 6;
-    std::printf("{\"status\":\"ok\",\"isa\":\"cxx20\",\"inflater\":\"%s\",\"count\":%zu,\"extra\":%llu,"
+    std::printf("{\"status\":\"ok\",\"isa\":\"cxx20\",\"inflater\":\"%s\",\"decompressor\":\"%s\","
+                "\"timing_scope\":\"kernel_only\",\"count\":%zu,\"extra\":%llu,"
                 "\"vmhwm_kb\":%ld,\"ru_maxrss_kb\":%ld,\"ns\":[",
-                inflater, count, static_cast<unsigned long long>(extra), vmhwm_kb(), ru_maxrss_kb());
+                inflater,
+                std::strcmp(workload, "W6_compressed") == 0 ? inflater : "none",
+                count, static_cast<unsigned long long>(extra), vmhwm_kb(), ru_maxrss_kb());
     for (int i = 0; i < trials; i++) {
         if (i) std::putchar(',');
         std::printf("%.1f", samples[static_cast<size_t>(i)]);

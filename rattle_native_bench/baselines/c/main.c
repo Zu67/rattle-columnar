@@ -87,14 +87,16 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (!kernel_isa_available()) {
-        printf("{\"status\":\"SKIPPED\",\"reason\":\"ISA %s not available on this host\",\"isa\":\"%s\"}\n",
+        printf("{\"status\":\"SKIPPED\",\"reason\":\"ISA %s not available on this host\",\"isa\":\"%s\","
+               "\"timing_scope\":\"kernel_only\"}\n",
                kernel_isa_name(), kernel_isa_name());
         return 0;
     }
     if (!strcmp(inflater, "auto")) inflater = inflate_auto_name();
     if (strcmp(workload, "W6_compressed") == 0 && !inflate_has(inflater)) {
-        printf("{\"status\":\"SKIPPED\",\"reason\":\"inflater %s not available\",\"isa\":\"%s\"}\n",
-               inflater, kernel_isa_name());
+        printf("{\"status\":\"SKIPPED\",\"reason\":\"decompressor %s not available\",\"isa\":\"%s\","
+               "\"timing_scope\":\"kernel_only\",\"decompressor\":\"%s\"}\n",
+               inflater, kernel_isa_name(), inflater);
         return 0;
     }
 
@@ -108,6 +110,7 @@ int main(int argc, char **argv) {
         .zlib = ds.zlib, .zlib_len = (size_t)ds.h.zlib_len, .n = (size_t)ds.h.n,
         .lo = ds.h.lo, .hi = ds.h.hi, .thresh = ds.h.thresh,
         .n_pages = ds.h.n_pages, .page_rows = ds.h.page_rows,
+        .w5_tmp = ds.w5_tmp, .w6_page = ds.w6_page,
     };
 
     size_t count = 0;
@@ -159,9 +162,12 @@ int main(int argc, char **argv) {
         return 6;
     }
 
-    printf("{\"status\":\"ok\",\"isa\":\"%s\",\"inflater\":\"%s\",\"count\":%zu,\"extra\":%llu,"
+    printf("{\"status\":\"ok\",\"isa\":\"%s\",\"inflater\":\"%s\",\"decompressor\":\"%s\","
+           "\"timing_scope\":\"kernel_only\",\"count\":%zu,\"extra\":%llu,"
            "\"vmhwm_kb\":%ld,\"ru_maxrss_kb\":%ld,\"ns\":[",
-           kernel_isa_name(), inflater, count, (unsigned long long)extra, vmhwm_kb(), ru_maxrss_kb());
+           kernel_isa_name(), inflater,
+           strcmp(workload, "W6_compressed") == 0 ? inflater : "none",
+           count, (unsigned long long)extra, vmhwm_kb(), ru_maxrss_kb());
     for (int i = 0; i < trials; i++) {
         if (i) putchar(',');
         printf("%.1f", samples[i]);
