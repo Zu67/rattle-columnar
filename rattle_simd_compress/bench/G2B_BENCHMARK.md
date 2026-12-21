@@ -13,7 +13,7 @@ Workload: `SELECT a FROM t WHERE a > thresh` (order-preserving dense compaction)
 | **Verified Rattle (branchless) median** | **0.547–1.055 ms** (948–1,828 Mrows/s) | **0.500–0.633 ms** (1,580–2,001 Mrows/s) |
 | **vs. Strongest same-width C AVX-512** (`min(BL, BR)`) | **1.54×–1.91× slower** (`0.335–0.552 ms`) | **1.92×–3.24× slower** (`0.182–0.283 ms`) |
 | **vs. Strongest 16-lane C AVX-512** (`min(BL, BR)`) | N/A (8-lane is full ZMM) | **1.95×–4.06× slower** (`0.134–0.278 ms`) |
-| **vs. Strongest C scalar** (`c_scalar_branchless`) | **0.73×–1.66×** (1.36× faster at 1%; 1.05×–1.66× slower at 10%–90%) | **1.03×–1.44× slower** (`0.439–0.527 ms`) |
+| **vs. Strongest C scalar** (`c_scalar_branchless`) | **~tie to 1.66× slower** (committed 1% median `0.745 ms` / `0.73×` had bimodal ~0.52 ms vs ~0.75 ms samples; independent reruns show ~`0.48–0.52 ms`, i.e. ~tie to ~`1.3×` slower at 1% and `1.05×–1.66×` slower at 10%–90%) | **1.03×–1.44× slower** (`0.439–0.527 ms`) |
 | **vs. Branchy C scalar** (`c_scalar_branchy`) | **1.56×–5.70× faster** (`0.854–4.513 ms`) | **1.64×–6.85× faster** (`0.821–4.337 ms`) |
 | **vs. PyArrow** (`pyarrow.compute.filter`) | **1.98×–4.31× faster** (`1.081–3.413 ms`) | **2.56×–6.48× faster** (`1.281–4.100 ms`) |
 | **vs. DuckDB (1 thread)** | **3.16×–3.92× faster** (`2.053–3.336 ms`) | **3.23×–5.54× faster** (`1.796–3.003 ms`) |
@@ -26,7 +26,7 @@ Removing `if mask != 0` in `batch_filter_gt_i64` and `batch_filter_gt_i32` (call
 | Config (10% sel) | Rattle Branchy (`6851869`) | Rattle Branchless (this rev) | Rattle Self-Speedup |
 |---|---:|---:|---:|
 | `i64` 10% sel | 1.612 ms (620 Mrows/s) | **0.574 ms (1,741 Mrows/s)** | **2.81× faster** |
-| `i32` 10% sel | 1.168 ms (856 Mrows/s) | **0.597 ms (1,674 Mrows/s)** | **1.96× faster** |
+| `i32` 10% sel | 0.988 ms (1,012 Mrows/s) | **0.597 ms (1,674 Mrows/s)** | **1.65× faster** |
 
 ---
 
@@ -62,7 +62,7 @@ All medians and IQRs are in **milliseconds** (lower is faster). Every ratio is `
    - Rattle's cached op timing (`worker.call(11|12, ...)`) also includes one pipe IPC round-trip per 1M-row call (~0.02 ms), whereas C runs in-process via `ctypes`.
 2. **Why branchless C scalar (`out[w] = ai; w += (ai > thresh);`) beats Rattle at 10%–90% `i64` and all `i32` selectivities:**
    - Verified via `objdump -d`, GCC compiles `c_scalar_branchless_*` (`-O3 -march=native -fno-tree-vectorize`) to a tight 8-instruction scalar loop using `cmp` + `setg` + `movzbl` + `add` with zero conditional branches on `ai > thresh` and zero SIMD.
-   - On 1M rows, that branchless scalar loop takes `0.439–0.527 ms` (`i32`) and `0.548–0.745 ms` (`i64`). Because Rattle's per-8-row `call`/`vzeroupper` floor alone is ~`0.35–0.45 ms`, Rattle's verified 8-lane SIMD loop loses to branchless C scalar by `1.03×–1.44×` on `i32` and `1.05×–1.66×` at 10%–90% `i64` (while beating branchless C scalar by `1.36×` at 1% `i64`).
+   - On 1M rows, that branchless scalar loop takes `0.439–0.527 ms` (`i32`) and `0.548–0.745 ms` (`i64`, with the committed 1% `i64` run bimodal between ~`0.52 ms` and ~`0.75 ms` and independent reruns clustering at ~`0.48–0.52 ms`). Because Rattle's per-8-row `call`/`vzeroupper` floor alone is ~`0.35–0.45 ms`, Rattle's verified 8-lane SIMD loop loses to branchless C scalar by `1.03×–1.44×` on `i32` and is roughly a tie to ~`1.66×` slower across all `i64` selectivities.
 3. **8-lane vs. 16-lane width on `i32`:**
    - `rattle_simd_compress::v_compress_i32` matches Project B's `K = 8` tile contract (256-bit YMM), whereas `c_avx512_branchless_i32_16` uses full 512-bit ZMM (16 lanes/iter), giving C16 an additional `1.02×–1.36×` advantage over C8 at low selectivities (`1.95×–4.06×` over Rattle 8L).
 4. **Comparison caveats for PyArrow / DuckDB:**
@@ -96,12 +96,14 @@ All medians and IQRs are in **milliseconds** (lower is faster). Every ratio is `
 
 ## 5. One-Line Repro Commands
 
+Run with an active Python environment (e.g., a virtualenv) that has `pyarrow` and `duckdb` installed. When `--work-dir` is omitted, the script creates a unique temporary `rattle-g2b-work-*` build directory and removes it on exit.
+
 Default invocation (reproduces `results/g2b_results.json` with `--warmup 3 --iters 15`):
 ```bash
-/workspace/rattle-eval/.venv/bin/python3 rattle_simd_compress/bench/bench_compress.py
+python3 rattle_simd_compress/bench/bench_compress.py
 ```
 
 Non-clobbering audit invocation (writes results to `/tmp`):
 ```bash
-/workspace/rattle-eval/.venv/bin/python3 rattle_simd_compress/bench/bench_compress.py --out /tmp/g2b_audit_results.json
+python3 rattle_simd_compress/bench/bench_compress.py --out /tmp/g2b_audit_results.json
 ```

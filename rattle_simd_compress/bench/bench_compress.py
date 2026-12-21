@@ -22,6 +22,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import statistics
 import struct
 import subprocess
@@ -269,15 +270,25 @@ def arrow_raw_bytes(arr: pa.Array, elem_bytes: int) -> bytes:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Milestone G2-B Pillar 5 vpcompressq/vpcompressd benchmark")
-    ap.add_argument("--work-dir", default="/tmp/rattle-g2b-work")
+    ap.add_argument("--work-dir", default=None, help="Build/verification directory (default: unique temp dir cleaned up on exit)")
     ap.add_argument("--out", default=str(RESULTS_DIR / "g2b_results.json"), help="Output JSON path")
     ap.add_argument("--n", type=int, default=1_000_000)
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--iters", type=int, default=15)
     args = ap.parse_args()
 
+    auto_work_dir = args.work_dir is None
+    work_dir = Path(tempfile.mkdtemp(prefix="rattle-g2b-work-")) if auto_work_dir else Path(args.work_dir)
+    try:
+        _run_benchmark(args, work_dir)
+    finally:
+        if auto_work_dir:
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def _run_benchmark(args: argparse.Namespace, work_dir: Path) -> None:
     trust_audit = audit_zero_escape_hatches()
-    worker_bin, verify_timings = build_and_verify_worker(Path(args.work_dir))
+    worker_bin, verify_timings = build_and_verify_worker(work_dir)
     worker_sha256 = sha256_file(worker_bin)
     objdump_counts = audit_objdump(worker_bin)
     print("Verification OK:", json.dumps(verify_timings["compress_worker"]))
