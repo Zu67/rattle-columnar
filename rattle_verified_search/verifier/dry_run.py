@@ -10,17 +10,17 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from rattle_verified_search import SIMULATED_CI_LABEL
+from rattle_verified_search import SIMULATED_CI_LABEL, VERIFICATION_SCOPE_C_TWIN
 from rattle_verified_search.bench.oracle import filtered_affine_oracle, masked_dot_oracle
 from rattle_verified_search.bench.workloads import (
-    AffineWorkload,
-    ReduceWorkload,
     generate_affine_workload,
     generate_reduce_workload,
+    killer_affine_workloads,
+    killer_reduce_workloads,
 )
 from rattle_verified_search.spec.lock import sha256_bytes, verify_spec_integrity
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
-from rattle_verified_search.types import Candidate, EntropyClass, VerifyResult, VerifierMode, WorkloadSignature
+from rattle_verified_search.types import Candidate, EntropyClass, VerifyResult, VerifierMode
 from rattle_verified_search.verifier.assemble import assemble_rattle_crate, locked_paths
 from rattle_verified_search.verifier.ast_check import check_invariants_antt, check_rattle_ast
 from rattle_verified_search.verifier.forbidden import scan_forbidden
@@ -68,47 +68,9 @@ def _run_once(binary: Path, payload: bytes) -> bytes:
     return p.stdout
 
 
-def _killer_affine() -> AffineWorkload:
-    """Adversarial vector that fires every affine negative control."""
-    i64_hi = 3074457345618258603  # *3 overflows i64
-    a = (50, 100, 101, 200, 101, 120, i64_hi, 150)
-    b = (10, 5, -100, 7, 99, 8, 2, 1)
-    c = (0, 0, 499, -10, 0, 10, 0, 10)
-    # bits 0,1,2,3,5,6,7 valid; bit 4 NULL — 0b11101111 = 0xEF
-    b_valid = bytes([0xEF])
-    sig = WorkloadSignature(
-        spec_id=FILTERED_AFFINE_ID,
-        size=len(a),
-        selectivity_bucket="mid",
-        null_rate_bucket="20pct",
-        entropy_class=EntropyClass.RANDOM,
-        seed=0,
-    )
-    return AffineWorkload(a, b, c, b_valid, sig)
-
-
-def _killer_reduce() -> ReduceWorkload:
-    """Adversarial vector that fires every reduction negative control."""
-    a = (2, 3, 4, 5, 6, 7, 8, 9)
-    b = (10, 20, 30, 40, 50, 60, 70, 80)
-    flags = (1, 1, 0, 1, 1, 1, 1, 1)
-    a_valid = bytes([0xFF])
-    # bit 4 of b is NULL
-    b_valid = bytes([0xEF])
-    sig = WorkloadSignature(
-        spec_id=MASKED_REDUCTION_ID,
-        size=len(a),
-        selectivity_bucket="high",
-        null_rate_bucket="20pct",
-        entropy_class=EntropyClass.RANDOM,
-        seed=0,
-    )
-    return ReduceWorkload(a, b, a_valid, b_valid, flags, sig)
-
-
 def _diff_affine(binary: Path) -> tuple[bool, str]:
     wls = [
-        _killer_affine(),
+        *killer_affine_workloads(),
         generate_affine_workload(
             size=2048, seed=12345, selectivity=0.25, null_rate=0.2, entropy=EntropyClass.RANDOM
         ),
@@ -126,7 +88,7 @@ def _diff_affine(binary: Path) -> tuple[bool, str]:
 
 def _diff_reduce(binary: Path) -> tuple[bool, str]:
     wls = [
-        _killer_reduce(),
+        *killer_reduce_workloads(),
         generate_reduce_workload(
             size=2048, seed=12345, selectivity=0.25, null_rate=0.2, entropy=EntropyClass.RANDOM
         ),
@@ -153,13 +115,20 @@ def dry_run_verify(
     cid = candidate.metadata.candidate_id
     crate = f"{spec_id}__{cid}".replace("-", "_")
     assembled = assemble_rattle_crate(candidate, crate, spec_root)
-    ast = check_rattle_ast(assembled, spec_id)
+    # Strict comment-stripped AST/contract on the Rattle kernel itself — a
+    # buggy Rattle source paired with a valid C twin must still be rejected.
+    kernel_ast = check_rattle_ast(
+        candidate.rattle_kernel, spec_id, spec_root_override=spec_root
+    )
+    ast = check_rattle_ast(assembled, spec_id, spec_root_override=spec_root)
     inv = locked_paths(spec_id, spec_root)["invariants_antt"].read_text(encoding="utf-8")
     inv_ok = check_invariants_antt(inv)
     forb = scan_forbidden(assembled) + scan_forbidden(candidate.c_kernel)
 
-    ast_ok = ast.ok and inv_ok and not forb
+    ast_ok = kernel_ast.ok and ast.ok and inv_ok and not forb
     reasons: list[str] = []
+    if not kernel_ast.ok:
+        reasons.extend(f"rattle_source: {r}" for r in kernel_ast.reasons)
     if not ast.ok:
         reasons.extend(ast.reasons)
     if not inv_ok:
@@ -206,6 +175,7 @@ def dry_run_verify(
             reasons.append("negative control rejected by differential (expected)")
 
     reason = "; ".join(reasons) if reasons else "ok"
+    # Dry-run may accept a C twin, but that MUST NEVER be labeled as Rattle-verified.
     return VerifyResult(
         candidate_id=cid,
         accepted=accepted and expected,
@@ -220,4 +190,8 @@ def dry_run_verify(
         differential_ok=diff_ok,
         forbidden_hits=forb,
         simulated=True,
+        oracle_parity_ok=diff_ok,
+        binary_sha256=exe_sha,
+        verification_scope=VERIFICATION_SCOPE_C_TWIN,
+        rattle_verified=False,
     )

@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from rattle_verified_search import SIMULATED_CI_LABEL
+from rattle_verified_search import SIMULATED_CI_LABEL, VERIFICATION_SCOPE_C_TWIN
 from rattle_verified_search.candidates.generator import candidate_by_id, generate_candidates
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID
-from rattle_verified_search.types import VerifierMode
+from rattle_verified_search.types import Candidate, VerifierMode
+from rattle_verified_search.verifier.ast_check import check_rattle_ast
 from rattle_verified_search.verifier.forbidden import scan_forbidden
 from rattle_verified_search.verifier.gate import VerifierError, resolve_mode, verify_candidate
-from rattle_verified_search.verifier.ast_check import check_rattle_ast
 
 
 def test_forbidden_scanner_catches_shortcuts() -> None:
@@ -65,10 +65,67 @@ def test_scalar_passes_dry_run(work_dir: Path) -> None:
     assert res.provenance == SIMULATED_CI_LABEL
     assert res.ast_ok and res.differential_ok
     assert res.executable_sha256
+    assert res.verification_scope == VERIFICATION_SCOPE_C_TWIN
+    assert res.rattle_verified is False
+    assert res.theorem_ok is False
+    assert res.verdict_ok is False
 
 
 def test_unrolled_and_sr_and_simd_pass(work_dir: Path) -> None:
-    for cid in ("unrolled_4x", "shift_add_strength_reduced", "simd_avx2", "fused_streaming"):
+    for cid in ("unrolled_4x", "shift_add_strength_reduced", "unrolled_4x_branchless_v3", "fused_streaming"):
         cand = candidate_by_id(FILTERED_AFFINE_ID, cid)
         res = verify_candidate(cand, work_dir, VerifierMode.DRY_RUN_CI)
         assert res.accepted, f"{cid}: {res.reason}"
+        assert res.verification_scope == VERIFICATION_SCOPE_C_TWIN
+        assert res.rattle_verified is False
+
+
+def test_comment_hidden_ensures_is_rejected() -> None:
+    """Replacing kernel `ensures` with `true ≡ true` and hiding the locked
+    contract inside `/* ... */` must be REJECTED by the AST gate."""
+    good = candidate_by_id(FILTERED_AFFINE_ID, "scalar_baseline").rattle_kernel
+    locked_ensures = """    ensures {
+        (result ≡ length (specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now)))
+        × (length out.new ≡ length out.old)
+        × (length out_valid.new ≡ length out_valid.old)
+        × (take result out.new ≡ specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now))
+        × (take result out_valid.new ≡ specs.fused_expected_valid a.now b.now c.now b_valid.now (length a.now))
+    }"""
+    assert locked_ensures in good
+    hidden = good.replace(
+        locked_ensures,
+        "    ensures { true ≡ true }\n    /*\n" + locked_ensures + "\n    */",
+    )
+    report = check_rattle_ast(hidden, FILTERED_AFFINE_ID)
+    assert not report.ok
+    assert any("contract" in r or "weakened" in r or "ensures" in r for r in report.reasons)
+
+
+def test_dry_run_rejects_buggy_rattle_even_when_c_twin_is_valid(work_dir: Path) -> None:
+    cand = candidate_by_id(FILTERED_AFFINE_ID, "scalar_baseline")
+    locked_ensures = """    ensures {
+        (result ≡ length (specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now)))
+        × (length out.new ≡ length out.old)
+        × (length out_valid.new ≡ length out_valid.old)
+        × (take result out.new ≡ specs.fused_expected_vals a.now b.now c.now b_valid.now (length a.now))
+        × (take result out_valid.new ≡ specs.fused_expected_valid a.now b.now c.now b_valid.now (length a.now))
+    }"""
+    weak_rt = cand.rattle_kernel.replace(
+        locked_ensures,
+        "    ensures { true ≡ true }\n    /*\n" + locked_ensures + "\n    */",
+    )
+    bad = Candidate(
+        metadata=cand.metadata,
+        rattle_kernel=weak_rt,
+        c_kernel=cand.c_kernel,
+        helper_fns=cand.helper_fns,
+        rattle_invariants=cand.rattle_invariants,
+        rattle_proof=cand.rattle_proof,
+        uses_simd_lib=cand.uses_simd_lib,
+        processor=cand.processor,
+    )
+    res = verify_candidate(bad, work_dir, VerifierMode.DRY_RUN_CI)
+    assert not res.accepted
+    assert res.verification_scope == VERIFICATION_SCOPE_C_TWIN
+    assert res.rattle_verified is False
+    assert not res.ast_ok

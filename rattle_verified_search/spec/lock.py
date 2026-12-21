@@ -17,13 +17,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping
 
-from rattle_verified_search import SPEC_ROOT
+from rattle_verified_search import PACKAGE_ROOT, SPEC_ROOT
 
 LOCK_FILENAME = "spec_lock.json"
 HASH_ALG = "sha256"
 
 # Paths relative to spec/ that form the immutable wall.
-LOCKED_RELPATHS: tuple[str, ...] = (
+SPEC_LOCKED_RELPATHS: tuple[str, ...] = (
     "metadata.py",
     "filtered_affine/spec.rt",
     "filtered_affine/specs.antt",
@@ -40,6 +40,16 @@ LOCKED_RELPATHS: tuple[str, ...] = (
     "masked_reduction/acceptance.json",
     "masked_reduction/contract.txt",
 )
+
+# Proof/contract/oracle generators live next to spec/ and are also locked, so a
+# drifted AnTT proof template or Python oracle cannot silently retarget the wall.
+PACKAGE_LOCKED_RELPATHS: tuple[str, ...] = (
+    "verifier/proofs.py",
+    "candidates/contracts.py",
+    "bench/oracle.py",
+)
+
+LOCKED_RELPATHS: tuple[str, ...] = SPEC_LOCKED_RELPATHS + PACKAGE_LOCKED_RELPATHS
 
 
 class SpecIntegrityError(Exception):
@@ -92,6 +102,15 @@ def canonical_lock_payload(files: Mapping[str, str], algorithm: str = HASH_ALG) 
     }
 
 
+def _resolve_locked_path(rel: str, spec_dir: Path) -> Path:
+    if rel in PACKAGE_LOCKED_RELPATHS:
+        sibling = spec_dir.parent / rel
+        if sibling.is_file():
+            return sibling
+        return Path(PACKAGE_ROOT) / rel
+    return spec_dir / rel
+
+
 def compute_file_hashes(
     root: str | Path | None = None,
     relpaths: Iterable[str] = LOCKED_RELPATHS,
@@ -100,7 +119,7 @@ def compute_file_hashes(
     out: dict[str, str] = {}
     missing: list[str] = []
     for rel in relpaths:
-        path = base / rel
+        path = _resolve_locked_path(rel, base)
         if not path.is_file():
             missing.append(rel)
             continue

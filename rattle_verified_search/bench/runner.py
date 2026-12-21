@@ -180,7 +180,10 @@ def bench_verified(
             got = run_once(binary, payload)
             got_sha = hashlib.sha256(got).hexdigest()
             if got != oracle:
-                continue
+                raise BenchError(
+                    f"AUDIT: accepted candidate {v.candidate_id} failed oracle parity "
+                    f"(got sha={got_sha} oracle sha={oracle_sha})"
+                )
             js = run_bench_json(binary, payload, warmup=warmup, trials=trials)
             if js.get("label") != SIMULATED_CI_LABEL:
                 raise BenchError("simulated executable missing SIMULATED_CI_ONLY label")
@@ -192,7 +195,10 @@ def bench_verified(
             )
             got_sha = hashlib.sha256(got).hexdigest()
             if got != oracle:
-                continue
+                raise BenchError(
+                    f"AUDIT: accepted candidate {v.candidate_id} failed oracle parity "
+                    f"(got sha={got_sha} oracle sha={oracle_sha})"
+                )
 
         stats = summarize_trials(
             trials_ns,

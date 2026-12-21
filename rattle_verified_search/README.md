@@ -2,7 +2,7 @@
 
 Bounded, deterministic prototype of an **immutable-spec, formally-gated superoptimizer** for the Rattle columnar kernels in this repository. All code in this directory is **additive**: it does not modify `rattle_simd_lib/`, `rattle_simd_compress/`, `rattle_simd_perf/`, or any other existing tree.
 
-Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total]` / `#[never_panics]`, `requires` / `ensures` with `length` / `take` / `≡`, Arrow LSB-first validity bitmaps, `overflowing_*` ANSI arithmetic, AnTT `loop-i` / `loop-i-measure` invariants, and `asm fn` + `machine_code` SIMD in the style of `rattle_simd_lib` (`vpcmpgtq` / `vpcmpltq`, `x86-64-v3` / `x86-64-v4+vbmi2+vnni+vpopcntdq`).
+Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total]` / `#[never_panics]`, `requires` / `ensures` with `length` / `take` / `≡`, Arrow LSB-first validity bitmaps, `overflowing_*` ANSI arithmetic, AnTT `loop-i` / `loop-i-measure` invariants, and `asm fn` SIMD only on the true AVX-512 candidates (`rattle_simd_lib` `vpcmpgtq` / `vpcmpltq` / `v_mul_i64_checked`, `x86-64-v4+vbmi2+vnni+vpopcntdq`). The `unrolled_4x_branchless_v3` family is 4× unrolled branchless **scalar** targeting `x86-64-v3` — it is not SIMD.
 
 ## Architecture
 
@@ -22,14 +22,16 @@ Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total
    branchless, 3x→lea,     axiom/admit/unsafe,       off-by-one,
    tile 256/2048,          contract weakening)       broken NULL/ovf)
    fused vs unfused,
-   AVX2 / AVX-512)
+   unrolled-4x-v3 / AVX-512)
                                    │
                                    ▼
                     ┌──────────────────────────────────────┐
                     │  Verifier gate                       │
                     │  rattle theorem + rattle verdict -O3 │
-                    │  OR dry-run-ci (SIMULATED_CI_ONLY)   │
-                    │  AST + reference-C differential      │
+                    │  + op=1 oracle parity (live)         │
+                    │  OR dry-run-ci (c_twin_only,         │
+                    │     SIMULATED_CI_ONLY, never rattle) │
+                    │  comment-stripped AST + C-twin diff  │
                     │  never --unproved, never .so         │
                     └──────────────┬───────────────────────┘
                                    │ survivors only
@@ -51,7 +53,7 @@ Generated Rattle follows this repo’s conventions: `#![never_panics]`, `#[total
 2. **`verify_spec_integrity()` is mandatory** before verification and before benchmarking. Flipping one byte of a spec or harness raises `SpecIntegrityError` and the CLI exits non-zero.
 3. **Generators never see spec source.** They receive frozen `SpecMetadata` (ids + numeric constants such as `a > 100`, `c < 500`, `* 3`). They cannot rewrite acceptance criteria or the verifier.
 4. **Every candidate must embed the locked `requires` / `ensures` block verbatim.** Weakening `ensures { true }` is rejected by the AST/contract gate.
-5. **Proof shortcuts are banned** from the benchmark pool: `axiom`, `admit`, `sorry`, `postulate`, `unsafe`, `trusted`, `--unproved`, `extern "C"` `.so` images. Only `rattle theorem` + `rattle verdict -O3` executables (or explicitly labeled `SIMULATED_CI_ONLY` dry-run binaries) may be timed or cached.
+5. **Proof shortcuts are banned** from the benchmark pool: `axiom`, `admit`, `sorry`, `postulate`, `unsafe`, `trusted`, `--unproved`, `extern "C"` `.so` images. Only `rattle theorem` + `rattle verdict -O3` + **op=1 oracle parity** executables may be labeled `rattle_verified=true`. Dry-run-ci is `verification_scope="c_twin_only"` / `rattle_verified=false` and can never stand in for Rattle source verification.
 6. **Negative controls must fail.** If any `neg_*` candidate ever passes the gate, the search aborts with `AUDIT FAILED`.
 7. **Simulated and real results never mix.** Dry-run cache entries are labeled `SIMULATED_CI_ONLY`. A `RATTLE_VERDICT` run will not read or write that cache.
 
@@ -83,14 +85,15 @@ For each spec the generator emits, deterministically:
 
 | id | family |
 |---|---|
-| `scalar_baseline` | naive loop |
+| `scalar_baseline` | two-stage baseline (predicate then project / reduce) |
 | `unrolled_4x` | 4-wide unroll |
 | `branchless_select` | predication / cmov-style |
 | `shift_add_strength_reduced` | `3*x` → `(x+x)+x` |
 | `tiled_l2_small` / `tiled_l2_large` | tiles 256 / 2048 |
-| `fused_streaming` | one-pass filter+project |
+| `fused_streaming` | genuine one-pass filter+project |
 | `unfused_materialized` | materialize predicate, then project |
-| `simd_avx2` / `simd_avx512` | repo-style `asm fn` + C intrinsics |
+| `unrolled_4x_branchless_v3` | 4× unrolled branchless scalar (`x86-64-v3`) |
+| `simd_avx512` | repo-style `asm fn` + `rattle_simd_lib` (products consumed) |
 | `neg_wrong_predicate` | `>=` vs `>` (or inverted flag) |
 | `neg_off_by_one` | drops the last element |
 | `neg_broken_null_or_overflow` | skips validity / wraps without a flag |
@@ -135,15 +138,15 @@ PYTHONPATH=. python3 -m pytest rattle_verified_search/tests -q
 Confirm the existing crates are untouched:
 
 ```bash
-git diff origin/main -- rattle_simd_lib/ rattle_simd_compress/ rattle_simd_perf/
+git diff origin/main -- rattle_simd_lib/ rattle_simd_compress/ rattle_simd_perf/ rattle_fused_sota/ README.md
 # empty
 ```
 
 ## Live-box rattle notes
 
-`rattle theorem` + `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` is invoked as an external subprocess. The driver refuses `--unproved` and `.so` / `--image` in the argument list. Spec AnTT (`specs.antt`) and crate-specific `invariants.antt` (with `{{CRATE}}` substituted) are passed as `--spec` / `--antt`, matching `phase1/rattle_driver.py` and `rattle_simd_lib/verify_simd_lib.py`.
+`rattle theorem` + `rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq` is invoked as an external subprocess. After both succeed, the compiled binary is exercised with `op=1` against killer vectors (empty, single-row, nulls, boundary thresholds, overflow) plus a random workload; bit-exact Python-oracle parity is required **before** `accepted=True`. The driver refuses `--unproved` and `.so` / `--image` in the argument list. Spec AnTT (`specs.antt`) and the locked `spec/*/invariants.antt` (with `{{CRATE}}` substituted) are passed as `--spec` / `--antt`, matching `phase1/rattle_driver.py` and `rattle_simd_lib/verify_simd_lib.py`. SpecLock also pins `verifier/proofs.py`, `candidates/contracts.py`, and `bench/oracle.py`.
 
-A full production worker I/O protocol (memfd columns) is out of scope for this prototype; the locked Rattle harness is a verdict self-test on the committed acceptance vectors (same pattern as `phase2/primitives/fused_verdict_check.rt`). Dry-run-ci is the path that exercises full random workloads, SHA-256 parity, cache, and reuse on machines without rattle.
+The live/dry-run runner writes per-candidate `theorem_ok`, `verdict_ok`, `oracle_parity_ok`, `binary_sha256`, and `verification_scope` into the JSON stdout and `{work-dir}/{spec}/report.md`. Dry-run-ci is the path that exercises full random workloads, SHA-256 C-twin parity, cache, and reuse on machines without rattle; those results stay labeled `c_twin_only`.
 
 ## Layout
 

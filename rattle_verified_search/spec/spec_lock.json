@@ -1,6 +1,8 @@
 {
   "algorithm": "sha256",
   "files": {
+    "bench/oracle.py": "d301e05a2620ba4ab5972b29e89369718fce9ca72e6b1aa5014a4a7d2a083213",
+    "candidates/contracts.py": "3bd89fe5daafec5c0f8a33dce75fb8af3cf294be98c39a403bfdb218a7b372a0",
     "filtered_affine/acceptance.json": "d99b50c4ec3dfb14b671368a49a5a8f90a1f5baf057eb4fb04d91f7200df948d",
     "filtered_affine/c_harness.c": "d7fac1ea7157a9ded48a3773ec9b8a8349b007caa415e673c70625a8ac8a9ed5",
     "filtered_affine/contract.txt": "152ecc501c7b46b5f94f5f058645d60d80f23f8745d9e6e6d19d516aaee9c592",
@@ -15,7 +17,8 @@
     "masked_reduction/invariants.antt": "f82274384ee5646d445aec96c219f5b908eba1b174bdf36afdfe178c86ccc10a",
     "masked_reduction/spec.rt": "e5a4ba5098e8ad8f19131a0064ff1be61dda14fc3ad9607c2d854a53f180390a",
     "masked_reduction/specs.antt": "ea45ec41a5ee7f3ce4c2a4766cb7d37af00329f788f4b03eda29a6f7e0a8f112",
-    "metadata.py": "0cb89e7ffc084aeb7c3ca7a8b3c5832df59e7dea4267b4ee5e9d73dfd6e42a61"
+    "metadata.py": "0cb89e7ffc084aeb7c3ca7a8b3c5832df59e7dea4267b4ee5e9d73dfd6e42a61",
+    "verifier/proofs.py": "07cbee42cbb5e91e9c58b6131f5e61cbf475bd102b073ab119c9848687da9547"
   },
   "notes": "Immutable spec wall. Candidate generators must never rewrite these files. verify_spec_integrity() is required before theorem, verdict, and bench."
 }

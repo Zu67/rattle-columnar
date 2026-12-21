@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+from rattle_verified_search import default_thread_count
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -29,6 +32,13 @@ def test_cli_help() -> None:
     assert "--verifier-mode" in proc.stdout
     assert "dry-run-ci" in proc.stdout
     assert "rattle" in proc.stdout
+    assert "--threads" in proc.stdout
+
+
+def test_default_thread_count_is_capped() -> None:
+    n = default_thread_count()
+    assert 1 <= n <= 4
+    assert n == min(4, os.cpu_count() or 1)
 
 
 def test_zero_diff_against_existing_crates() -> None:
@@ -41,6 +51,7 @@ def test_zero_diff_against_existing_crates() -> None:
             "rattle_simd_lib/",
             "rattle_simd_compress/",
             "rattle_simd_perf/",
+            "rattle_fused_sota/",
             "README.md",
             "phase1/",
             "phase2/",

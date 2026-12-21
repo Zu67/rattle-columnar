@@ -1,16 +1,23 @@
-"""Lightweight Rattle subset AST / syntax gate used by dry-run-ci.
+"""Lightweight Rattle subset AST / syntax gate used by dry-run-ci and live rattle.
 
 This is NOT a substitute for `rattle theorem`. It exists so the orchestrator,
 spec lock, sandbox, and cache paths can be exercised on a VM without the
-toolchain, and is always labeled SIMULATED_CI_ONLY.
+toolchain, and is always labeled SIMULATED_CI_ONLY when used as the sole gate.
+
+Comment stripping is mandatory: a locked `requires`/`ensures` block hidden
+inside `/* ... */` or `// ...` MUST NOT count as embedding the contract.
+The locked clauses must be attached directly to the kernel function
+declaration, not floating elsewhere in the file.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from rattle_verified_search.candidates.contracts import AFFINE_KERNEL_HEADER, REDUCE_KERNEL_HEADER
+from rattle_verified_search.spec.lock import spec_root
 from rattle_verified_search.spec.metadata import FILTERED_AFFINE_ID, MASKED_REDUCTION_ID
 from rattle_verified_search.verifier.forbidden import scan_forbidden
 
@@ -22,6 +29,11 @@ _REQUIRES = re.compile(r"\brequires\s*\{")
 _ENSURES = re.compile(r"\bensures\s*\{")
 _INVARIANT = re.compile(r"\b(?:loop-i|loop-i-measure|invariant)\b")
 
+_KERNEL_NAMES = {
+    FILTERED_AFFINE_ID: "filtered_affine_project_i64",
+    MASKED_REDUCTION_ID: "masked_dot_i64",
+}
+
 
 @dataclass(frozen=True)
 class AstReport:
@@ -32,6 +44,54 @@ class AstReport:
     has_ensures: bool
     has_never_panics: bool
     forbidden: tuple[str, ...]
+
+
+def strip_rattle_comments(src: str) -> str:
+    """Strip `/* ... */` block comments and `// ...` line comments.
+
+    String literals are preserved so a `//` inside quotes is not treated as a
+    comment. Replacing comments with a space prevents accidental token glue.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    in_str = False
+    while i < n:
+        ch = src[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+            j = src.find("*/", i + 2)
+            if j < 0:
+                out.append(" ")
+                break
+            out.append(" ")
+            i = j + 2
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "/":
+            j = src.find("\n", i + 2)
+            if j < 0:
+                out.append(" ")
+                break
+            out.append("\n")
+            i = j + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def _brace_balance(src: str) -> bool:
@@ -50,6 +110,38 @@ def _normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s.strip())
 
 
+def _skip_balanced_brace(src: str, open_idx: int) -> int | None:
+    if open_idx >= len(src) or src[open_idx] != "{":
+        return None
+    depth = 0
+    i = open_idx
+    while i < len(src):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return None
+
+
+def _skip_balanced_paren(src: str, open_idx: int) -> int | None:
+    if open_idx >= len(src) or src[open_idx] != "(":
+        return None
+    depth = 0
+    i = open_idx
+    while i < len(src):
+        if src[i] == "(":
+            depth += 1
+        elif src[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return None
+
+
 def locked_kernel_header(spec_id: str) -> str:
     if spec_id == FILTERED_AFFINE_ID:
         return AFFINE_KERNEL_HEADER
@@ -58,33 +150,159 @@ def locked_kernel_header(spec_id: str) -> str:
     raise KeyError(spec_id)
 
 
-def contract_embedded(source: str, spec_id: str) -> bool:
+def extract_kernel_declaration(source: str, spec_id: str) -> str | None:
+    """Return the kernel's attributes + signature + requires/ensures (no body).
+
+    Operates on comment-stripped source. Returns None if the kernel fn cannot
+    be found or its header cannot be parsed.
+    """
+    stripped = strip_rattle_comments(source)
+    name = _KERNEL_NAMES[spec_id]
+    m = re.search(
+        rf"((?:#\[[^\]]+\]\s*)*)(?:pub\s+)?fn\s+{re.escape(name)}\s*\(",
+        stripped,
+    )
+    if not m:
+        return None
+    paren = m.end() - 1
+    after_args = _skip_balanced_paren(stripped, paren)
+    if after_args is None:
+        return None
+    i = after_args
+    # Skip an optional `-> Type` (Type may contain `(tuples)` / `[slices]`).
+    while i < len(stripped) and stripped[i].isspace():
+        i += 1
+    if stripped.startswith("->", i):
+        i += 2
+        depth_paren = depth_brack = 0
+        while i < len(stripped):
+            if stripped.startswith("requires", i) or stripped.startswith("ensures", i):
+                break
+            ch = stripped[i]
+            if ch == "(":
+                depth_paren += 1
+            elif ch == ")":
+                depth_paren -= 1
+            elif ch == "[":
+                depth_brack += 1
+            elif ch == "]":
+                depth_brack -= 1
+            elif ch == "{" and depth_paren == 0 and depth_brack == 0:
+                break
+            i += 1
+    while True:
+        while i < len(stripped) and stripped[i].isspace():
+            i += 1
+        if stripped.startswith("requires", i) or stripped.startswith("ensures", i):
+            brace = stripped.find("{", i)
+            if brace < 0:
+                return None
+            end = _skip_balanced_brace(stripped, brace)
+            if end is None:
+                return None
+            i = end
+            continue
+        break
+    return stripped[m.start() : i]
+
+
+def _extract_clause_blocks(text: str) -> tuple[str | None, str | None]:
+    req = ens = None
+    for label, dest in (("requires", "req"), ("ensures", "ens")):
+        m = re.search(rf"\b{label}\s*\{{", text)
+        if not m:
+            continue
+        start = text.find("{", m.start())
+        end = _skip_balanced_brace(text, start)
+        if end is None:
+            continue
+        block = text[m.start() : end]
+        if dest == "req":
+            req = block
+        else:
+            ens = block
+    return req, ens
+
+
+def locked_contract_clauses(spec_id: str, root: str | Path | None = None) -> tuple[str, str]:
+    """requires/ensures blocks from the locked spec/*/contract.txt files."""
+    base = spec_root(root)
+    if spec_id == FILTERED_AFFINE_ID:
+        path = base / "filtered_affine" / "contract.txt"
+    elif spec_id == MASKED_REDUCTION_ID:
+        path = base / "masked_reduction" / "contract.txt"
+    else:
+        raise KeyError(spec_id)
+    text = path.read_text(encoding="utf-8")
+    req, ens = _extract_clause_blocks(text)
+    if not req or not ens:
+        raise ValueError(f"{path} missing requires/ensures clauses")
+    return req, ens
+
+
+def contract_embedded(source: str, spec_id: str, *, spec_root_override: Path | None = None) -> bool:
     """Candidate must reproduce the locked requires/ensures block verbatim
-    (whitespace-normalized). Weakening the postcondition is rejected."""
+    (whitespace-normalized) ON THE KERNEL FUNCTION DECLARATION.
+
+    Comment-hidden copies and floating copies elsewhere in the file do not
+    count. Weakening the postcondition is rejected.
+    """
+    stripped = strip_rattle_comments(source)
+    decl = extract_kernel_declaration(stripped, spec_id)
+    if not decl:
+        return False
     header = locked_kernel_header(spec_id)
-    return _normalize(header) in _normalize(source)
+    hdr_req, hdr_ens = _extract_clause_blocks(header)
+    if not hdr_req or not hdr_ens:
+        return False
+    if _normalize(hdr_req) not in _normalize(decl):
+        return False
+    if _normalize(hdr_ens) not in _normalize(decl):
+        return False
+    try:
+        txt_req, txt_ens = locked_contract_clauses(spec_id, spec_root_override)
+    except (OSError, ValueError, KeyError):
+        txt_req = txt_ens = None
+    if txt_req and _normalize(txt_req) not in _normalize(decl):
+        return False
+    if txt_ens and _normalize(txt_ens) not in _normalize(decl):
+        return False
+    return True
 
 
-def check_rattle_ast(source: str, spec_id: str) -> AstReport:
+def check_rattle_ast(source: str, spec_id: str, *, spec_root_override: Path | None = None) -> AstReport:
     reasons: list[str] = []
-    forbidden = scan_forbidden(source)
+    stripped = strip_rattle_comments(source)
+    forbidden = scan_forbidden(stripped)
     if forbidden:
         reasons.append(f"forbidden tokens: {forbidden}")
-    if not _CRATE_NEVER.search(source):
+    if not _CRATE_NEVER.search(stripped):
         reasons.append("missing #![never_panics]")
-    if not _ATTR_TOTAL.search(source):
+    if not _ATTR_TOTAL.search(stripped):
         reasons.append("missing #[total]")
-    if not _ATTR_NEVER.search(source):
+    if not _ATTR_NEVER.search(stripped):
         reasons.append("missing #[never_panics] on fn")
-    if not _REQUIRES.search(source):
-        reasons.append("missing requires")
-    if not _ENSURES.search(source):
-        reasons.append("missing ensures")
-    if not _brace_balance(source):
+    if not _brace_balance(stripped):
         reasons.append("unbalanced braces")
-    if not contract_embedded(source, spec_id):
+    decl = extract_kernel_declaration(stripped, spec_id)
+    if decl is None:
+        reasons.append("kernel function declaration not found")
+        has_requires = has_ensures = False
+    else:
+        has_requires = bool(_REQUIRES.search(decl))
+        has_ensures = bool(_ENSURES.search(decl))
+        if not has_requires:
+            reasons.append("missing requires attached to kernel function")
+        if not has_ensures:
+            reasons.append("missing ensures attached to kernel function")
+        # A floating `requires`/`ensures` elsewhere must not satisfy the gate.
+        if _REQUIRES.search(stripped) and not has_requires:
+            reasons.append("requires clause is not attached to the kernel function")
+        if _ENSURES.search(stripped) and not has_ensures:
+            reasons.append("ensures clause is not attached to the kernel function")
+    if not contract_embedded(source, spec_id, spec_root_override=spec_root_override):
         reasons.append("locked requires/ensures contract missing or weakened")
-    fns = tuple(_FN.findall(source))
+    fns = tuple(_FN.findall(stripped))
     if spec_id == FILTERED_AFFINE_ID and "filtered_affine_project_i64" not in fns:
         reasons.append("missing kernel filtered_affine_project_i64")
     if spec_id == MASKED_REDUCTION_ID and "masked_dot_i64" not in fns:
@@ -94,9 +312,9 @@ def check_rattle_ast(source: str, spec_id: str) -> AstReport:
         ok=ok,
         reasons=tuple(reasons),
         fn_names=fns,
-        has_requires=bool(_REQUIRES.search(source)),
-        has_ensures=bool(_ENSURES.search(source)),
-        has_never_panics=bool(_CRATE_NEVER.search(source)),
+        has_requires=has_requires if decl is not None else bool(_REQUIRES.search(stripped)),
+        has_ensures=has_ensures if decl is not None else bool(_ENSURES.search(stripped)),
+        has_never_panics=bool(_CRATE_NEVER.search(stripped)),
         forbidden=forbidden,
     )
 

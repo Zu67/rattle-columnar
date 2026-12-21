@@ -21,8 +21,10 @@ from rattle_verified_search.types import (
     VerifyResult,
     VerifierMode,
 )
+from rattle_verified_search import default_thread_count
 from rattle_verified_search.verifier.gate import (
     audit_negative_controls,
+    is_audit_negative,
     resolve_mode,
     verify_candidate,
 )
@@ -40,6 +42,7 @@ class SearchConfig:
     plugins: tuple[AIStrategyPlugin, ...] = ()
     spec_root: Path | None = None
     run_reuse: bool = True
+    threads: int | None = None
 
 
 @dataclass
@@ -76,27 +79,23 @@ def run_search(cfg: SearchConfig) -> SearchOutcome:
                 )
 
     cfg.work_dir.mkdir(parents=True, exist_ok=True)
+    threads = cfg.threads if cfg.threads is not None else default_thread_count()
     verified: list[VerifyResult] = []
     for cand in candidates:
         verified.append(
-            verify_candidate(cand, cfg.work_dir, mode, spec_root=cfg.spec_root)
+            verify_candidate(
+                cand, cfg.work_dir, mode, spec_root=cfg.spec_root, threads=threads
+            )
         )
     audit_negative_controls(verified, candidates)
 
     accepted = [v for v in verified if v.accepted]
     rejected = [v for v in verified if not v.accepted]
-    neg_rejected = tuple(
-        v.candidate_id
-        for v, c in zip(verified, candidates)
-        if (not v.accepted) and (not c.metadata.expected_valid)
-        and c.metadata.candidate_id == v.candidate_id
-    )
-    # zip assumes same order — rebuild from metadata
     cand_by_id = {c.metadata.candidate_id: c for c in candidates}
     neg_rejected = tuple(
         v.candidate_id
         for v in verified
-        if not cand_by_id[v.candidate_id].metadata.expected_valid
+        if (not v.accepted) and is_audit_negative(cand_by_id[v.candidate_id])
     )
 
     workloads = list(generate_search_workloads(cfg.spec_id))

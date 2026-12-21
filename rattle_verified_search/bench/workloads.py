@@ -199,6 +199,78 @@ def generate_held_out_workloads(
     return out
 
 
+def _affine_sig(size: int, sel: str, null: str, seed: int) -> WorkloadSignature:
+    return WorkloadSignature(
+        spec_id=FILTERED_AFFINE_ID,
+        size=size,
+        selectivity_bucket=sel,
+        null_rate_bucket=null,
+        entropy_class=EntropyClass.RANDOM,
+        seed=seed,
+    )
+
+
+def _reduce_sig(size: int, sel: str, null: str, seed: int) -> WorkloadSignature:
+    return WorkloadSignature(
+        spec_id=MASKED_REDUCTION_ID,
+        size=size,
+        selectivity_bucket=sel,
+        null_rate_bucket=null,
+        entropy_class=EntropyClass.RANDOM,
+        seed=seed,
+    )
+
+
+def killer_affine_workloads() -> list[AffineWorkload]:
+    """Adversarial vectors: empty, single-row, nulls, boundary thresholds, overflow."""
+    i64_hi = 3074457345618258603  # *3 overflows i64
+    return [
+        AffineWorkload((), (), (), b"", _affine_sig(0, "low", "none", 0)),
+        AffineWorkload((101,), (5,), (0,), bytes([0x01]), _affine_sig(1, "high", "none", 1)),
+        AffineWorkload((50,), (5,), (0,), bytes([0x01]), _affine_sig(1, "low", "none", 2)),
+        AffineWorkload(
+            (50, 100, 101, 200, 101, 120, i64_hi, 150),
+            (10, 5, -100, 7, 99, 8, 2, 1),
+            (0, 0, 499, -10, 0, 10, 0, 10),
+            bytes([0xEF]),  # bit 4 NULL
+            _affine_sig(8, "mid", "20pct", 3),
+        ),
+        AffineWorkload(
+            (100, 101, 101, 101),
+            (1, 1, 1, 1),
+            (499, 500, 499, -10),
+            bytes([0x0D]),  # bits 0,2,3 valid; bit 1 NULL
+            _affine_sig(4, "mid", "20pct", 4),
+        ),
+    ]
+
+
+def killer_reduce_workloads() -> list[ReduceWorkload]:
+    """Adversarial vectors: empty, single-row, nulls, overflow, inverted flag."""
+    big = 1 << 62
+    return [
+        ReduceWorkload((), (), b"", b"", (), _reduce_sig(0, "low", "none", 0)),
+        ReduceWorkload((3,), (7,), bytes([0x01]), bytes([0x01]), (1,), _reduce_sig(1, "high", "none", 1)),
+        ReduceWorkload((3,), (7,), bytes([0x01]), bytes([0x01]), (0,), _reduce_sig(1, "low", "none", 2)),
+        ReduceWorkload(
+            (2, 3, 4, 5, 6, 7, 8, 9),
+            (10, 20, 30, 40, 50, 60, 70, 80),
+            bytes([0xFF]),
+            bytes([0xEF]),  # bit 4 of b is NULL
+            (1, 1, 0, 1, 1, 1, 1, 1),
+            _reduce_sig(8, "high", "20pct", 3),
+        ),
+        ReduceWorkload(
+            (big, -big, 2, 3),
+            (4, 4, big, 5),
+            bytes([0x0F]),
+            bytes([0x0F]),
+            (1, 1, 1, 1),
+            _reduce_sig(4, "high", "none", 4),
+        ),
+    ]
+
+
 SEARCH_WORKLOADS = [
     # (size, selectivity, null_rate, entropy, seed)
     (8192, 0.20, 0.20, EntropyClass.RANDOM, 1),

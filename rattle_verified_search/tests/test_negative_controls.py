@@ -36,3 +36,28 @@ def test_audit_fails_if_negative_slips_through(work_dir: Path) -> None:
     )
     with pytest.raises(VerifierError, match="AUDIT FAILED"):
         audit_negative_controls([fake], cands)
+
+
+def test_audit_fails_if_buggy_plugin_slips_through() -> None:
+    from rattle_verified_search.plugins.sandbox import SandboxGuard
+    from rattle_verified_search.plugins.mock_ai import MockAIProvider
+    from rattle_verified_search.spec.metadata import spec_metadata
+    from rattle_verified_search.types import VerifyResult
+
+    meta = spec_metadata(FILTERED_AFFINE_ID)
+    plugin = MockAIProvider(include_valid=False, include_tamper=False)
+    prop = plugin.propose(meta)[0]
+    dec = SandboxGuard().admit(prop, meta)
+    assert dec.admitted and dec.candidate is not None
+    fake = VerifyResult(
+        candidate_id=dec.candidate.metadata.candidate_id,
+        accepted=True,
+        mode=VerifierMode.DRY_RUN_CI,
+        provenance="SIMULATED_CI_ONLY",
+        reason="should not happen",
+        differential_ok=True,
+        ast_ok=True,
+        simulated=True,
+    )
+    with pytest.raises(VerifierError, match="AUDIT FAILED"):
+        audit_negative_controls([fake], [dec.candidate])

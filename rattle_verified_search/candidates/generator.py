@@ -66,7 +66,7 @@ POSITIVE_STRATEGIES = (
     "tiled_l2_large",
     "fused_streaming",
     "unfused_materialized",
-    "simd_avx2",
+    "unrolled_4x_branchless_v3",
     "simd_avx512",
 )
 
@@ -189,6 +189,49 @@ _AFFINE_SCALAR_C = """\
             written++;
         }
     }
+    return written;"""
+
+
+# Two-stage baseline: materialize the predicate, then compact-project.
+# Distinct from fused_streaming's single-pass filter+project.
+_AFFINE_TWOSTAGE_RT = """\
+    let n = a.len();
+    let mut i: usize = 0;
+    while i < n {
+        let m = fused_row_matches(a[i], c[i], b_valid, i);
+        out_valid[i] = if m { 1u8 } else { 0u8 };
+        i = i + 1;
+    }
+    let mut written: usize = 0;
+    i = 0;
+    while i < n {
+        if out_valid[i] == 1u8 {
+            let pair = checked_mul3_add_i64(a[i], b[i]);
+            out[written] = pair.0;
+            out_valid[written] = if pair.1 { 0u8 } else { 1u8 };
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written"""
+
+_AFFINE_TWOSTAGE_C = """\
+    size_t nbytes = (n + 7u) / 8u;
+    uint8_t *pred = (uint8_t *)calloc(nbytes ? nbytes : 1, 1);
+    if (!pred) return 0;
+    for (size_t i = 0; i < n; i++) {
+        if (a[i] > 100 && c[i] < 500 && bitmap_valid(b_valid, i)) {
+            pred[i >> 3] = (uint8_t)(pred[i >> 3] | (uint8_t)(1u << (i & 7u)));
+        }
+    }
+    size_t written = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (pred[i >> 3] & (uint8_t)(1u << (i & 7u))) {
+            int64_t val; int ov = checked_mul3_add(a[i], b[i], &val);
+            out[written] = val; out_valid[written] = (uint8_t)(ov ? 0 : 1); written++;
+        }
+    }
+    free(pred);
     return written;"""
 
 _AFFINE_UNROLL_RT = """\
@@ -385,38 +428,28 @@ _AFFINE_UNFUSED_C = """\
     free(pred);
     return written;"""
 
-_AFFINE_AVX2_C = r"""
+_AFFINE_UNROLL4_BRANCHLESS_C = """\
     size_t written = 0;
     size_t i = 0;
-#if defined(__AVX2__)
-    const __m256i v100 = _mm256_set1_epi64x(100);
-    const __m256i v500 = _mm256_set1_epi64x(500);
-    for (; i + 8 <= n; i += 8) {
-        __m256i a0 = _mm256_loadu_si256((const __m256i *)(a + i));
-        __m256i c0 = _mm256_loadu_si256((const __m256i *)(c + i));
-        __m256i m0 = _mm256_and_si256(_mm256_cmpgt_epi64(a0, v100),
-                                     _mm256_cmpgt_epi64(v500, c0));
-        unsigned lo = (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(m0));
-        __m256i a1 = _mm256_loadu_si256((const __m256i *)(a + i + 4));
-        __m256i c1 = _mm256_loadu_si256((const __m256i *)(c + i + 4));
-        __m256i m1 = _mm256_and_si256(_mm256_cmpgt_epi64(a1, v100),
-                                     _mm256_cmpgt_epi64(v500, c1));
-        unsigned hi = (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(m1));
-        unsigned mask = (lo | (hi << 4)) & (unsigned)b_valid[i >> 3];
-        while (mask) {
-            unsigned bit = (unsigned)__builtin_ctz(mask);
-            int64_t val; int ov = checked_mul3_add(a[i + bit], b[i + bit], &val);
-            out[written] = val; out_valid[written] = (uint8_t)(ov ? 0 : 1); written++;
-            mask &= mask - 1u;
+    size_t n4 = n & ~(size_t)3;
+    for (; i < n4; i += 4) {
+        for (int k = 0; k < 4; k++) {
+            size_t idx = i + (size_t)k;
+            int64_t ai = a[idx];
+            int m = (ai > 100) & (c[idx] < 500) & bitmap_valid(b_valid, idx);
+            int64_t val; int ov = checked_mul3_add(ai, b[idx], &val);
+            out[written] = val;
+            out_valid[written] = (uint8_t)(ov ? 0 : 1);
+            written += (size_t)m;
         }
     }
-#endif
     for (; i < n; i++) {
         int64_t ai = a[i];
-        if (ai > 100 && c[i] < 500 && bitmap_valid(b_valid, i)) {
-            int64_t val; int ov = checked_mul3_add(ai, b[i], &val);
-            out[written] = val; out_valid[written] = (uint8_t)(ov ? 0 : 1); written++;
-        }
+        int m = (ai > 100) & (c[i] < 500) & bitmap_valid(b_valid, i);
+        int64_t val; int ov = checked_mul3_add(ai, b[i], &val);
+        out[written] = val;
+        out_valid[written] = (uint8_t)(ov ? 0 : 1);
+        written += (size_t)m;
     }
     return written;"""
 
@@ -678,6 +711,54 @@ _RED_SCALAR_C = """\
     }
     *acc_out = acc; return ovf ? 1 : 0;"""
 
+
+# Two-stage baseline: materialize selected products, then reduce in order.
+_RED_TWOSTAGE_RT = """\
+    let n = a.len();
+    let mut acc: i64 = 0;
+    let mut ovf: u8 = 0;
+    let mut i: usize = 0;
+    while i < n {
+        if bitmap_is_valid(a_valid, i) {
+            if bitmap_is_valid(b_valid, i) {
+                if (flags[i] & 1u8) != 0 {
+                    let (prod, o1) = a[i].overflowing_mul(b[i]);
+                    let (nacc, o2) = acc.overflowing_add(prod);
+                    acc = nacc;
+                    if o1 { ovf = 1; } else { if o2 { ovf = 1; } }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    (acc, ovf)"""
+
+_RED_TWOSTAGE_C = """\
+    int64_t *prods = (int64_t *)malloc((n ? n : 1) * sizeof(int64_t));
+    uint8_t *sel = (uint8_t *)malloc(n ? n : 1);
+    uint8_t *movf = (uint8_t *)malloc(n ? n : 1);
+    if (!prods || !sel || !movf) { free(prods); free(sel); free(movf); *acc_out = 0; return 1; }
+    for (size_t i = 0; i < n; i++) {
+        int s = bitmap_valid(a_valid, i) && bitmap_valid(b_valid, i) && (flags[i] & 1u);
+        sel[i] = (uint8_t)(s ? 1 : 0);
+        if (s) {
+            int64_t prod; movf[i] = (uint8_t)checked_mul(a[i], b[i], &prod);
+            prods[i] = prod;
+        } else {
+            movf[i] = 0;
+            prods[i] = 0;
+        }
+    }
+    int64_t acc = 0; int ovf = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (sel[i]) {
+            ovf |= (int)movf[i];
+            int64_t nacc; ovf |= checked_add(acc, prods[i], &nacc); acc = nacc;
+        }
+    }
+    free(prods); free(sel); free(movf);
+    *acc_out = acc; return ovf ? 1 : 0;"""
+
 _RED_UNROLL_RT = """\
     let n = a.len();
     let mut acc: i64 = 0;
@@ -844,24 +925,23 @@ _RED_UNFUSED_RT = """\
     }
     (acc, ovf)"""
 
-_RED_AVX2_C = r"""
+_RED_UNROLL4_BRANCHLESS_C = """\
     int64_t acc = 0; int ovf = 0; size_t i = 0;
-#if defined(__AVX2__)
-    for (; i + 4 <= n; i += 4) {
+    size_t n4 = n & ~(size_t)3;
+    for (; i < n4; i += 4) {
         for (int k = 0; k < 4; k++) {
             size_t idx = i + (size_t)k;
-            if (bitmap_valid(a_valid, idx) && bitmap_valid(b_valid, idx) && (flags[idx] & 1u)) {
-                int64_t prod; ovf |= checked_mul(a[idx], b[idx], &prod);
-                int64_t nacc; ovf |= checked_add(acc, prod, &nacc); acc = nacc;
-            }
+            int sel = bitmap_valid(a_valid, idx) & bitmap_valid(b_valid, idx) & (int)(flags[idx] & 1u);
+            int64_t prod; int o1 = checked_mul(a[idx], b[idx], &prod);
+            int64_t nacc; int o2 = checked_add(acc, prod, &nacc);
+            if (sel) { acc = nacc; ovf |= o1 | o2; }
         }
     }
-#endif
     for (; i < n; i++) {
-        if (bitmap_valid(a_valid, i) && bitmap_valid(b_valid, i) && (flags[i] & 1u)) {
-            int64_t prod; ovf |= checked_mul(a[i], b[i], &prod);
-            int64_t nacc; ovf |= checked_add(acc, prod, &nacc); acc = nacc;
-        }
+        int sel = bitmap_valid(a_valid, i) & bitmap_valid(b_valid, i) & (int)(flags[i] & 1u);
+        int64_t prod; int o1 = checked_mul(a[i], b[i], &prod);
+        int64_t nacc; int o2 = checked_add(acc, prod, &nacc);
+        if (sel) { acc = nacc; ovf |= o1 | o2; }
     }
     *acc_out = acc; return ovf ? 1 : 0;"""
 
@@ -974,8 +1054,8 @@ def _affine_candidates(meta: SpecMetadata) -> list[Candidate]:
     fused_c = _AFFINE_SCALAR_C
     # tuple: (cid, fam, tags, tile, isa, valid, rt, csrc, inv, proof, uses_simd, proc)
     specs: list[tuple] = [
-        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar",), None, SimdIsa.NONE, True,
-         _affine_rattle(_AFFINE_SCALAR_RT), _c_affine(_AFFINE_SCALAR_C), None, None, False, None),
+        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar", "two_stage"), None, SimdIsa.NONE, True,
+         _affine_rattle(_AFFINE_TWOSTAGE_RT), _c_affine(_AFFINE_TWOSTAGE_C), None, None, False, None),
         ("unrolled_4x", StrategyFamily.UNROLLED, ("unroll4",), None, SimdIsa.NONE, True,
          _affine_rattle(AFFINE_UNROLL4_BODY_RT, extra_helpers=AFFINE_STEP_HELPER_RT), _c_affine(_AFFINE_UNROLL_C),
          None, AFFINE_STEP_PROOF, False, None),
@@ -994,8 +1074,8 @@ def _affine_candidates(meta: SpecMetadata) -> list[Candidate]:
         ("unfused_materialized", StrategyFamily.UNFUSED, ("unfused", "materialize_pred"), None, SimdIsa.NONE, True,
          _affine_rattle(AFFINE_UNFUSED_BODY_RT, extra_helpers=AFFINE_UNFUSED_HELPERS_RT), _c_affine(_AFFINE_UNFUSED_C),
          AFFINE_UNFUSED_INV, AFFINE_UNFUSED_PROOF, False, None),
-        ("simd_avx2", StrategyFamily.SIMD, ("simd", "avx2", "x86-64-v3"), 4, SimdIsa.AVX2, True,
-         _affine_rattle(AFFINE_UNROLL4_BODY_RT, extra_helpers=AFFINE_STEP_BRANCHLESS_HELPER_RT), _c_affine(_AFFINE_AVX2_C),
+        ("unrolled_4x_branchless_v3", StrategyFamily.UNROLLED, ("unroll4", "branchless", "x86-64-v3"), 4, SimdIsa.NONE, True,
+         _affine_rattle(AFFINE_UNROLL4_BODY_RT, extra_helpers=AFFINE_STEP_BRANCHLESS_HELPER_RT), _c_affine(_AFFINE_UNROLL4_BRANCHLESS_C),
          None, AFFINE_STEP_PROOF, False, "x86-64-v3"),
         ("simd_avx512", StrategyFamily.SIMD, ("simd", "avx512", "vpcmpltq", "rattle_simd_lib"), 8, SimdIsa.AVX512, True,
          _affine_rattle(AFFINE_AVX512_BODY_RT, extra_helpers=AFFINE_AVX512_HELPER_RT), _c_affine(_AFFINE_AVX512_C),
@@ -1026,8 +1106,8 @@ def _affine_candidates(meta: SpecMetadata) -> list[Candidate]:
 def _reduce_candidates(meta: SpecMetadata) -> list[Candidate]:
     sid = meta.spec_id
     specs: list[tuple] = [
-        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar",), None, SimdIsa.NONE, True,
-         _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
+        ("scalar_baseline", StrategyFamily.SCALAR, ("scalar", "two_stage"), None, SimdIsa.NONE, True,
+         _reduce_rattle(_RED_TWOSTAGE_RT), _c_reduce(_RED_TWOSTAGE_C), None, None, False, None),
         ("unrolled_4x", StrategyFamily.UNROLLED, ("unroll4",), None, SimdIsa.NONE, True,
          _reduce_rattle(REDUCE_UNROLL4_BODY_RT, extra_helpers=REDUCE_STEP_HELPER_RT), _c_reduce(_RED_UNROLL_C),
          None, REDUCE_STEP_PROOF, False, None),
@@ -1045,8 +1125,8 @@ def _reduce_candidates(meta: SpecMetadata) -> list[Candidate]:
          _reduce_rattle(_RED_SCALAR_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
         ("unfused_materialized", StrategyFamily.UNFUSED, ("unfused",), None, SimdIsa.NONE, True,
          _reduce_rattle(_RED_UNFUSED_RT), _c_reduce(_RED_SCALAR_C), None, None, False, None),
-        ("simd_avx2", StrategyFamily.SIMD, ("simd", "avx2", "x86-64-v3"), 4, SimdIsa.AVX2, True,
-         _reduce_rattle(REDUCE_UNROLL4_BODY_RT, extra_helpers=REDUCE_STEP_BRANCHLESS_HELPER_RT), _c_reduce(_RED_AVX2_C),
+        ("unrolled_4x_branchless_v3", StrategyFamily.UNROLLED, ("unroll4", "branchless", "x86-64-v3"), 4, SimdIsa.NONE, True,
+         _reduce_rattle(REDUCE_UNROLL4_BODY_RT, extra_helpers=REDUCE_STEP_BRANCHLESS_HELPER_RT), _c_reduce(_RED_UNROLL4_BRANCHLESS_C),
          None, REDUCE_STEP_PROOF, False, "x86-64-v3"),
         ("simd_avx512", StrategyFamily.SIMD, ("simd", "avx512", "vpmullq", "rattle_simd_lib"), 8, SimdIsa.AVX512, True,
          _reduce_rattle(REDUCE_AVX512_BODY_RT, extra_helpers=REDUCE_AVX512_HELPER_RT), _c_reduce(_RED_AVX512_C),

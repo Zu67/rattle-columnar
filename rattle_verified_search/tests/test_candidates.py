@@ -30,11 +30,17 @@ def test_metadata_fields_and_expected_valid() -> None:
             assert m.strategy_family is StrategyFamily.NEGATIVE_CONTROL
         else:
             assert m.expected_valid is True
-    avx2 = next(c for c in generate_candidates(FILTERED_AFFINE_ID) if c.metadata.candidate_id == "simd_avx2")
+    v3 = next(
+        c
+        for c in generate_candidates(FILTERED_AFFINE_ID)
+        if c.metadata.candidate_id == "unrolled_4x_branchless_v3"
+    )
     avx512 = next(c for c in generate_candidates(FILTERED_AFFINE_ID) if c.metadata.candidate_id == "simd_avx512")
-    assert avx2.metadata.simd_isa is SimdIsa.AVX2
+    assert v3.metadata.simd_isa is SimdIsa.NONE
+    assert v3.metadata.strategy_family is StrategyFamily.UNROLLED
     assert avx512.metadata.simd_isa is SimdIsa.AVX512
-    assert avx2.processor == "x86-64-v3"
+    assert v3.processor == "x86-64-v3"
+    assert "simd" not in v3.metadata.transform_tags
     assert avx512.uses_simd_lib and "rattle_simd_lib::v_cmp_gt_i64" in avx512.rattle_kernel
     small = next(c for c in generate_candidates(FILTERED_AFFINE_ID) if c.metadata.candidate_id == "tiled_l2_small")
     large = next(c for c in generate_candidates(FILTERED_AFFINE_ID) if c.metadata.candidate_id == "tiled_l2_large")
@@ -61,3 +67,25 @@ def test_strength_reduction_uses_shift_add_identity() -> None:
     )
     assert "checked_mul3_add_sr" in c.c_kernel
     assert "overflowing_add(ai)" in c.rattle_kernel
+
+
+def test_scalar_baseline_is_not_byte_identical_to_fused() -> None:
+    for spec_id in (FILTERED_AFFINE_ID, MASKED_REDUCTION_ID):
+        cands = generate_candidates(spec_id)
+        scalar = next(c for c in cands if c.metadata.candidate_id == "scalar_baseline")
+        fused = next(c for c in cands if c.metadata.candidate_id == "fused_streaming")
+        assert scalar.rattle_kernel != fused.rattle_kernel
+        assert scalar.c_kernel != fused.c_kernel
+
+
+def test_avx512_reduction_consumes_simd_products() -> None:
+    c = next(
+        x
+        for x in generate_candidates(MASKED_REDUCTION_ID)
+        if x.metadata.candidate_id == "simd_avx512"
+    )
+    assert "let mul_ovf = rattle_simd_lib::v_mul_i64_checked" in c.rattle_kernel
+    assert "prods[0]" in c.rattle_kernel
+    assert "step_reduce_prod(" in c.rattle_kernel
+    # No dead SIMD call + scalar recompute of the same 8 lanes.
+    assert "let _mul_ovf" not in c.rattle_kernel

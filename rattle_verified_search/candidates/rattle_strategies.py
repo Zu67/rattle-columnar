@@ -104,7 +104,7 @@ row_selected-returns known =
 """
 
 # ---------------------------------------------------------------------------
-# 1. Filtered Affine: step_affine_row helper (used by unrolled_4x, simd_avx2, simd_avx512)
+# 1. Filtered Affine: step_affine_row helper (used by unrolled_4x, unrolled_4x_branchless_v3, simd_avx512)
 # ---------------------------------------------------------------------------
 
 AFFINE_STEP_HELPER_RT = """
@@ -774,7 +774,7 @@ step_affine_chunk8_avx512-returns known =
 )
 
 # ---------------------------------------------------------------------------
-# 5. Masked Reduction: step_reduce_row (unrolled_4x, simd_avx2, simd_avx512)
+# 5. Masked Reduction: step_reduce_row (unrolled_4x, unrolled_4x_branchless_v3, simd_avx512 tail)
 # ---------------------------------------------------------------------------
 
 REDUCE_STEP_HELPER_RT = """
@@ -1017,6 +1017,34 @@ REDUCE_AVX512_HELPER_RT = REDUCE_STEP_HELPER_RT + """
 #[inline]
 #[total]
 #[never_panics]
+fn step_reduce_prod(
+    a_valid: &[u8],
+    b_valid: &[u8],
+    flags: &[u8],
+    i: usize,
+    acc: i64,
+    ovf: u8,
+    prod: i64,
+    mul_o: bool,
+) -> (i64, u8)
+    requires {
+        ((i / 8) < length a_valid.now)
+        × ((i / 8) < length b_valid.now)
+        × (i < length flags.now)
+    }
+{
+    if row_selected(a_valid, b_valid, flags, i) {
+        let (nacc, o2) = acc.overflowing_add(prod);
+        let novf = if mul_o { 1u8 } else { if o2 { 1u8 } else { ovf } };
+        (nacc, novf)
+    } else {
+        (acc, ovf)
+    }
+}
+
+#[inline]
+#[total]
+#[never_panics]
 fn step_reduce_chunk8_avx512(
     a: &[i64],
     b: &[i64],
@@ -1051,15 +1079,15 @@ fn step_reduce_chunk8_avx512(
         let a8: [i64; 8] = [a[base], a[base + 1], a[base + 2], a[base + 3], a[base + 4], a[base + 5], a[base + 6], a[base + 7]];
         let b8: [i64; 8] = [b[base], b[base + 1], b[base + 2], b[base + 3], b[base + 4], b[base + 5], b[base + 6], b[base + 7]];
         let mut prods: [i64; 8] = [0; 8];
-        let _mul_ovf = rattle_simd_lib::v_mul_i64_checked(&mut prods, &a8, &b8, ab);
-        let p0 = step_reduce_row(a, b, a_valid, b_valid, flags, base, acc_in, ovf_in);
-        let p1 = step_reduce_row(a, b, a_valid, b_valid, flags, base + 1, p0.0, p0.1);
-        let p2 = step_reduce_row(a, b, a_valid, b_valid, flags, base + 2, p1.0, p1.1);
-        let p3 = step_reduce_row(a, b, a_valid, b_valid, flags, base + 3, p2.0, p2.1);
-        let p4 = step_reduce_row(a, b, a_valid, b_valid, flags, base + 4, p3.0, p3.1);
-        let p5 = step_reduce_row(a, b, a_valid, b_valid, flags, base + 5, p4.0, p4.1);
-        let p6 = step_reduce_row(a, b, a_valid, b_valid, flags, base + 6, p5.0, p5.1);
-        step_reduce_row(a, b, a_valid, b_valid, flags, base + 7, p6.0, p6.1)
+        let mul_ovf = rattle_simd_lib::v_mul_i64_checked(&mut prods, &a8, &b8, ab);
+        let p0 = step_reduce_prod(a_valid, b_valid, flags, base, acc_in, ovf_in, prods[0], (mul_ovf & 1u8) != 0);
+        let p1 = step_reduce_prod(a_valid, b_valid, flags, base + 1, p0.0, p0.1, prods[1], (mul_ovf & 2u8) != 0);
+        let p2 = step_reduce_prod(a_valid, b_valid, flags, base + 2, p1.0, p1.1, prods[2], (mul_ovf & 4u8) != 0);
+        let p3 = step_reduce_prod(a_valid, b_valid, flags, base + 3, p2.0, p2.1, prods[3], (mul_ovf & 8u8) != 0);
+        let p4 = step_reduce_prod(a_valid, b_valid, flags, base + 4, p3.0, p3.1, prods[4], (mul_ovf & 16u8) != 0);
+        let p5 = step_reduce_prod(a_valid, b_valid, flags, base + 5, p4.0, p4.1, prods[5], (mul_ovf & 32u8) != 0);
+        let p6 = step_reduce_prod(a_valid, b_valid, flags, base + 6, p5.0, p5.1, prods[6], (mul_ovf & 64u8) != 0);
+        step_reduce_prod(a_valid, b_valid, flags, base + 7, p6.0, p6.1, prods[7], (mul_ovf & 128u8) != 0)
     }
 }
 """

@@ -21,6 +21,16 @@ def test_lock_covers_every_declared_artifact() -> None:
     assert set(lock.files) == set(LOCKED_RELPATHS)
     actual = compute_file_hashes()
     assert actual == dict(lock.files)
+    for rel in (
+        "verifier/proofs.py",
+        "candidates/contracts.py",
+        "bench/oracle.py",
+        "filtered_affine/invariants.antt",
+        "masked_reduction/invariants.antt",
+        "filtered_affine/contract.txt",
+        "masked_reduction/contract.txt",
+    ):
+        assert rel in lock.files
 
 
 def test_verify_spec_integrity_ok() -> None:

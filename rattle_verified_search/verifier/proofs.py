@@ -3,6 +3,11 @@
 Every proof is checked by `rattle theorem` against the IMMUTABLE locked
 `specs.antt` and locked `requires`/`ensures` contract. Zero `axiom`, `admit`,
 `sorry`, `postulate`, `unsafe`, or `--unproved`.
+
+This file is itself SpecLock-hashed (see `spec/spec_lock.json`) so a drifted
+proof template cannot silently retarget the wall. The live gate always reads
+the locked `spec/*/invariants.antt` via `instantiate_invariants` before
+overlaying candidate-specific extra loops from this module.
 """
 
 from __future__ import annotations

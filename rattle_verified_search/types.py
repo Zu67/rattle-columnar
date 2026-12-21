@@ -110,6 +110,25 @@ class VerifyResult:
     differential_ok: bool = False
     forbidden_hits: tuple[str, ...] = ()
     simulated: bool = False
+    oracle_parity_ok: bool = False
+    binary_sha256: str | None = None
+    verification_scope: str = ""
+    rattle_verified: bool = False
+
+    def report_fields(self) -> dict[str, object]:
+        """Per-candidate fields written to the JSON/markdown search report."""
+        return {
+            "candidate_id": self.candidate_id,
+            "accepted": self.accepted,
+            "theorem_ok": self.theorem_ok,
+            "verdict_ok": self.verdict_ok,
+            "oracle_parity_ok": self.oracle_parity_ok,
+            "binary_sha256": self.binary_sha256 or self.executable_sha256,
+            "verification_scope": self.verification_scope,
+            "rattle_verified": self.rattle_verified,
+            "simulated": self.simulated,
+            "reason": self.reason,
+        }
 
 
 @dataclass(frozen=True)

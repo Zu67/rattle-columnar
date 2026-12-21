@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from rattle_verified_search import PACKAGE_ROOT, __version__
+from rattle_verified_search import PACKAGE_ROOT, __version__, default_thread_count
 from rattle_verified_search.bench.oracle import check_acceptance_self_test
 from rattle_verified_search.orchestrator import SearchConfig, run_search
 from rattle_verified_search.plugins.mock_ai import MockAIProvider
@@ -60,6 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-reuse", action="store_true")
     s.add_argument("--with-mock-ai", action="store_true")
     s.add_argument("--spec-root", default=None)
+    s.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="rattle --threads (default: min(4, cpu_count))",
+    )
     return p
 
 
@@ -86,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                 if spec_id not in (FILTERED_AFFINE_ID, MASKED_REDUCTION_ID):
                     print(f"unknown spec {spec_id}", file=sys.stderr)
                     return 2
+                threads = args.threads if args.threads is not None else default_thread_count()
                 out = run_search(
                     SearchConfig(
                         spec_id=spec_id,
@@ -98,33 +105,56 @@ def main(argv: list[str] | None = None) -> int:
                         plugins=plugins,
                         spec_root=args.spec_root,
                         run_reuse=not args.no_reuse,
+                        threads=threads,
                     )
                 )
                 winner = out.report.winner.candidate_id if out.report.winner else None
-                reports.append(
-                    {
-                        "spec_id": spec_id,
-                        "mode": out.report.mode.value,
-                        "provenance": out.report.provenance,
-                        "simulated": out.report.simulated,
-                        "accepted": [v.candidate_id for v in out.report.verified],
-                        "rejected": [v.candidate_id for v in out.report.rejected],
-                        "negative_controls_rejected": list(out.report.negative_controls_rejected),
-                        "winner": winner,
-                        "plugin_admitted": list(out.plugin_admitted),
-                        "plugin_rejected": list(out.plugin_rejected),
-                        "reuse": [
-                            {
-                                "cache_hit": r.cache_hit,
-                                "key": r.cache_key,
-                                "id": r.reused_candidate_id,
-                                "parity_ok": r.parity_ok,
-                                "speedup_vs_scalar": r.speedup_vs_scalar,
-                            }
-                            for r in out.reuse
-                        ],
-                    }
-                )
+                all_results = list(out.report.verified) + list(out.report.rejected)
+                per_candidate = [v.report_fields() for v in all_results]
+                payload = {
+                    "spec_id": spec_id,
+                    "mode": out.report.mode.value,
+                    "provenance": out.report.provenance,
+                    "simulated": out.report.simulated,
+                    "accepted": [v.candidate_id for v in out.report.verified],
+                    "rejected": [v.candidate_id for v in out.report.rejected],
+                    "negative_controls_rejected": list(out.report.negative_controls_rejected),
+                    "winner": winner,
+                    "plugin_admitted": list(out.plugin_admitted),
+                    "plugin_rejected": list(out.plugin_rejected),
+                    "candidates": per_candidate,
+                    "reuse": [
+                        {
+                            "cache_hit": r.cache_hit,
+                            "key": r.cache_key,
+                            "id": r.reused_candidate_id,
+                            "parity_ok": r.parity_ok,
+                            "speedup_vs_scalar": r.speedup_vs_scalar,
+                        }
+                        for r in out.reuse
+                    ],
+                }
+                reports.append(payload)
+                md_path = Path(args.work_dir) / spec_id / "report.md"
+                md_path.parent.mkdir(parents=True, exist_ok=True)
+                lines = [
+                    f"# Track 4 search report — `{spec_id}`",
+                    "",
+                    f"- mode: `{out.report.mode.value}`",
+                    f"- provenance: `{out.report.provenance}`",
+                    f"- simulated: `{out.report.simulated}`",
+                    f"- winner: `{winner}`",
+                    "",
+                    "| candidate | accepted | theorem_ok | verdict_ok | oracle_parity_ok | verification_scope | binary_sha256 |",
+                    "|---|---|---|---|---|---|---|",
+                ]
+                for v in all_results:
+                    sha = v.binary_sha256 or v.executable_sha256 or ""
+                    lines.append(
+                        f"| `{v.candidate_id}` | {v.accepted} | {v.theorem_ok} | "
+                        f"{v.verdict_ok} | {v.oracle_parity_ok} | `{v.verification_scope}` | `{sha}` |"
+                    )
+                md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             print(json.dumps(reports, indent=2))
             return 0
         return 2
