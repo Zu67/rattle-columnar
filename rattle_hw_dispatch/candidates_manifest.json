@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kernel": "filter_project_reduce_i64",
   "spec_path": "rattle_hw_dispatch/candidates/specs/Lib.antt",
-  "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+  "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
   "tcb": [
     "Python dispatcher (rattle_hw_dispatch/dispatcher.py)",
     "Native CPUID+XGETBV probe (rattle_hw_dispatch/cpuid_probe.c)",
@@ -11,13 +11,13 @@
     "Host rattle binary (only when verification_status=verified)"
   ],
   "artifact_sha256": {
-    "rattle_hw_dispatch/candidates/specs/Lib.antt": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
-    "rattle_hw_dispatch/candidates/proofs/Lib.antt": "44e76969ed13ab0e23fa14a9af76a7004ca26abb1b7ebb5d2270b94e65158e00",
-    "rattle_hw_dispatch/candidates/proofs/Invariants.antt": "cfad4baf5f742521646464c2215ad90c120bc37013018e56d15240c8cc66dc7d",
-    "rattle_hw_dispatch/candidates/proofs/PredTileAvx2.antt": "1a4fbca449f888ab4edb2549438335677d060ecb62a6af833286d6c2d1aa0b6d",
-    "rattle_hw_dispatch/candidates/proofs/PredTileAvx512.antt": "ee31cf00637af1d4b8db8cbafc98dd5a1e2f2424bcec9cade7c8df7d54978711",
-    "rattle_hw_dispatch/candidates/src/lib.rt": "ddb92ec6f1dd2550bf03c6af1e9515f70647361cee0766f9d91befd5f510f7c6",
-    "rattle_hw_dispatch/candidates/harness/src/main.rt": "7108262c64f542b1a1775989fbc2573fa64423aa3c74357ed75e00091780e870"
+    "rattle_hw_dispatch/candidates/specs/Lib.antt": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
+    "rattle_hw_dispatch/candidates/proofs/Lib.antt": "3783f920c707073cce3e2255e7ad909143a0e070c7efb901e35252b251e7fd89",
+    "rattle_hw_dispatch/candidates/proofs/Invariants.antt": "ded85aa8cfca2aebe1d0b46f58511bdec923d403056a488ffdb189a799f50b6e",
+    "rattle_hw_dispatch/candidates/proofs/PredTileAvx2.antt": "28e7556ba184fe3261615cbbebc5fd4b714560f3f52a318210c32d2087179992",
+    "rattle_hw_dispatch/candidates/proofs/PredTileAvx512.antt": "8f93618e0de482ae0b6967aeb1f76580cd83020cc1bd1cc9fea3954d318e1902",
+    "rattle_hw_dispatch/candidates/src/lib.rt": "cb402f4472be6df2aad3cb66c4d3cbeb82400b4303aa8ba04639ba7110cf4295",
+    "rattle_hw_dispatch/candidates/harness/src/main.rt": "64fe75f7edaf25f741c26480fee726a9ea9882d6c6ce11e65d29185bc6f89d7e"
   },
   "candidates": [
     {
@@ -31,7 +31,7 @@
       "branchless": false,
       "bounds_check_eliminated": false,
       "null_check_eliminated": false,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/scalar_ref.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -41,7 +41,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "scalar_ref",
       "notes": "Readable scalar reference with per-row bounds/null checks.",
       "c_kernel_status": "unverified_c_baseline"
@@ -57,7 +57,7 @@
       "branchless": false,
       "bounds_check_eliminated": false,
       "null_check_eliminated": false,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/bounds_elim.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -67,7 +67,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "scalar_bounds_checked",
       "notes": "Runtime pointer/length/bitmap checks every call and row.",
       "c_kernel_status": "unverified_c_baseline"
@@ -83,7 +83,7 @@
       "branchless": false,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/bounds_elim.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -93,7 +93,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "scalar_bounds_elim",
       "notes": "Requires-proven lengths; no per-row bounds or null re-checks.",
       "c_kernel_status": "unverified_c_baseline"
@@ -109,7 +109,7 @@
       "branchless": true,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/branchless.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -119,7 +119,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "branchless",
       "notes": "Bitmask / CMOV arithmetic; zero data-dependent inner-loop branches.",
       "c_kernel_status": "unverified_c_baseline"
@@ -135,7 +135,7 @@
       "branchless": true,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/fused_unroll.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -145,7 +145,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "fused_unroll2",
       "notes": "2x unrolled single-pass fused filter+project+reduce.",
       "c_kernel_status": "unverified_c_baseline"
@@ -161,7 +161,7 @@
       "branchless": true,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/fused_unroll.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -171,7 +171,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "fused_unroll4",
       "notes": "4x unrolled single-pass fused filter+project+reduce.",
       "c_kernel_status": "unverified_c_baseline"
@@ -187,7 +187,7 @@
       "branchless": false,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/aligned_tiled.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -197,7 +197,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "aligned_tiled",
       "notes": "64-byte aligned L1-resident 512-row tiles with prefetch.",
       "c_kernel_status": "unverified_c_baseline"
@@ -213,7 +213,7 @@
       "branchless": false,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/aligned_tiled.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -223,7 +223,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "unaligned_untiled",
       "notes": "Unaligned pointers, no tiling/prefetch (alignment contrast).",
       "c_kernel_status": "unverified_c_baseline"
@@ -241,7 +241,7 @@
       "branchless": true,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/avx2.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -252,7 +252,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "avx2",
       "notes": "Pure VEX AVX2 4\u00d7i64 vmovdqu/vpand/vpcmpgtq + vmovmskpd + ctz compact.",
       "c_kernel_status": "unverified_c_baseline"
@@ -262,7 +262,8 @@
       "kernel": "filter_project_reduce_i64",
       "target_isa": "avx512f",
       "required_cpuid_flags": [
-        "avx512f"
+        "avx512f",
+        "avx512bw"
       ],
       "alignment_bytes": 64,
       "unroll_factor": 1,
@@ -270,7 +271,7 @@
       "branchless": true,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/avx512.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -281,9 +282,9 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "avx512f",
-      "notes": "AVX-512F 8\u00d7i64 kmovw/kandw + vpcompressq; no VL/BW/DQ requirement.",
+      "notes": "Proved Rattle AVX-512 tile uses kandq/kmovq (the only k-mask ops this Rattle release models), which are AVX-512BW, so avx512f + avx512bw are required. The C hw_avx512f baseline uses kmovw (AVX-512F only).",
       "c_kernel_status": "unverified_c_baseline"
     },
     {
@@ -302,7 +303,7 @@
       "branchless": true,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/avx512.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -313,7 +314,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "avx512vl_bw_dq",
       "notes": "Same kernel compiled with -mavx512vl -mavx512bw -mavx512dq.",
       "c_kernel_status": "unverified_c_baseline"
@@ -335,7 +336,7 @@
       "branchless": true,
       "bounds_check_eliminated": true,
       "null_check_eliminated": true,
-      "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+      "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
       "source_paths": [
         "rattle_hw_dispatch/candidates/avx512.rt",
         "rattle_hw_dispatch/candidates/specs/Lib.antt"
@@ -346,7 +347,7 @@
         "rattle_hw_dispatch/candidates/proofs/Lib.antt",
         "rattle_hw_dispatch/candidates/proofs/Invariants.antt"
       ],
-      "verification_status": "pending_host_rattle",
+      "verification_status": "verified",
       "c_symbol": "avx512_vbmi2",
       "notes": "Matches Rattle processor x86-64-v4+vbmi2+vnni+vpopcntdq.",
       "c_kernel_status": "unverified_c_baseline"

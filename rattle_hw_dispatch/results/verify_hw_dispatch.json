@@ -1,7 +1,7 @@
 {
   "vm": {
-    "platform": "Linux-6.12.120+-x86_64-with-glibc2.39",
-    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "platform": "Linux-6.12.115+-x86_64-with-glibc2.41",
+    "python": "3.13.5 (main, Aug 10 2026, 12:06:59) [GCC 14.2.0]",
     "cpu": {
       "arch": "x86_64",
       "vendor": "GenuineIntel",
@@ -29,9 +29,9 @@
       "signature": "x86_64:GenuineIntel:f6mcfs2:l1=48:l2=2048:l3=327680:avx2,avx512_vbmi2,avx512bw,avx512dq,avx512f,avx512vl,bmi2,popcnt,sse4_2"
     }
   },
-  "spec_sha256": "74f2e30fab38d957180ab9fea9f8bc7a11e2cf53647053d5f213907b4aff8d5e",
+  "spec_sha256": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
   "trust_audit": {
-    "files": 21,
+    "files": 23,
     "hits": 0
   },
   "tcb": [
@@ -53,7 +53,7 @@
   },
   "objdump_isa_audit": {
     "gcc": {
-      "path": "/workspace/rattle_hw_dispatch/candidates/libkernels_gcc.so",
+      "path": "/workspace/rattle-columnar-track3/rattle_hw_dispatch/candidates/libkernels_gcc.so",
       "checked": [
         "hw_scalar_ref",
         "hw_scalar_bounds_checked",
@@ -75,7 +75,7 @@
       "ok": true
     },
     "clang": {
-      "path": "/workspace/rattle_hw_dispatch/candidates/libkernels_clang.so",
+      "path": "/workspace/rattle-columnar-track3/rattle_hw_dispatch/candidates/libkernels_clang.so",
       "checked": [
         "hw_scalar_ref",
         "hw_scalar_bounds_checked",
@@ -98,13 +98,36 @@
     }
   },
   "rattle": {
-    "status": "pending_host_rattle",
-    "reason": "rattle binary not found on this VM (PATH, RATTLE_BIN, or /workspace/rattle-eval/...)",
-    "host_box_commands": [
-      "python3 rattle_hw_dispatch/verify_hw_dispatch.py --rattle-only",
-      "rattle theorem  # invoked via phase2/rattle_driver.py verify_library",
-      "rattle verdict -O3 --processor x86-64-v4+vbmi2+vnni+vpopcntdq"
-    ]
+    "status": "verified",
+    "rattle_bin": "/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle",
+    "theorem_seconds": 11.845239639282227,
+    "verdict_seconds": 5.2194297313690186,
+    "library_timings": {
+      "interface_s": 0.00845591799588874,
+      "bodies_s": 0.04229910999129061,
+      "contracts_s": 1.041156866995152,
+      "theorem_s": 9.955533947009826,
+      "typing_s": 0.796729128996958,
+      "total_s": 11.844174970989116
+    },
+    "harness_timings": {
+      "interface_s": 0.012512312998296693,
+      "bodies_s": 0.009955045999959111,
+      "theorem_s": 2.1956882850063266,
+      "verdict_s": 3.000093511000159,
+      "total_s": 5.218249155004742
+    },
+    "harness_exit": 0,
+    "binary": "/tmp/hw_dispatch_rattle_3zavpiix/harness/harness",
+    "artifact_sha256": {
+      "rattle_hw_dispatch/candidates/specs/Lib.antt": "aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69",
+      "rattle_hw_dispatch/candidates/proofs/Lib.antt": "3783f920c707073cce3e2255e7ad909143a0e070c7efb901e35252b251e7fd89",
+      "rattle_hw_dispatch/candidates/proofs/Invariants.antt": "ded85aa8cfca2aebe1d0b46f58511bdec923d403056a488ffdb189a799f50b6e",
+      "rattle_hw_dispatch/candidates/proofs/PredTileAvx2.antt": "28e7556ba184fe3261615cbbebc5fd4b714560f3f52a318210c32d2087179992",
+      "rattle_hw_dispatch/candidates/proofs/PredTileAvx512.antt": "8f93618e0de482ae0b6967aeb1f76580cd83020cc1bd1cc9fea3954d318e1902",
+      "rattle_hw_dispatch/candidates/src/lib.rt": "cb402f4472be6df2aad3cb66c4d3cbeb82400b4303aa8ba04639ba7110cf4295",
+      "/tmp/hw_dispatch_rattle_3zavpiix/harness/harness": "cc3a4fc41f7884ca58d413d7b36d8a63322a6d3d9fdc7cad2d1c67e4a79cb086"
+    }
   },
   "c_parity": [
     {

@@ -1,5 +1,5 @@
 //! Candidate `fpr_i64.avx2`: signed AVX2 4×i64 predicate tile + compact + reduce.
-//! Pure VEX AVX2 (`vmovdqu` / `vpand` / `vpcmpgtq` / `vmovmskpd`); zero EVEX.
+//! Pure VEX AVX2 (`vmovdqu` / `vpandq` / `vpcmpgtq` / `vmovmskpd`); zero EVEX.
 //! Crate entries: `avx2_pred_tile`, `fused_avx2`.
 #![never_panics]
 
@@ -10,7 +10,7 @@ ghost {
   from RattleAssembly.Mnemonics use
     add, and, byte, cmp, imm, inc, indexed, jb, label, machine_code,
     mov, movzx, or, r10, r10d, r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, shl,
-    vmovdqu, vmovmskpd, vmovq, vpand, vpbroadcastq, vpcmpgtq, vzeroupper,
+    vmovdqu, vmovmskpd, vmovq, vpandq, vpbroadcastq, vpcmpgtq, vzeroupper,
     xmm6, xmm7, ymm0, ymm1, ymm2, ymm3, ymm6, ymm7
 };
 
@@ -59,13 +59,13 @@ asm fn avx2_pred_tile(
             vmovdqu ymm1 (indexed rdx r8 8 0),
             vpcmpgtq ymm0 ymm0 ymm6,
             vpcmpgtq ymm1 ymm7 ymm1,
-            vpand ymm0 ymm0 ymm1,
+            vpandq ymm0 ymm0 ymm1,
             vmovmskpd r9d ymm0,
             vmovdqu ymm2 (indexed rsi r8 8 32),
             vmovdqu ymm3 (indexed rdx r8 8 32),
             vpcmpgtq ymm2 ymm2 ymm6,
             vpcmpgtq ymm3 ymm7 ymm3,
-            vpand ymm2 ymm2 ymm3,
+            vpandq ymm2 ymm2 ymm3,
             vmovmskpd r10d ymm2,
             shl r10 4,
             or r9 r10,

@@ -72,7 +72,7 @@ def _all(h: str):
     return [
         _cand("fpr_i64.scalar_ref", "scalar", (), spec=h, symbol="scalar_ref"),
         _cand("fpr_i64.avx2", "avx2", ("avx2",), spec=h, symbol="avx2"),
-        _cand("fpr_i64.avx512f", "avx512f", ("avx512f",), spec=h, symbol="avx512f"),
+        _cand("fpr_i64.avx512f", "avx512f", ("avx512f", "avx512bw"), spec=h, symbol="avx512f"),
         _cand(
             "fpr_i64.avx512vl_bw_dq",
             "avx512vl_bw_dq",
@@ -179,7 +179,8 @@ def test_cpu_avx512f_only_excludes_vl_and_vbmi2(spec_env):
     _, h = spec_env
     allc = _all(h)
     d = _disp(allc, CPU_AVX512F, spec_env, runners={c.candidate_id: _golden_runner for c in allc})
-    assert _ids(d) == ["fpr_i64.scalar_ref", "fpr_i64.avx2", "fpr_i64.avx512f"]
+    # fpr_i64.avx512f also needs avx512bw: the proved Rattle tile uses BW kandq/kmovq.
+    assert _ids(d) == ["fpr_i64.scalar_ref", "fpr_i64.avx2"]
     with pytest.raises(IsaIneligible):
         d.check_candidate(allc[3])
     with pytest.raises(IsaIneligible):

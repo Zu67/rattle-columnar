@@ -18,9 +18,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 12709.0,
-      "ns_per_row": 3.102783,
-      "gb_per_s": 7.7753,
+      "median_ns": 6894.0,
+      "ns_per_row": 1.683105,
+      "gb_per_s": 14.3336,
       "parity_ok": true
     },
     {
@@ -29,9 +29,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 5486.0,
-      "ns_per_row": 1.339355,
-      "gb_per_s": 18.0124,
+      "median_ns": 5000.0,
+      "ns_per_row": 1.220703,
+      "gb_per_s": 19.7632,
       "parity_ok": true
     },
     {
@@ -40,9 +40,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 6209.0,
-      "ns_per_row": 1.515869,
-      "gb_per_s": 15.915,
+      "median_ns": 5546.0,
+      "ns_per_row": 1.354004,
+      "gb_per_s": 17.8175,
       "parity_ok": true
     },
     {
@@ -51,9 +51,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 5866.0,
-      "ns_per_row": 1.432129,
-      "gb_per_s": 16.8456,
+      "median_ns": 5839.0,
+      "ns_per_row": 1.425537,
+      "gb_per_s": 16.9234,
       "parity_ok": true
     },
     {
@@ -62,9 +62,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 5863.0,
-      "ns_per_row": 1.431396,
-      "gb_per_s": 16.8542,
+      "median_ns": 5837.0,
+      "ns_per_row": 1.425049,
+      "gb_per_s": 16.9292,
       "parity_ok": true
     },
     {
@@ -73,9 +73,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 10693.0,
-      "ns_per_row": 2.610596,
-      "gb_per_s": 9.2412,
+      "median_ns": 10738.0,
+      "ns_per_row": 2.621582,
+      "gb_per_s": 9.2025,
       "parity_ok": true
     },
     {
@@ -84,9 +84,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 6975.0,
-      "ns_per_row": 1.702881,
-      "gb_per_s": 14.1672,
+      "median_ns": 8700.0,
+      "ns_per_row": 2.124023,
+      "gb_per_s": 11.3582,
       "parity_ok": true
     },
     {
@@ -95,9 +95,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 10263.0,
-      "ns_per_row": 2.505615,
-      "gb_per_s": 9.6284,
+      "median_ns": 5061.0,
+      "ns_per_row": 1.235596,
+      "gb_per_s": 19.525,
       "parity_ok": true
     },
     {
@@ -106,9 +106,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 948.0,
-      "ns_per_row": 0.231445,
-      "gb_per_s": 104.2363,
+      "median_ns": 943.0,
+      "ns_per_row": 0.230225,
+      "gb_per_s": 104.789,
       "parity_ok": true
     },
     {
@@ -117,9 +117,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 701.0,
-      "ns_per_row": 0.171143,
-      "gb_per_s": 140.9643,
+      "median_ns": 745.0,
+      "ns_per_row": 0.181885,
+      "gb_per_s": 132.6389,
       "parity_ok": true
     },
     {
@@ -128,9 +128,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 739.0,
-      "ns_per_row": 0.18042,
-      "gb_per_s": 133.7158,
+      "median_ns": 750.0,
+      "ns_per_row": 0.183105,
+      "gb_per_s": 131.7547,
       "parity_ok": true
     },
     {
@@ -139,9 +139,9 @@
       "selectivity_target": 0.01,
       "written": 44,
       "reduce_sum": 107792,
-      "median_ns": 660.0,
-      "ns_per_row": 0.161133,
-      "gb_per_s": 149.7212,
+      "median_ns": 747.0,
+      "ns_per_row": 0.182373,
+      "gb_per_s": 132.2838,
       "parity_ok": true
     },
     {
@@ -150,9 +150,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 10304.0,
-      "ns_per_row": 2.515625,
-      "gb_per_s": 9.5901,
+      "median_ns": 5827.0,
+      "ns_per_row": 1.422607,
+      "gb_per_s": 16.9583,
       "parity_ok": true
     },
     {
@@ -161,9 +161,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 5040.0,
-      "ns_per_row": 1.230469,
-      "gb_per_s": 19.6063,
+      "median_ns": 5134.0,
+      "ns_per_row": 1.253418,
+      "gb_per_s": 19.2474,
       "parity_ok": true
     },
     {
@@ -172,9 +172,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 6249.0,
-      "ns_per_row": 1.525635,
-      "gb_per_s": 15.8131,
+      "median_ns": 6003.0,
+      "ns_per_row": 1.465576,
+      "gb_per_s": 16.4611,
       "parity_ok": true
     },
     {
@@ -183,9 +183,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 5859.0,
-      "ns_per_row": 1.43042,
-      "gb_per_s": 16.8657,
+      "median_ns": 5844.0,
+      "ns_per_row": 1.426758,
+      "gb_per_s": 16.909,
       "parity_ok": true
     },
     {
@@ -194,9 +194,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 5859.0,
-      "ns_per_row": 1.43042,
-      "gb_per_s": 16.8657,
+      "median_ns": 5838.0,
+      "ns_per_row": 1.425293,
+      "gb_per_s": 16.9263,
       "parity_ok": true
     },
     {
@@ -205,9 +205,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 10922.0,
-      "ns_per_row": 2.666504,
-      "gb_per_s": 9.0474,
+      "median_ns": 10975.0,
+      "ns_per_row": 2.679443,
+      "gb_per_s": 9.0037,
       "parity_ok": true
     },
     {
@@ -216,9 +216,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 10536.0,
-      "ns_per_row": 2.572266,
-      "gb_per_s": 9.3789,
+      "median_ns": 5424.0,
+      "ns_per_row": 1.324219,
+      "gb_per_s": 18.2183,
       "parity_ok": true
     },
     {
@@ -227,9 +227,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 5991.0,
-      "ns_per_row": 1.462646,
-      "gb_per_s": 16.4941,
+      "median_ns": 5055.0,
+      "ns_per_row": 1.234131,
+      "gb_per_s": 19.5482,
       "parity_ok": true
     },
     {
@@ -238,9 +238,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 1393.0,
-      "ns_per_row": 0.340088,
-      "gb_per_s": 70.9375,
+      "median_ns": 1381.0,
+      "ns_per_row": 0.337158,
+      "gb_per_s": 71.5539,
       "parity_ok": true
     },
     {
@@ -249,9 +249,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 1271.0,
-      "ns_per_row": 0.310303,
-      "gb_per_s": 77.7467,
+      "median_ns": 1260.0,
+      "ns_per_row": 0.307617,
+      "gb_per_s": 78.4254,
       "parity_ok": true
     },
     {
@@ -260,9 +260,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 1267.0,
-      "ns_per_row": 0.309326,
-      "gb_per_s": 77.9921,
+      "median_ns": 1459.0,
+      "ns_per_row": 0.356201,
+      "gb_per_s": 67.7286,
       "parity_ok": true
     },
     {
@@ -271,9 +271,9 @@
       "selectivity_target": 0.125,
       "written": 484,
       "reduce_sum": 1108536,
-      "median_ns": 1268.0,
-      "ns_per_row": 0.30957,
-      "gb_per_s": 77.9306,
+      "median_ns": 1243.0,
+      "ns_per_row": 0.303467,
+      "gb_per_s": 79.498,
       "parity_ok": true
     },
     {
@@ -282,9 +282,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 4294.0,
-      "ns_per_row": 1.04834,
-      "gb_per_s": 23.0126,
+      "median_ns": 4070.0,
+      "ns_per_row": 0.993652,
+      "gb_per_s": 24.2791,
       "parity_ok": true
     },
     {
@@ -293,9 +293,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 5521.0,
-      "ns_per_row": 1.3479,
-      "gb_per_s": 17.8982,
+      "median_ns": 5551.0,
+      "ns_per_row": 1.355225,
+      "gb_per_s": 17.8015,
       "parity_ok": true
     },
     {
@@ -304,24 +304,13 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 4402.0,
-      "ns_per_row": 1.074707,
-      "gb_per_s": 22.448,
+      "median_ns": 4745.0,
+      "ns_per_row": 1.158447,
+      "gb_per_s": 20.8253,
       "parity_ok": true
     },
     {
       "kernel": "branchless",
-      "n": 4096,
-      "selectivity_target": 0.5,
-      "written": 2076,
-      "reduce_sum": 4778936,
-      "median_ns": 5873.0,
-      "ns_per_row": 1.433838,
-      "gb_per_s": 16.8255,
-      "parity_ok": true
-    },
-    {
-      "kernel": "fused_unroll2",
       "n": 4096,
       "selectivity_target": 0.5,
       "written": 2076,
@@ -332,14 +321,25 @@
       "parity_ok": true
     },
     {
+      "kernel": "fused_unroll2",
+      "n": 4096,
+      "selectivity_target": 0.5,
+      "written": 2076,
+      "reduce_sum": 4778936,
+      "median_ns": 5839.0,
+      "ns_per_row": 1.425537,
+      "gb_per_s": 16.9234,
+      "parity_ok": true
+    },
+    {
       "kernel": "fused_unroll4",
       "n": 4096,
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 11097.0,
-      "ns_per_row": 2.709229,
-      "gb_per_s": 8.9047,
+      "median_ns": 11191.0,
+      "ns_per_row": 2.732178,
+      "gb_per_s": 8.83,
       "parity_ok": true
     },
     {
@@ -348,9 +348,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 5285.0,
-      "ns_per_row": 1.290283,
-      "gb_per_s": 18.6974,
+      "median_ns": 4375.0,
+      "ns_per_row": 1.068115,
+      "gb_per_s": 22.5865,
       "parity_ok": true
     },
     {
@@ -359,9 +359,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 4157.0,
-      "ns_per_row": 1.014893,
-      "gb_per_s": 23.771,
+      "median_ns": 4688.0,
+      "ns_per_row": 1.144531,
+      "gb_per_s": 21.0785,
       "parity_ok": true
     },
     {
@@ -370,9 +370,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 2772.0,
-      "ns_per_row": 0.676758,
-      "gb_per_s": 35.6479,
+      "median_ns": 2777.0,
+      "ns_per_row": 0.677979,
+      "gb_per_s": 35.5837,
       "parity_ok": true
     },
     {
@@ -381,9 +381,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 1690.0,
-      "ns_per_row": 0.412598,
-      "gb_per_s": 58.471,
+      "median_ns": 1636.0,
+      "ns_per_row": 0.399414,
+      "gb_per_s": 60.401,
       "parity_ok": true
     },
     {
@@ -392,9 +392,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 1688.0,
-      "ns_per_row": 0.412109,
-      "gb_per_s": 58.5403,
+      "median_ns": 1648.0,
+      "ns_per_row": 0.402344,
+      "gb_per_s": 59.9612,
       "parity_ok": true
     },
     {
@@ -403,9 +403,9 @@
       "selectivity_target": 0.5,
       "written": 2076,
       "reduce_sum": 4778936,
-      "median_ns": 1678.0,
-      "ns_per_row": 0.409668,
-      "gb_per_s": 58.8892,
+      "median_ns": 1631.0,
+      "ns_per_row": 0.398193,
+      "gb_per_s": 60.5861,
       "parity_ok": true
     },
     {
@@ -414,9 +414,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 4347.0,
-      "ns_per_row": 1.061279,
-      "gb_per_s": 22.732,
+      "median_ns": 4306.0,
+      "ns_per_row": 1.05127,
+      "gb_per_s": 22.9484,
       "parity_ok": true
     },
     {
@@ -425,9 +425,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 5763.0,
-      "ns_per_row": 1.406982,
-      "gb_per_s": 17.1466,
+      "median_ns": 6935.0,
+      "ns_per_row": 1.693115,
+      "gb_per_s": 14.2489,
       "parity_ok": true
     },
     {
@@ -436,9 +436,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 4706.0,
-      "ns_per_row": 1.148926,
-      "gb_per_s": 20.9979,
+      "median_ns": 4336.0,
+      "ns_per_row": 1.058594,
+      "gb_per_s": 22.7897,
       "parity_ok": true
     },
     {
@@ -447,9 +447,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 5853.0,
-      "ns_per_row": 1.428955,
-      "gb_per_s": 16.883,
+      "median_ns": 5847.0,
+      "ns_per_row": 1.42749,
+      "gb_per_s": 16.9003,
       "parity_ok": true
     },
     {
@@ -458,9 +458,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 5825.0,
-      "ns_per_row": 1.422119,
-      "gb_per_s": 16.9641,
+      "median_ns": 5841.0,
+      "ns_per_row": 1.426025,
+      "gb_per_s": 16.9177,
       "parity_ok": true
     },
     {
@@ -469,9 +469,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 11455.0,
-      "ns_per_row": 2.796631,
-      "gb_per_s": 8.6265,
+      "median_ns": 11514.0,
+      "ns_per_row": 2.811035,
+      "gb_per_s": 8.5822,
       "parity_ok": true
     },
     {
@@ -480,9 +480,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 4874.0,
-      "ns_per_row": 1.189941,
-      "gb_per_s": 20.2741,
+      "median_ns": 4479.0,
+      "ns_per_row": 1.093506,
+      "gb_per_s": 22.0621,
       "parity_ok": true
     },
     {
@@ -491,9 +491,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 4559.0,
-      "ns_per_row": 1.113037,
-      "gb_per_s": 21.6749,
+      "median_ns": 4275.0,
+      "ns_per_row": 1.043701,
+      "gb_per_s": 23.1149,
       "parity_ok": true
     },
     {
@@ -502,9 +502,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 4225.0,
-      "ns_per_row": 1.031494,
-      "gb_per_s": 23.3884,
+      "median_ns": 4516.0,
+      "ns_per_row": 1.102539,
+      "gb_per_s": 21.8813,
       "parity_ok": true
     },
     {
@@ -513,9 +513,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 1687.0,
-      "ns_per_row": 0.411865,
-      "gb_per_s": 58.575,
+      "median_ns": 1621.0,
+      "ns_per_row": 0.395752,
+      "gb_per_s": 60.9599,
       "parity_ok": true
     },
     {
@@ -524,9 +524,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 1701.0,
-      "ns_per_row": 0.415283,
-      "gb_per_s": 58.0929,
+      "median_ns": 1641.0,
+      "ns_per_row": 0.400635,
+      "gb_per_s": 60.2169,
       "parity_ok": true
     },
     {
@@ -535,9 +535,9 @@
       "selectivity_target": 0.9,
       "written": 3688,
       "reduce_sum": 8504416,
-      "median_ns": 1693.0,
-      "ns_per_row": 0.41333,
-      "gb_per_s": 58.3674,
+      "median_ns": 1626.0,
+      "ns_per_row": 0.396973,
+      "gb_per_s": 60.7724,
       "parity_ok": true
     },
     {
@@ -546,9 +546,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 71544.0,
-      "ns_per_row": 4.366699,
-      "gb_per_s": 5.5248,
+      "median_ns": 69879.0,
+      "ns_per_row": 4.265076,
+      "gb_per_s": 5.6564,
       "parity_ok": true
     },
     {
@@ -557,9 +557,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 22214.0,
-      "ns_per_row": 1.355835,
-      "gb_per_s": 17.7935,
+      "median_ns": 24201.0,
+      "ns_per_row": 1.477112,
+      "gb_per_s": 16.3325,
       "parity_ok": true
     },
     {
@@ -568,9 +568,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 68474.0,
-      "ns_per_row": 4.179321,
-      "gb_per_s": 5.7725,
+      "median_ns": 79276.0,
+      "ns_per_row": 4.838623,
+      "gb_per_s": 4.9859,
       "parity_ok": true
     },
     {
@@ -579,9 +579,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 23288.0,
-      "ns_per_row": 1.421387,
-      "gb_per_s": 16.9729,
+      "median_ns": 34893.0,
+      "ns_per_row": 2.1297,
+      "gb_per_s": 11.3279,
       "parity_ok": true
     },
     {
@@ -590,9 +590,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 23186.0,
-      "ns_per_row": 1.415161,
-      "gb_per_s": 17.0475,
+      "median_ns": 31733.0,
+      "ns_per_row": 1.936829,
+      "gb_per_s": 12.4559,
       "parity_ok": true
     },
     {
@@ -601,9 +601,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 42657.0,
-      "ns_per_row": 2.603577,
-      "gb_per_s": 9.2661,
+      "median_ns": 48928.0,
+      "ns_per_row": 2.986328,
+      "gb_per_s": 8.0785,
       "parity_ok": true
     },
     {
@@ -612,9 +612,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 76069.0,
-      "ns_per_row": 4.642883,
-      "gb_per_s": 5.1961,
+      "median_ns": 76901.0,
+      "ns_per_row": 4.693665,
+      "gb_per_s": 5.1399,
       "parity_ok": true
     },
     {
@@ -623,9 +623,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 67494.0,
-      "ns_per_row": 4.119507,
-      "gb_per_s": 5.8563,
+      "median_ns": 82449.0,
+      "ns_per_row": 5.032288,
+      "gb_per_s": 4.794,
       "parity_ok": true
     },
     {
@@ -634,9 +634,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 3841.0,
-      "ns_per_row": 0.234436,
-      "gb_per_s": 102.9065,
+      "median_ns": 5956.0,
+      "ns_per_row": 0.363525,
+      "gb_per_s": 66.364,
       "parity_ok": true
     },
     {
@@ -645,9 +645,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 2831.0,
-      "ns_per_row": 0.172791,
-      "gb_per_s": 139.6199,
+      "median_ns": 4074.0,
+      "ns_per_row": 0.248657,
+      "gb_per_s": 97.0211,
       "parity_ok": true
     },
     {
@@ -656,9 +656,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 2722.0,
-      "ns_per_row": 0.166138,
-      "gb_per_s": 145.2109,
+      "median_ns": 4069.0,
+      "ns_per_row": 0.248352,
+      "gb_per_s": 97.1403,
       "parity_ok": true
     },
     {
@@ -667,9 +667,9 @@
       "selectivity_target": 0.01,
       "written": 156,
       "reduce_sum": 369232,
-      "median_ns": 2214.0,
-      "ns_per_row": 0.135132,
-      "gb_per_s": 178.5294,
+      "median_ns": 3909.0,
+      "ns_per_row": 0.238586,
+      "gb_per_s": 101.1164,
       "parity_ok": true
     },
     {
@@ -678,9 +678,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 86283.0,
-      "ns_per_row": 5.266296,
-      "gb_per_s": 4.581,
+      "median_ns": 75572.0,
+      "ns_per_row": 4.612549,
+      "gb_per_s": 5.2303,
       "parity_ok": true
     },
     {
@@ -689,9 +689,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 28709.0,
-      "ns_per_row": 1.752258,
-      "gb_per_s": 13.7679,
+      "median_ns": 33326.0,
+      "ns_per_row": 2.034058,
+      "gb_per_s": 11.8605,
       "parity_ok": true
     },
     {
@@ -700,9 +700,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 66118.0,
-      "ns_per_row": 4.035522,
-      "gb_per_s": 5.9782,
+      "median_ns": 92469.0,
+      "ns_per_row": 5.64386,
+      "gb_per_s": 4.2746,
       "parity_ok": true
     },
     {
@@ -711,9 +711,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 24124.0,
-      "ns_per_row": 1.472412,
-      "gb_per_s": 16.3847,
+      "median_ns": 23271.0,
+      "ns_per_row": 1.420349,
+      "gb_per_s": 16.9853,
       "parity_ok": true
     },
     {
@@ -722,9 +722,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 23299.0,
-      "ns_per_row": 1.422058,
-      "gb_per_s": 16.9648,
+      "median_ns": 23154.0,
+      "ns_per_row": 1.413208,
+      "gb_per_s": 17.0711,
       "parity_ok": true
     },
     {
@@ -733,9 +733,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 43789.0,
-      "ns_per_row": 2.672668,
-      "gb_per_s": 9.0266,
+      "median_ns": 43872.0,
+      "ns_per_row": 2.677734,
+      "gb_per_s": 9.0095,
       "parity_ok": true
     },
     {
@@ -744,9 +744,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 84303.0,
-      "ns_per_row": 5.145447,
-      "gb_per_s": 4.6886,
+      "median_ns": 80101.0,
+      "ns_per_row": 4.888977,
+      "gb_per_s": 4.9346,
       "parity_ok": true
     },
     {
@@ -755,9 +755,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 76193.0,
-      "ns_per_row": 4.650452,
-      "gb_per_s": 5.1877,
+      "median_ns": 68933.0,
+      "ns_per_row": 4.207336,
+      "gb_per_s": 5.734,
       "parity_ok": true
     },
     {
@@ -766,9 +766,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 5576.0,
-      "ns_per_row": 0.340332,
-      "gb_per_s": 70.8867,
+      "median_ns": 5529.0,
+      "ns_per_row": 0.337463,
+      "gb_per_s": 71.4892,
       "parity_ok": true
     },
     {
@@ -777,9 +777,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 4975.0,
-      "ns_per_row": 0.30365,
-      "gb_per_s": 79.4501,
+      "median_ns": 5512.0,
+      "ns_per_row": 0.336426,
+      "gb_per_s": 71.7097,
       "parity_ok": true
     },
     {
@@ -788,9 +788,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 4952.0,
-      "ns_per_row": 0.302246,
-      "gb_per_s": 79.8191,
+      "median_ns": 6336.0,
+      "ns_per_row": 0.386719,
+      "gb_per_s": 62.3838,
       "parity_ok": true
     },
     {
@@ -799,9 +799,9 @@
       "selectivity_target": 0.125,
       "written": 2022,
       "reduce_sum": 4595624,
-      "median_ns": 5116.0,
-      "ns_per_row": 0.312256,
-      "gb_per_s": 77.2604,
+      "median_ns": 5595.0,
+      "ns_per_row": 0.341492,
+      "gb_per_s": 70.6459,
       "parity_ok": true
     },
     {
@@ -810,9 +810,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 65875.0,
-      "ns_per_row": 4.020691,
-      "gb_per_s": 6.0002,
+      "median_ns": 60313.0,
+      "ns_per_row": 3.681213,
+      "gb_per_s": 6.5535,
       "parity_ok": true
     },
     {
@@ -821,9 +821,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 72560.0,
-      "ns_per_row": 4.428711,
-      "gb_per_s": 5.4474,
+      "median_ns": 77284.0,
+      "ns_per_row": 4.717041,
+      "gb_per_s": 5.1144,
       "parity_ok": true
     },
     {
@@ -832,9 +832,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 64427.0,
-      "ns_per_row": 3.932312,
-      "gb_per_s": 6.1351,
+      "median_ns": 74420.0,
+      "ns_per_row": 4.542236,
+      "gb_per_s": 5.3113,
       "parity_ok": true
     },
     {
@@ -843,9 +843,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 23334.0,
-      "ns_per_row": 1.424194,
-      "gb_per_s": 16.9394,
+      "median_ns": 23313.0,
+      "ns_per_row": 1.422913,
+      "gb_per_s": 16.9547,
       "parity_ok": true
     },
     {
@@ -854,9 +854,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 23243.0,
-      "ns_per_row": 1.41864,
-      "gb_per_s": 17.0057,
+      "median_ns": 23298.0,
+      "ns_per_row": 1.421997,
+      "gb_per_s": 16.9656,
       "parity_ok": true
     },
     {
@@ -865,9 +865,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 44490.0,
-      "ns_per_row": 2.715454,
-      "gb_per_s": 8.8843,
+      "median_ns": 44866.0,
+      "ns_per_row": 2.738403,
+      "gb_per_s": 8.8099,
       "parity_ok": true
     },
     {
@@ -876,9 +876,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 69337.0,
-      "ns_per_row": 4.231995,
-      "gb_per_s": 5.7006,
+      "median_ns": 79703.0,
+      "ns_per_row": 4.864685,
+      "gb_per_s": 4.9592,
       "parity_ok": true
     },
     {
@@ -887,9 +887,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 67277.0,
-      "ns_per_row": 4.106262,
-      "gb_per_s": 5.8752,
+      "median_ns": 66353.0,
+      "ns_per_row": 4.049866,
+      "gb_per_s": 5.957,
       "parity_ok": true
     },
     {
@@ -898,9 +898,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 11044.0,
-      "ns_per_row": 0.674072,
-      "gb_per_s": 35.7899,
+      "median_ns": 13935.0,
+      "ns_per_row": 0.850525,
+      "gb_per_s": 28.3648,
       "parity_ok": true
     },
     {
@@ -909,9 +909,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 6490.0,
-      "ns_per_row": 0.396118,
-      "gb_per_s": 60.9035,
+      "median_ns": 6639.0,
+      "ns_per_row": 0.405212,
+      "gb_per_s": 59.5367,
       "parity_ok": true
     },
     {
@@ -920,9 +920,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 6482.0,
-      "ns_per_row": 0.39563,
-      "gb_per_s": 60.9787,
+      "median_ns": 6418.0,
+      "ns_per_row": 0.391724,
+      "gb_per_s": 61.5868,
       "parity_ok": true
     },
     {
@@ -931,9 +931,9 @@
       "selectivity_target": 0.5,
       "written": 8220,
       "reduce_sum": 18982920,
-      "median_ns": 6463.0,
-      "ns_per_row": 0.39447,
-      "gb_per_s": 61.158,
+      "median_ns": 6429.0,
+      "ns_per_row": 0.392395,
+      "gb_per_s": 61.4814,
       "parity_ok": true
     },
     {
@@ -942,9 +942,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 26348.0,
-      "ns_per_row": 1.608154,
-      "gb_per_s": 15.0017,
+      "median_ns": 21914.0,
+      "ns_per_row": 1.337524,
+      "gb_per_s": 18.0371,
       "parity_ok": true
     },
     {
@@ -953,9 +953,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 28055.0,
-      "ns_per_row": 1.712341,
-      "gb_per_s": 14.0889,
+      "median_ns": 29121.0,
+      "ns_per_row": 1.777405,
+      "gb_per_s": 13.5732,
       "parity_ok": true
     },
     {
@@ -964,9 +964,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 18890.0,
-      "ns_per_row": 1.152954,
-      "gb_per_s": 20.9245,
+      "median_ns": 22783.0,
+      "ns_per_row": 1.390564,
+      "gb_per_s": 17.3491,
       "parity_ok": true
     },
     {
@@ -975,9 +975,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 23290.0,
-      "ns_per_row": 1.421509,
-      "gb_per_s": 16.9714,
+      "median_ns": 23244.0,
+      "ns_per_row": 1.418701,
+      "gb_per_s": 17.005,
       "parity_ok": true
     },
     {
@@ -986,9 +986,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 23257.0,
-      "ns_per_row": 1.419495,
-      "gb_per_s": 16.9955,
+      "median_ns": 23205.0,
+      "ns_per_row": 1.416321,
+      "gb_per_s": 17.0336,
       "parity_ok": true
     },
     {
@@ -997,9 +997,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 45526.0,
-      "ns_per_row": 2.778687,
-      "gb_per_s": 8.6822,
+      "median_ns": 45933.0,
+      "ns_per_row": 2.803528,
+      "gb_per_s": 8.6052,
       "parity_ok": true
     },
     {
@@ -1008,9 +1008,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 19510.0,
-      "ns_per_row": 1.190796,
-      "gb_per_s": 20.2596,
+      "median_ns": 26682.0,
+      "ns_per_row": 1.62854,
+      "gb_per_s": 14.8139,
       "parity_ok": true
     },
     {
@@ -1019,9 +1019,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 23614.0,
-      "ns_per_row": 1.441284,
-      "gb_per_s": 16.7385,
+      "median_ns": 18894.0,
+      "ns_per_row": 1.153198,
+      "gb_per_s": 20.9201,
       "parity_ok": true
     },
     {
@@ -1030,9 +1030,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 22354.0,
-      "ns_per_row": 1.36438,
-      "gb_per_s": 17.682,
+      "median_ns": 26428.0,
+      "ns_per_row": 1.613037,
+      "gb_per_s": 14.9563,
       "parity_ok": true
     },
     {
@@ -1041,9 +1041,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 6638.0,
-      "ns_per_row": 0.405151,
-      "gb_per_s": 59.5456,
+      "median_ns": 6491.0,
+      "ns_per_row": 0.396179,
+      "gb_per_s": 60.8942,
       "parity_ok": true
     },
     {
@@ -1052,9 +1052,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 6633.0,
-      "ns_per_row": 0.404846,
-      "gb_per_s": 59.5905,
+      "median_ns": 6260.0,
+      "ns_per_row": 0.38208,
+      "gb_per_s": 63.1412,
       "parity_ok": true
     },
     {
@@ -1063,9 +1063,9 @@
       "selectivity_target": 0.9,
       "written": 14680,
       "reduce_sum": 33867064,
-      "median_ns": 6594.0,
-      "ns_per_row": 0.402466,
-      "gb_per_s": 59.943,
+      "median_ns": 6260.0,
+      "ns_per_row": 0.38208,
+      "gb_per_s": 63.1412,
       "parity_ok": true
     },
     {
@@ -1074,9 +1074,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 306728.0,
-      "ns_per_row": 4.680298,
-      "gb_per_s": 5.1546,
+      "median_ns": 307744.0,
+      "ns_per_row": 4.695801,
+      "gb_per_s": 5.1376,
       "parity_ok": true
     },
     {
@@ -1085,9 +1085,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 126724.0,
-      "ns_per_row": 1.933655,
-      "gb_per_s": 12.4764,
+      "median_ns": 139760.0,
+      "ns_per_row": 2.132568,
+      "gb_per_s": 11.3127,
       "parity_ok": true
     },
     {
@@ -1096,9 +1096,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 302881.0,
-      "ns_per_row": 4.621597,
-      "gb_per_s": 5.2201,
+      "median_ns": 315155.0,
+      "ns_per_row": 4.808884,
+      "gb_per_s": 5.0168,
       "parity_ok": true
     },
     {
@@ -1107,9 +1107,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 93329.0,
-      "ns_per_row": 1.424088,
-      "gb_per_s": 16.9407,
+      "median_ns": 102571.0,
+      "ns_per_row": 1.565109,
+      "gb_per_s": 15.4143,
       "parity_ok": true
     },
     {
@@ -1118,9 +1118,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 93350.0,
-      "ns_per_row": 1.424408,
-      "gb_per_s": 16.9369,
+      "median_ns": 94271.0,
+      "ns_per_row": 1.438461,
+      "gb_per_s": 16.7714,
       "parity_ok": true
     },
     {
@@ -1129,9 +1129,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 170647.0,
-      "ns_per_row": 2.603867,
-      "gb_per_s": 9.2651,
+      "median_ns": 183970.0,
+      "ns_per_row": 2.807159,
+      "gb_per_s": 8.5941,
       "parity_ok": true
     },
     {
@@ -1140,9 +1140,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 305731.0,
-      "ns_per_row": 4.665085,
-      "gb_per_s": 5.1714,
+      "median_ns": 301983.0,
+      "ns_per_row": 4.607895,
+      "gb_per_s": 5.2356,
       "parity_ok": true
     },
     {
@@ -1151,9 +1151,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 305727.0,
-      "ns_per_row": 4.665024,
-      "gb_per_s": 5.1715,
+      "median_ns": 325312.0,
+      "ns_per_row": 4.963867,
+      "gb_per_s": 4.8601,
       "parity_ok": true
     },
     {
@@ -1162,9 +1162,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 17175.0,
-      "ns_per_row": 0.26207,
-      "gb_per_s": 92.0557,
+      "median_ns": 16910.0,
+      "ns_per_row": 0.258026,
+      "gb_per_s": 93.4983,
       "parity_ok": true
     },
     {
@@ -1173,9 +1173,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 12091.0,
-      "ns_per_row": 0.184494,
-      "gb_per_s": 130.763,
+      "median_ns": 12196.0,
+      "ns_per_row": 0.186096,
+      "gb_per_s": 129.6373,
       "parity_ok": true
     },
     {
@@ -1184,9 +1184,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 11461.0,
-      "ns_per_row": 0.174881,
-      "gb_per_s": 137.951,
+      "median_ns": 14234.0,
+      "ns_per_row": 0.217194,
+      "gb_per_s": 111.076,
       "parity_ok": true
     },
     {
@@ -1195,9 +1195,9 @@
       "selectivity_target": 0.01,
       "written": 697,
       "reduce_sum": 1578316,
-      "median_ns": 12705.0,
-      "ns_per_row": 0.193863,
-      "gb_per_s": 124.4436,
+      "median_ns": 12167.0,
+      "ns_per_row": 0.185654,
+      "gb_per_s": 129.9462,
       "parity_ok": true
     },
     {
@@ -1206,9 +1206,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 360413.0,
-      "ns_per_row": 5.499466,
-      "gb_per_s": 4.3868,
+      "median_ns": 353756.0,
+      "ns_per_row": 5.397888,
+      "gb_per_s": 4.4693,
       "parity_ok": true
     },
     {
@@ -1217,9 +1217,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 205600.0,
-      "ns_per_row": 3.137207,
-      "gb_per_s": 7.69,
+      "median_ns": 203271.0,
+      "ns_per_row": 3.101669,
+      "gb_per_s": 7.7781,
       "parity_ok": true
     },
     {
@@ -1228,9 +1228,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 351135.0,
-      "ns_per_row": 5.357895,
-      "gb_per_s": 4.5027,
+      "median_ns": 383999.0,
+      "ns_per_row": 5.85936,
+      "gb_per_s": 4.1173,
       "parity_ok": true
     },
     {
@@ -1239,9 +1239,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 93511.0,
-      "ns_per_row": 1.426865,
-      "gb_per_s": 16.9077,
+      "median_ns": 96269.0,
+      "ns_per_row": 1.468948,
+      "gb_per_s": 16.4233,
       "parity_ok": true
     },
     {
@@ -1250,9 +1250,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 93472.0,
-      "ns_per_row": 1.42627,
-      "gb_per_s": 16.9148,
+      "median_ns": 100852.0,
+      "ns_per_row": 1.538879,
+      "gb_per_s": 15.677,
       "parity_ok": true
     },
     {
@@ -1261,9 +1261,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 174608.0,
-      "ns_per_row": 2.664307,
-      "gb_per_s": 9.0549,
+      "median_ns": 188281.0,
+      "ns_per_row": 2.87294,
+      "gb_per_s": 8.3973,
       "parity_ok": true
     },
     {
@@ -1272,9 +1272,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 360396.0,
-      "ns_per_row": 5.499207,
-      "gb_per_s": 4.387,
+      "median_ns": 370014.0,
+      "ns_per_row": 5.645966,
+      "gb_per_s": 4.273,
       "parity_ok": true
     },
     {
@@ -1283,9 +1283,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 359724.0,
-      "ns_per_row": 5.488953,
-      "gb_per_s": 4.3952,
+      "median_ns": 383069.0,
+      "ns_per_row": 5.845169,
+      "gb_per_s": 4.1273,
       "parity_ok": true
     },
     {
@@ -1294,9 +1294,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 45512.0,
-      "ns_per_row": 0.694458,
-      "gb_per_s": 34.7393,
+      "median_ns": 70248.0,
+      "ns_per_row": 1.071899,
+      "gb_per_s": 22.5068,
       "parity_ok": true
     },
     {
@@ -1305,9 +1305,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 25456.0,
-      "ns_per_row": 0.388428,
-      "gb_per_s": 62.1094,
+      "median_ns": 26071.0,
+      "ns_per_row": 0.397812,
+      "gb_per_s": 60.6442,
       "parity_ok": true
     },
     {
@@ -1316,9 +1316,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 27951.0,
-      "ns_per_row": 0.426498,
-      "gb_per_s": 56.5653,
+      "median_ns": 43291.0,
+      "ns_per_row": 0.660568,
+      "gb_per_s": 36.5216,
       "parity_ok": true
     },
     {
@@ -1327,9 +1327,9 @@
       "selectivity_target": 0.125,
       "written": 8163,
       "reduce_sum": 18701236,
-      "median_ns": 25572.0,
-      "ns_per_row": 0.390198,
-      "gb_per_s": 61.8276,
+      "median_ns": 32335.0,
+      "ns_per_row": 0.493393,
+      "gb_per_s": 48.8961,
       "parity_ok": true
     },
     {
@@ -1338,9 +1338,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 320397.0,
-      "ns_per_row": 4.88887,
-      "gb_per_s": 4.9347,
+      "median_ns": 325834.0,
+      "ns_per_row": 4.971832,
+      "gb_per_s": 4.8523,
       "parity_ok": true
     },
     {
@@ -1349,9 +1349,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 367565.0,
-      "ns_per_row": 5.608597,
-      "gb_per_s": 4.3014,
+      "median_ns": 372043.0,
+      "ns_per_row": 5.676926,
+      "gb_per_s": 4.2497,
       "parity_ok": true
     },
     {
@@ -1360,9 +1360,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 325273.0,
-      "ns_per_row": 4.963272,
-      "gb_per_s": 4.8607,
+      "median_ns": 344814.0,
+      "ns_per_row": 5.261444,
+      "gb_per_s": 4.5852,
       "parity_ok": true
     },
     {
@@ -1371,9 +1371,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 93921.0,
-      "ns_per_row": 1.433121,
-      "gb_per_s": 16.8339,
+      "median_ns": 94546.0,
+      "ns_per_row": 1.442657,
+      "gb_per_s": 16.7226,
       "parity_ok": true
     },
     {
@@ -1382,9 +1382,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 94516.0,
-      "ns_per_row": 1.4422,
-      "gb_per_s": 16.7279,
+      "median_ns": 94005.0,
+      "ns_per_row": 1.434402,
+      "gb_per_s": 16.8189,
       "parity_ok": true
     },
     {
@@ -1393,9 +1393,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 178057.0,
-      "ns_per_row": 2.716934,
-      "gb_per_s": 8.8795,
+      "median_ns": 180031.0,
+      "ns_per_row": 2.747055,
+      "gb_per_s": 8.7821,
       "parity_ok": true
     },
     {
@@ -1404,9 +1404,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 338923.0,
-      "ns_per_row": 5.171555,
-      "gb_per_s": 4.6649,
+      "median_ns": 350610.0,
+      "ns_per_row": 5.349884,
+      "gb_per_s": 4.5094,
       "parity_ok": true
     },
     {
@@ -1415,9 +1415,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 326794.0,
-      "ns_per_row": 4.986481,
-      "gb_per_s": 4.8381,
+      "median_ns": 347544.0,
+      "ns_per_row": 5.303101,
+      "gb_per_s": 4.5492,
       "parity_ok": true
     },
     {
@@ -1426,9 +1426,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 104283.0,
-      "ns_per_row": 1.591232,
-      "gb_per_s": 15.1612,
+      "median_ns": 106720.0,
+      "ns_per_row": 1.628418,
+      "gb_per_s": 14.815,
       "parity_ok": true
     },
     {
@@ -1437,9 +1437,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 30820.0,
-      "ns_per_row": 0.470276,
-      "gb_per_s": 51.2997,
+      "median_ns": 28143.0,
+      "ns_per_row": 0.429428,
+      "gb_per_s": 56.1794,
       "parity_ok": true
     },
     {
@@ -1448,9 +1448,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 30887.0,
-      "ns_per_row": 0.471298,
-      "gb_per_s": 51.1884,
+      "median_ns": 28043.0,
+      "ns_per_row": 0.427902,
+      "gb_per_s": 56.3797,
       "parity_ok": true
     },
     {
@@ -1459,9 +1459,9 @@
       "selectivity_target": 0.5,
       "written": 32648,
       "reduce_sum": 75128216,
-      "median_ns": 30768.0,
-      "ns_per_row": 0.469482,
-      "gb_per_s": 51.3864,
+      "median_ns": 28108.0,
+      "ns_per_row": 0.428894,
+      "gb_per_s": 56.2493,
       "parity_ok": true
     },
     {
@@ -1470,9 +1470,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 125892.0,
-      "ns_per_row": 1.920959,
-      "gb_per_s": 12.5588,
+      "median_ns": 129363.0,
+      "ns_per_row": 1.973923,
+      "gb_per_s": 12.2219,
       "parity_ok": true
     },
     {
@@ -1481,9 +1481,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 145214.0,
-      "ns_per_row": 2.21579,
-      "gb_per_s": 10.8878,
+      "median_ns": 160355.0,
+      "ns_per_row": 2.446823,
+      "gb_per_s": 9.8597,
       "parity_ok": true
     },
     {
@@ -1492,9 +1492,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 177382.0,
-      "ns_per_row": 2.706635,
-      "gb_per_s": 8.9133,
+      "median_ns": 130977.0,
+      "ns_per_row": 1.99855,
+      "gb_per_s": 12.0712,
       "parity_ok": true
     },
     {
@@ -1503,9 +1503,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 183096.0,
-      "ns_per_row": 2.793823,
-      "gb_per_s": 8.6351,
+      "median_ns": 108191.0,
+      "ns_per_row": 1.650864,
+      "gb_per_s": 14.6136,
       "parity_ok": true
     },
     {
@@ -1514,9 +1514,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 190739.0,
-      "ns_per_row": 2.910446,
-      "gb_per_s": 8.2891,
+      "median_ns": 95814.0,
+      "ns_per_row": 1.462006,
+      "gb_per_s": 16.5013,
       "parity_ok": true
     },
     {
@@ -1525,9 +1525,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 184186.0,
-      "ns_per_row": 2.810455,
-      "gb_per_s": 8.584,
+      "median_ns": 195174.0,
+      "ns_per_row": 2.978119,
+      "gb_per_s": 8.1008,
       "parity_ok": true
     },
     {
@@ -1536,9 +1536,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 129661.0,
-      "ns_per_row": 1.97847,
-      "gb_per_s": 12.1938,
+      "median_ns": 130608.0,
+      "ns_per_row": 1.99292,
+      "gb_per_s": 12.1054,
       "parity_ok": true
     },
     {
@@ -1547,9 +1547,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 132590.0,
-      "ns_per_row": 2.023163,
-      "gb_per_s": 11.9244,
+      "median_ns": 129647.0,
+      "ns_per_row": 1.978256,
+      "gb_per_s": 12.1951,
       "parity_ok": true
     },
     {
@@ -1558,9 +1558,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 116236.0,
-      "ns_per_row": 1.773621,
-      "gb_per_s": 13.6021,
+      "median_ns": 116792.0,
+      "ns_per_row": 1.782104,
+      "gb_per_s": 13.5374,
       "parity_ok": true
     },
     {
@@ -1569,9 +1569,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 49475.0,
-      "ns_per_row": 0.754929,
-      "gb_per_s": 31.9567,
+      "median_ns": 34633.0,
+      "ns_per_row": 0.528458,
+      "gb_per_s": 45.6517,
       "parity_ok": true
     },
     {
@@ -1580,9 +1580,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 60849.0,
-      "ns_per_row": 0.928482,
-      "gb_per_s": 25.9833,
+      "median_ns": 34536.0,
+      "ns_per_row": 0.526978,
+      "gb_per_s": 45.7799,
       "parity_ok": true
     },
     {
@@ -1591,9 +1591,9 @@
       "selectivity_target": 0.9,
       "written": 59037,
       "reduce_sum": 135844692,
-      "median_ns": 59090.0,
-      "ns_per_row": 0.901642,
-      "gb_per_s": 26.7567,
+      "median_ns": 40870.0,
+      "ns_per_row": 0.623627,
+      "gb_per_s": 38.685,
       "parity_ok": true
     },
     {
@@ -1602,9 +1602,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 1485793.0,
-      "ns_per_row": 5.66785,
-      "gb_per_s": 4.2565,
+      "median_ns": 1289293.0,
+      "ns_per_row": 4.918262,
+      "gb_per_s": 4.9052,
       "parity_ok": true
     },
     {
@@ -1613,9 +1613,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 626572.0,
-      "ns_per_row": 2.390182,
-      "gb_per_s": 10.0934,
+      "median_ns": 619587.0,
+      "ns_per_row": 2.363537,
+      "gb_per_s": 10.2072,
       "parity_ok": true
     },
     {
@@ -1624,9 +1624,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 1508492.0,
-      "ns_per_row": 5.75444,
-      "gb_per_s": 4.1924,
+      "median_ns": 1356125.0,
+      "ns_per_row": 5.173206,
+      "gb_per_s": 4.6635,
       "parity_ok": true
     },
     {
@@ -1635,9 +1635,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 603890.0,
-      "ns_per_row": 2.303658,
-      "gb_per_s": 10.4725,
+      "median_ns": 624188.0,
+      "ns_per_row": 2.381088,
+      "gb_per_s": 10.1319,
       "parity_ok": true
     },
     {
@@ -1646,9 +1646,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 890411.0,
-      "ns_per_row": 3.396648,
-      "gb_per_s": 7.1026,
+      "median_ns": 620503.0,
+      "ns_per_row": 2.367031,
+      "gb_per_s": 10.1921,
       "parity_ok": true
     },
     {
@@ -1657,9 +1657,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 933460.0,
-      "ns_per_row": 3.560867,
-      "gb_per_s": 6.775,
+      "median_ns": 695202.0,
+      "ns_per_row": 2.651985,
+      "gb_per_s": 9.097,
       "parity_ok": true
     },
     {
@@ -1668,9 +1668,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 1634777.0,
-      "ns_per_row": 6.236179,
-      "gb_per_s": 3.8686,
+      "median_ns": 1267962.0,
+      "ns_per_row": 4.836891,
+      "gb_per_s": 4.9877,
       "parity_ok": true
     },
     {
@@ -1679,9 +1679,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 1615624.0,
-      "ns_per_row": 6.163116,
-      "gb_per_s": 3.9144,
+      "median_ns": 1351446.0,
+      "ns_per_row": 5.155357,
+      "gb_per_s": 4.6796,
       "parity_ok": true
     },
     {
@@ -1690,9 +1690,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 182462.0,
-      "ns_per_row": 0.696037,
-      "gb_per_s": 34.6605,
+      "median_ns": 147858.0,
+      "ns_per_row": 0.564034,
+      "gb_per_s": 42.7723,
       "parity_ok": true
     },
     {
@@ -1701,9 +1701,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 169188.0,
-      "ns_per_row": 0.645401,
-      "gb_per_s": 37.3799,
+      "median_ns": 149792.0,
+      "ns_per_row": 0.571411,
+      "gb_per_s": 42.22,
       "parity_ok": true
     },
     {
@@ -1712,9 +1712,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 163537.0,
-      "ns_per_row": 0.623844,
-      "gb_per_s": 38.6715,
+      "median_ns": 150241.0,
+      "ns_per_row": 0.573124,
+      "gb_per_s": 42.0939,
       "parity_ok": true
     },
     {
@@ -1723,9 +1723,9 @@
       "selectivity_target": 0.01,
       "written": 2584,
       "reduce_sum": 5896120,
-      "median_ns": 167330.0,
-      "ns_per_row": 0.638313,
-      "gb_per_s": 37.7949,
+      "median_ns": 150579.0,
+      "ns_per_row": 0.574413,
+      "gb_per_s": 41.9994,
       "parity_ok": true
     },
     {
@@ -1734,9 +1734,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 1840225.0,
-      "ns_per_row": 7.019901,
-      "gb_per_s": 3.4367,
+      "median_ns": 1486287.0,
+      "ns_per_row": 5.669735,
+      "gb_per_s": 4.255,
       "parity_ok": true
     },
     {
@@ -1745,9 +1745,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 886225.0,
-      "ns_per_row": 3.38068,
-      "gb_per_s": 7.1361,
+      "median_ns": 852948.0,
+      "ns_per_row": 3.253738,
+      "gb_per_s": 7.4145,
       "parity_ok": true
     },
     {
@@ -1756,9 +1756,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 1734472.0,
-      "ns_per_row": 6.616486,
-      "gb_per_s": 3.6462,
+      "median_ns": 1546458.0,
+      "ns_per_row": 5.899269,
+      "gb_per_s": 4.0895,
       "parity_ok": true
     },
     {
@@ -1767,9 +1767,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 375520.0,
-      "ns_per_row": 1.432495,
-      "gb_per_s": 16.8412,
+      "median_ns": 376971.0,
+      "ns_per_row": 1.43803,
+      "gb_per_s": 16.7764,
       "parity_ok": true
     },
     {
@@ -1778,9 +1778,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 715918.0,
-      "ns_per_row": 2.73101,
-      "gb_per_s": 8.8337,
+      "median_ns": 385243.0,
+      "ns_per_row": 1.469585,
+      "gb_per_s": 16.4162,
       "parity_ok": true
     },
     {
@@ -1789,9 +1789,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 718350.0,
-      "ns_per_row": 2.740288,
-      "gb_per_s": 8.8038,
+      "median_ns": 726195.0,
+      "ns_per_row": 2.770214,
+      "gb_per_s": 8.7087,
       "parity_ok": true
     },
     {
@@ -1800,9 +1800,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 1772522.0,
-      "ns_per_row": 6.761635,
-      "gb_per_s": 3.5679,
+      "median_ns": 1462520.0,
+      "ns_per_row": 5.579071,
+      "gb_per_s": 4.3242,
       "parity_ok": true
     },
     {
@@ -1811,9 +1811,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 1741082.0,
-      "ns_per_row": 6.641701,
-      "gb_per_s": 3.6324,
+      "median_ns": 1540454.0,
+      "ns_per_row": 5.876366,
+      "gb_per_s": 4.1054,
       "parity_ok": true
     },
     {
@@ -1822,9 +1822,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 340199.0,
-      "ns_per_row": 1.297756,
-      "gb_per_s": 18.5898,
+      "median_ns": 371159.0,
+      "ns_per_row": 1.415859,
+      "gb_per_s": 17.0391,
       "parity_ok": true
     },
     {
@@ -1833,9 +1833,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 290436.0,
-      "ns_per_row": 1.107925,
-      "gb_per_s": 21.7749,
+      "median_ns": 232858.0,
+      "ns_per_row": 0.888283,
+      "gb_per_s": 27.1591,
       "parity_ok": true
     },
     {
@@ -1844,9 +1844,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 306058.0,
-      "ns_per_row": 1.167519,
-      "gb_per_s": 20.6635,
+      "median_ns": 230823.0,
+      "ns_per_row": 0.88052,
+      "gb_per_s": 27.3986,
       "parity_ok": true
     },
     {
@@ -1855,9 +1855,9 @@
       "selectivity_target": 0.125,
       "written": 32832,
       "reduce_sum": 75605128,
-      "median_ns": 223840.0,
-      "ns_per_row": 0.853882,
-      "gb_per_s": 28.2533,
+      "median_ns": 230301.0,
+      "ns_per_row": 0.878529,
+      "gb_per_s": 27.4607,
       "parity_ok": true
     },
     {
@@ -1866,9 +1866,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 1541134.0,
-      "ns_per_row": 5.87896,
-      "gb_per_s": 4.1036,
+      "median_ns": 1393247.0,
+      "ns_per_row": 5.314816,
+      "gb_per_s": 4.5392,
       "parity_ok": true
     },
     {
@@ -1877,9 +1877,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 1939849.0,
-      "ns_per_row": 7.399937,
-      "gb_per_s": 3.2602,
+      "median_ns": 1510347.0,
+      "ns_per_row": 5.761517,
+      "gb_per_s": 4.1873,
       "parity_ok": true
     },
     {
@@ -1888,9 +1888,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 1561977.0,
-      "ns_per_row": 5.958469,
-      "gb_per_s": 4.0489,
+      "median_ns": 1489532.0,
+      "ns_per_row": 5.682114,
+      "gb_per_s": 4.2458,
       "parity_ok": true
     },
     {
@@ -1899,9 +1899,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 689474.0,
-      "ns_per_row": 2.630135,
-      "gb_per_s": 9.1725,
+      "median_ns": 379804.0,
+      "ns_per_row": 1.448837,
+      "gb_per_s": 16.6513,
       "parity_ok": true
     },
     {
@@ -1910,9 +1910,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 379829.0,
-      "ns_per_row": 1.448933,
-      "gb_per_s": 16.6502,
+      "median_ns": 408912.0,
+      "ns_per_row": 1.559875,
+      "gb_per_s": 15.466,
       "parity_ok": true
     },
     {
@@ -1921,9 +1921,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 907502.0,
-      "ns_per_row": 3.461845,
-      "gb_per_s": 6.9688,
+      "median_ns": 781250.0,
+      "ns_per_row": 2.980232,
+      "gb_per_s": 8.095,
       "parity_ok": true
     },
     {
@@ -1932,9 +1932,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 1721194.0,
-      "ns_per_row": 6.565834,
-      "gb_per_s": 3.6743,
+      "median_ns": 1367219.0,
+      "ns_per_row": 5.215527,
+      "gb_per_s": 4.6256,
       "parity_ok": true
     },
     {
@@ -1943,9 +1943,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 1735503.0,
-      "ns_per_row": 6.620419,
-      "gb_per_s": 3.644,
+      "median_ns": 1498437.0,
+      "ns_per_row": 5.716084,
+      "gb_per_s": 4.2205,
       "parity_ok": true
     },
     {
@@ -1954,9 +1954,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 617858.0,
-      "ns_per_row": 2.356941,
-      "gb_per_s": 10.2357,
+      "median_ns": 497536.0,
+      "ns_per_row": 1.897949,
+      "gb_per_s": 12.7111,
       "parity_ok": true
     },
     {
@@ -1965,9 +1965,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 274130.0,
-      "ns_per_row": 1.045723,
-      "gb_per_s": 23.0702,
+      "median_ns": 241933.0,
+      "ns_per_row": 0.922901,
+      "gb_per_s": 26.1404,
       "parity_ok": true
     },
     {
@@ -1976,9 +1976,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 274021.0,
-      "ns_per_row": 1.045307,
-      "gb_per_s": 23.0793,
+      "median_ns": 241029.0,
+      "ns_per_row": 0.919453,
+      "gb_per_s": 26.2384,
       "parity_ok": true
     },
     {
@@ -1987,9 +1987,9 @@
       "selectivity_target": 0.5,
       "written": 131303,
       "reduce_sum": 302150220,
-      "median_ns": 239423.0,
-      "ns_per_row": 0.913326,
-      "gb_per_s": 26.4144,
+      "median_ns": 241307.0,
+      "ns_per_row": 0.920513,
+      "gb_per_s": 26.2082,
       "parity_ok": true
     },
     {
@@ -1998,9 +1998,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 852183.0,
-      "ns_per_row": 3.25082,
-      "gb_per_s": 7.4212,
+      "median_ns": 614759.0,
+      "ns_per_row": 2.345119,
+      "gb_per_s": 10.2873,
       "parity_ok": true
     },
     {
@@ -2009,9 +2009,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 975874.0,
-      "ns_per_row": 3.722664,
-      "gb_per_s": 6.4806,
+      "median_ns": 636115.0,
+      "ns_per_row": 2.426586,
+      "gb_per_s": 9.942,
       "parity_ok": true
     },
     {
@@ -2020,9 +2020,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 846275.0,
-      "ns_per_row": 3.228283,
-      "gb_per_s": 7.473,
+      "median_ns": 594622.0,
+      "ns_per_row": 2.268303,
+      "gb_per_s": 10.6357,
       "parity_ok": true
     },
     {
@@ -2031,9 +2031,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 746542.0,
-      "ns_per_row": 2.847832,
-      "gb_per_s": 8.4714,
+      "median_ns": 388618.0,
+      "ns_per_row": 1.48246,
+      "gb_per_s": 16.2736,
       "parity_ok": true
     },
     {
@@ -2042,9 +2042,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 700785.0,
-      "ns_per_row": 2.673283,
-      "gb_per_s": 9.0245,
+      "median_ns": 389824.0,
+      "ns_per_row": 1.487061,
+      "gb_per_s": 16.2233,
       "parity_ok": true
     },
     {
@@ -2053,9 +2053,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 938915.0,
-      "ns_per_row": 3.581676,
-      "gb_per_s": 6.7357,
+      "median_ns": 763073.0,
+      "ns_per_row": 2.910892,
+      "gb_per_s": 8.2878,
       "parity_ok": true
     },
     {
@@ -2064,9 +2064,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 785324.0,
-      "ns_per_row": 2.995773,
-      "gb_per_s": 8.053,
+      "median_ns": 585358.0,
+      "ns_per_row": 2.232964,
+      "gb_per_s": 10.804,
       "parity_ok": true
     },
     {
@@ -2075,9 +2075,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 556336.0,
-      "ns_per_row": 2.122253,
-      "gb_per_s": 11.3676,
+      "median_ns": 589175.0,
+      "ns_per_row": 2.247524,
+      "gb_per_s": 10.734,
       "parity_ok": true
     },
     {
@@ -2086,9 +2086,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 666851.0,
-      "ns_per_row": 2.543835,
-      "gb_per_s": 9.4837,
+      "median_ns": 576721.0,
+      "ns_per_row": 2.200016,
+      "gb_per_s": 10.9658,
       "parity_ok": true
     },
     {
@@ -2097,9 +2097,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 267608.0,
-      "ns_per_row": 1.020844,
-      "gb_per_s": 23.6324,
+      "median_ns": 287856.0,
+      "ns_per_row": 1.098083,
+      "gb_per_s": 21.9701,
       "parity_ok": true
     },
     {
@@ -2108,9 +2108,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 267387.0,
-      "ns_per_row": 1.02,
-      "gb_per_s": 23.652,
+      "median_ns": 293127.0,
+      "ns_per_row": 1.118191,
+      "gb_per_s": 21.575,
       "parity_ok": true
     },
     {
@@ -2119,9 +2119,9 @@
       "selectivity_target": 0.9,
       "written": 236117,
       "reduce_sum": 543023644,
-      "median_ns": 279392.0,
-      "ns_per_row": 1.065796,
-      "gb_per_s": 22.6357,
+      "median_ns": 297780.0,
+      "ns_per_row": 1.135941,
+      "gb_per_s": 21.2379,
       "parity_ok": true
     },
     {
@@ -2130,9 +2130,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 5960904.0,
-      "ns_per_row": 5.684761,
-      "gb_per_s": 4.2438,
+      "median_ns": 6373936.0,
+      "ns_per_row": 6.078659,
+      "gb_per_s": 3.9688,
       "parity_ok": true
     },
     {
@@ -2141,9 +2141,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 2963690.0,
-      "ns_per_row": 2.826395,
-      "gb_per_s": 8.5356,
+      "median_ns": 3296188.0,
+      "ns_per_row": 3.14349,
+      "gb_per_s": 7.6746,
       "parity_ok": true
     },
     {
@@ -2152,9 +2152,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 5198151.0,
-      "ns_per_row": 4.957343,
-      "gb_per_s": 4.8665,
+      "median_ns": 6266747.0,
+      "ns_per_row": 5.976436,
+      "gb_per_s": 4.0367,
       "parity_ok": true
     },
     {
@@ -2163,9 +2163,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 1516737.0,
-      "ns_per_row": 1.446473,
-      "gb_per_s": 16.6785,
+      "median_ns": 2799041.0,
+      "ns_per_row": 2.669374,
+      "gb_per_s": 9.0377,
       "parity_ok": true
     },
     {
@@ -2174,9 +2174,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 1512862.0,
-      "ns_per_row": 1.442778,
-      "gb_per_s": 16.7212,
+      "median_ns": 2831581.0,
+      "ns_per_row": 2.700406,
+      "gb_per_s": 8.9338,
       "parity_ok": true
     },
     {
@@ -2185,9 +2185,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 3452042.0,
-      "ns_per_row": 3.292124,
-      "gb_per_s": 7.3281,
+      "median_ns": 3772928.0,
+      "ns_per_row": 3.598145,
+      "gb_per_s": 6.7048,
       "parity_ok": true
     },
     {
@@ -2196,9 +2196,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 5346875.0,
-      "ns_per_row": 5.099177,
-      "gb_per_s": 4.7312,
+      "median_ns": 6413417.0,
+      "ns_per_row": 6.116311,
+      "gb_per_s": 3.9444,
       "parity_ok": true
     },
     {
@@ -2207,9 +2207,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 5250991.0,
-      "ns_per_row": 5.007735,
-      "gb_per_s": 4.8175,
+      "median_ns": 6570894.0,
+      "ns_per_row": 6.266493,
+      "gb_per_s": 3.8498,
       "parity_ok": true
     },
     {
@@ -2218,9 +2218,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 599455.0,
-      "ns_per_row": 0.571685,
-      "gb_per_s": 42.1998,
+      "median_ns": 869298.0,
+      "ns_per_row": 0.829027,
+      "gb_per_s": 29.1004,
       "parity_ok": true
     },
     {
@@ -2229,9 +2229,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 631593.0,
-      "ns_per_row": 0.602334,
-      "gb_per_s": 40.0525,
+      "median_ns": 768774.0,
+      "ns_per_row": 0.73316,
+      "gb_per_s": 32.9055,
       "parity_ok": true
     },
     {
@@ -2240,9 +2240,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 692500.0,
-      "ns_per_row": 0.660419,
-      "gb_per_s": 36.5298,
+      "median_ns": 765746.0,
+      "ns_per_row": 0.730272,
+      "gb_per_s": 33.0356,
       "parity_ok": true
     },
     {
@@ -2251,9 +2251,9 @@
       "selectivity_target": 0.01,
       "written": 10376,
       "reduce_sum": 23922088,
-      "median_ns": 703784.0,
-      "ns_per_row": 0.671181,
-      "gb_per_s": 35.9441,
+      "median_ns": 761200.0,
+      "ns_per_row": 0.725937,
+      "gb_per_s": 33.2329,
       "parity_ok": true
     },
     {
@@ -2262,9 +2262,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 6146756.0,
-      "ns_per_row": 5.862003,
-      "gb_per_s": 4.1155,
+      "median_ns": 7761668.0,
+      "ns_per_row": 7.402103,
+      "gb_per_s": 3.2592,
       "parity_ok": true
     },
     {
@@ -2273,9 +2273,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 3521838.0,
-      "ns_per_row": 3.358686,
-      "gb_per_s": 7.1829,
+      "median_ns": 4653499.0,
+      "ns_per_row": 4.437922,
+      "gb_per_s": 5.4361,
       "parity_ok": true
     },
     {
@@ -2284,9 +2284,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 5924296.0,
-      "ns_per_row": 5.649849,
-      "gb_per_s": 4.27,
+      "median_ns": 7537277.0,
+      "ns_per_row": 7.188107,
+      "gb_per_s": 3.3562,
       "parity_ok": true
     },
     {
@@ -2295,9 +2295,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 1524416.0,
-      "ns_per_row": 1.453796,
-      "gb_per_s": 16.5945,
+      "median_ns": 2804718.0,
+      "ns_per_row": 2.674788,
+      "gb_per_s": 9.0194,
       "parity_ok": true
     },
     {
@@ -2306,9 +2306,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 1511239.0,
-      "ns_per_row": 1.44123,
-      "gb_per_s": 16.7392,
+      "median_ns": 2819486.0,
+      "ns_per_row": 2.688871,
+      "gb_per_s": 8.9722,
       "parity_ok": true
     },
     {
@@ -2317,9 +2317,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 2839033.0,
-      "ns_per_row": 2.707513,
-      "gb_per_s": 8.9104,
+      "median_ns": 3259765.0,
+      "ns_per_row": 3.108754,
+      "gb_per_s": 7.7603,
       "parity_ok": true
     },
     {
@@ -2328,9 +2328,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 6037222.0,
-      "ns_per_row": 5.757544,
-      "gb_per_s": 4.1902,
+      "median_ns": 5920331.0,
+      "ns_per_row": 5.646068,
+      "gb_per_s": 4.2729,
       "parity_ok": true
     },
     {
@@ -2339,9 +2339,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 5899813.0,
-      "ns_per_row": 5.6265,
-      "gb_per_s": 4.2877,
+      "median_ns": 6384170.0,
+      "ns_per_row": 6.088419,
+      "gb_per_s": 3.9624,
       "parity_ok": true
     },
     {
@@ -2350,9 +2350,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 1540949.0,
-      "ns_per_row": 1.469563,
-      "gb_per_s": 16.4164,
+      "median_ns": 1641920.0,
+      "ns_per_row": 1.565857,
+      "gb_per_s": 15.4069,
       "parity_ok": true
     },
     {
@@ -2361,9 +2361,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 993888.0,
-      "ns_per_row": 0.947845,
-      "gb_per_s": 25.4525,
+      "median_ns": 1043361.0,
+      "ns_per_row": 0.995027,
+      "gb_per_s": 24.2456,
       "parity_ok": true
     },
     {
@@ -2372,9 +2372,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 998621.0,
-      "ns_per_row": 0.952359,
-      "gb_per_s": 25.3318,
+      "median_ns": 1044135.0,
+      "ns_per_row": 0.995765,
+      "gb_per_s": 24.2276,
       "parity_ok": true
     },
     {
@@ -2383,9 +2383,9 @@
       "selectivity_target": 0.125,
       "written": 131731,
       "reduce_sum": 303158844,
-      "median_ns": 998439.0,
-      "ns_per_row": 0.952186,
-      "gb_per_s": 25.3364,
+      "median_ns": 1035277.0,
+      "ns_per_row": 0.987317,
+      "gb_per_s": 24.4349,
       "parity_ok": true
     },
     {
@@ -2394,9 +2394,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 5607059.0,
-      "ns_per_row": 5.347308,
-      "gb_per_s": 4.5116,
+      "median_ns": 5663538.0,
+      "ns_per_row": 5.401171,
+      "gb_per_s": 4.4666,
       "parity_ok": true
     },
     {
@@ -2405,9 +2405,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 6477370.0,
-      "ns_per_row": 6.177301,
-      "gb_per_s": 3.9054,
+      "median_ns": 6283289.0,
+      "ns_per_row": 5.992211,
+      "gb_per_s": 4.0261,
       "parity_ok": true
     },
     {
@@ -2416,9 +2416,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 5756455.0,
-      "ns_per_row": 5.489783,
-      "gb_per_s": 4.3945,
+      "median_ns": 6089036.0,
+      "ns_per_row": 5.806957,
+      "gb_per_s": 4.1545,
       "parity_ok": true
     },
     {
@@ -2427,9 +2427,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 1558262.0,
-      "ns_per_row": 1.486074,
-      "gb_per_s": 16.234,
+      "median_ns": 1564687.0,
+      "ns_per_row": 1.492202,
+      "gb_per_s": 16.1674,
       "parity_ok": true
     },
     {
@@ -2438,9 +2438,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 1535303.0,
-      "ns_per_row": 1.464179,
-      "gb_per_s": 16.4768,
+      "median_ns": 1537337.0,
+      "ns_per_row": 1.466119,
+      "gb_per_s": 16.455,
       "parity_ok": true
     },
     {
@@ -2449,9 +2449,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 2933688.0,
-      "ns_per_row": 2.797783,
-      "gb_per_s": 8.6229,
+      "median_ns": 2988763.0,
+      "ns_per_row": 2.850307,
+      "gb_per_s": 8.464,
       "parity_ok": true
     },
     {
@@ -2460,9 +2460,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 5651923.0,
-      "ns_per_row": 5.390094,
-      "gb_per_s": 4.4758,
+      "median_ns": 7007873.0,
+      "ns_per_row": 6.683228,
+      "gb_per_s": 3.6098,
       "parity_ok": true
     },
     {
@@ -2471,9 +2471,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 5746661.0,
-      "ns_per_row": 5.480443,
-      "gb_per_s": 4.402,
+      "median_ns": 7459373.0,
+      "ns_per_row": 7.113812,
+      "gb_per_s": 3.3913,
       "parity_ok": true
     },
     {
@@ -2482,9 +2482,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 2079803.0,
-      "ns_per_row": 1.983455,
-      "gb_per_s": 12.1631,
+      "median_ns": 2172370.0,
+      "ns_per_row": 2.071733,
+      "gb_per_s": 11.6448,
       "parity_ok": true
     },
     {
@@ -2493,9 +2493,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 944948.0,
-      "ns_per_row": 0.901173,
-      "gb_per_s": 26.7707,
+      "median_ns": 969106.0,
+      "ns_per_row": 0.924212,
+      "gb_per_s": 26.1033,
       "parity_ok": true
     },
     {
@@ -2504,9 +2504,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 945665.0,
-      "ns_per_row": 0.901856,
-      "gb_per_s": 26.7504,
+      "median_ns": 968091.0,
+      "ns_per_row": 0.923244,
+      "gb_per_s": 26.1307,
       "parity_ok": true
     },
     {
@@ -2515,9 +2515,9 @@
       "selectivity_target": 0.5,
       "written": 524360,
       "reduce_sum": 1206659240,
-      "median_ns": 944742.0,
-      "ns_per_row": 0.900976,
-      "gb_per_s": 26.7765,
+      "median_ns": 956179.0,
+      "ns_per_row": 0.911883,
+      "gb_per_s": 26.4562,
       "parity_ok": true
     },
     {
@@ -2526,9 +2526,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 2333336.0,
-      "ns_per_row": 2.225243,
-      "gb_per_s": 10.8415,
+      "median_ns": 2375272.0,
+      "ns_per_row": 2.265236,
+      "gb_per_s": 10.6501,
       "parity_ok": true
     },
     {
@@ -2537,9 +2537,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 2611602.0,
-      "ns_per_row": 2.490618,
-      "gb_per_s": 9.6864,
+      "median_ns": 2623947.0,
+      "ns_per_row": 2.502391,
+      "gb_per_s": 9.6408,
       "parity_ok": true
     },
     {
@@ -2548,9 +2548,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 2300512.0,
-      "ns_per_row": 2.193939,
-      "gb_per_s": 10.9962,
+      "median_ns": 2451782.0,
+      "ns_per_row": 2.338202,
+      "gb_per_s": 10.3178,
       "parity_ok": true
     },
     {
@@ -2559,9 +2559,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 1587355.0,
-      "ns_per_row": 1.51382,
-      "gb_per_s": 15.9365,
+      "median_ns": 1604531.0,
+      "ns_per_row": 1.5302,
+      "gb_per_s": 15.7659,
       "parity_ok": true
     },
     {
@@ -2570,9 +2570,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 1561706.0,
-      "ns_per_row": 1.489359,
-      "gb_per_s": 16.1982,
+      "median_ns": 1610973.0,
+      "ns_per_row": 1.536344,
+      "gb_per_s": 15.7029,
       "parity_ok": true
     },
     {
@@ -2581,9 +2581,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 3063866.0,
-      "ns_per_row": 2.92193,
-      "gb_per_s": 8.2565,
+      "median_ns": 3091931.0,
+      "ns_per_row": 2.948695,
+      "gb_per_s": 8.1816,
       "parity_ok": true
     },
     {
@@ -2592,9 +2592,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 2353737.0,
-      "ns_per_row": 2.244699,
-      "gb_per_s": 10.7475,
+      "median_ns": 2398490.0,
+      "ns_per_row": 2.287378,
+      "gb_per_s": 10.547,
       "parity_ok": true
     },
     {
@@ -2603,9 +2603,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 2312844.0,
-      "ns_per_row": 2.2057,
-      "gb_per_s": 10.9376,
+      "median_ns": 2421835.0,
+      "ns_per_row": 2.309642,
+      "gb_per_s": 10.4453,
       "parity_ok": true
     },
     {
@@ -2614,9 +2614,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 2130070.0,
-      "ns_per_row": 2.031393,
-      "gb_per_s": 11.8761,
+      "median_ns": 2207545.0,
+      "ns_per_row": 2.105279,
+      "gb_per_s": 11.4593,
       "parity_ok": true
     },
     {
@@ -2625,9 +2625,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 1078726.0,
-      "ns_per_row": 1.028753,
-      "gb_per_s": 23.4507,
+      "median_ns": 1089707.0,
+      "ns_per_row": 1.039226,
+      "gb_per_s": 23.2144,
       "parity_ok": true
     },
     {
@@ -2636,9 +2636,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 1074268.0,
-      "ns_per_row": 1.024502,
-      "gb_per_s": 23.548,
+      "median_ns": 1085060.0,
+      "ns_per_row": 1.034794,
+      "gb_per_s": 23.3138,
       "parity_ok": true
     },
     {
@@ -2647,9 +2647,9 @@
       "selectivity_target": 0.9,
       "written": 944091,
       "reduce_sum": 2173469524,
-      "median_ns": 1075268.0,
-      "ns_per_row": 1.025455,
-      "gb_per_s": 23.5261,
+      "median_ns": 1080906.0,
+      "ns_per_row": 1.030832,
+      "gb_per_s": 23.4034,
       "parity_ok": true
     },
     {
@@ -2658,9 +2658,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 23295905.0,
-      "ns_per_row": 5.554177,
-      "gb_per_s": 4.3436,
+      "median_ns": 22458417.0,
+      "ns_per_row": 5.354504,
+      "gb_per_s": 4.5056,
       "parity_ok": true
     },
     {
@@ -2669,9 +2669,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 16955158.0,
-      "ns_per_row": 4.042425,
-      "gb_per_s": 5.968,
+      "median_ns": 14379764.0,
+      "ns_per_row": 3.428403,
+      "gb_per_s": 7.0368,
       "parity_ok": true
     },
     {
@@ -2680,9 +2680,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 22886597.0,
-      "ns_per_row": 5.45659,
-      "gb_per_s": 4.4213,
+      "median_ns": 23540391.0,
+      "ns_per_row": 5.612467,
+      "gb_per_s": 4.2985,
       "parity_ok": true
     },
     {
@@ -2691,9 +2691,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 11200872.0,
-      "ns_per_row": 2.670496,
-      "gb_per_s": 9.0339,
+      "median_ns": 8649650.0,
+      "ns_per_row": 2.062237,
+      "gb_per_s": 11.6985,
       "parity_ok": true
     },
     {
@@ -2702,9 +2702,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 11376523.0,
-      "ns_per_row": 2.712374,
-      "gb_per_s": 8.8944,
+      "median_ns": 7865722.0,
+      "ns_per_row": 1.875334,
+      "gb_per_s": 12.8644,
       "parity_ok": true
     },
     {
@@ -2713,9 +2713,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 12556570.0,
-      "ns_per_row": 2.99372,
-      "gb_per_s": 8.0585,
+      "median_ns": 12560114.0,
+      "ns_per_row": 2.994565,
+      "gb_per_s": 8.0563,
       "parity_ok": true
     },
     {
@@ -2724,9 +2724,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 21310926.0,
-      "ns_per_row": 5.080921,
-      "gb_per_s": 4.7482,
+      "median_ns": 21030485.0,
+      "ns_per_row": 5.014058,
+      "gb_per_s": 4.8115,
       "parity_ok": true
     },
     {
@@ -2735,9 +2735,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 21823384.0,
-      "ns_per_row": 5.2031,
-      "gb_per_s": 4.6367,
+      "median_ns": 23397434.0,
+      "ns_per_row": 5.578383,
+      "gb_per_s": 4.3247,
       "parity_ok": true
     },
     {
@@ -2746,9 +2746,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 2472940.0,
-      "ns_per_row": 0.589595,
-      "gb_per_s": 40.9179,
+      "median_ns": 3052424.0,
+      "ns_per_row": 0.727755,
+      "gb_per_s": 33.1499,
       "parity_ok": true
     },
     {
@@ -2757,9 +2757,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 2459562.0,
-      "ns_per_row": 0.586405,
-      "gb_per_s": 41.1405,
+      "median_ns": 2601110.0,
+      "ns_per_row": 0.620153,
+      "gb_per_s": 38.9017,
       "parity_ok": true
     },
     {
@@ -2768,9 +2768,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 2439646.0,
-      "ns_per_row": 0.581657,
-      "gb_per_s": 41.4763,
+      "median_ns": 2430780.0,
+      "ns_per_row": 0.579543,
+      "gb_per_s": 41.6276,
       "parity_ok": true
     },
     {
@@ -2779,9 +2779,9 @@
       "selectivity_target": 0.01,
       "written": 41852,
       "reduce_sum": 96416192,
-      "median_ns": 2447117.0,
-      "ns_per_row": 0.583438,
-      "gb_per_s": 41.3497,
+      "median_ns": 2545610.0,
+      "ns_per_row": 0.606921,
+      "gb_per_s": 39.7498,
       "parity_ok": true
     },
     {
@@ -2790,9 +2790,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 26260801.0,
-      "ns_per_row": 6.261063,
-      "gb_per_s": 3.8532,
+      "median_ns": 25457630.0,
+      "ns_per_row": 6.069572,
+      "gb_per_s": 3.9747,
       "parity_ok": true
     },
     {
@@ -2801,9 +2801,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 16178921.0,
-      "ns_per_row": 3.857355,
-      "gb_per_s": 6.2543,
+      "median_ns": 16555739.0,
+      "ns_per_row": 3.947196,
+      "gb_per_s": 6.1119,
       "parity_ok": true
     },
     {
@@ -2812,9 +2812,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 25260075.0,
-      "ns_per_row": 6.022471,
-      "gb_per_s": 4.0058,
+      "median_ns": 26930765.0,
+      "ns_per_row": 6.420795,
+      "gb_per_s": 3.7573,
       "parity_ok": true
     },
     {
@@ -2823,9 +2823,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 7545786.0,
-      "ns_per_row": 1.799056,
-      "gb_per_s": 13.4098,
+      "median_ns": 6266611.0,
+      "ns_per_row": 1.494076,
+      "gb_per_s": 16.1471,
       "parity_ok": true
     },
     {
@@ -2834,9 +2834,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 10017454.0,
-      "ns_per_row": 2.388347,
-      "gb_per_s": 10.1011,
+      "median_ns": 6266716.0,
+      "ns_per_row": 1.494102,
+      "gb_per_s": 16.1468,
       "parity_ok": true
     },
     {
@@ -2845,9 +2845,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 12069209.0,
-      "ns_per_row": 2.877524,
-      "gb_per_s": 8.3839,
+      "median_ns": 12375637.0,
+      "ns_per_row": 2.950582,
+      "gb_per_s": 8.1764,
       "parity_ok": true
     },
     {
@@ -2856,9 +2856,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 25461061.0,
-      "ns_per_row": 6.07039,
-      "gb_per_s": 3.9742,
+      "median_ns": 28427652.0,
+      "ns_per_row": 6.77768,
+      "gb_per_s": 3.5595,
       "parity_ok": true
     },
     {
@@ -2867,9 +2867,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 25699696.0,
-      "ns_per_row": 6.127285,
-      "gb_per_s": 3.9373,
+      "median_ns": 27087007.0,
+      "ns_per_row": 6.458046,
+      "gb_per_s": 3.7357,
       "parity_ok": true
     },
     {
@@ -2878,9 +2878,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 6669278.0,
-      "ns_per_row": 1.59008,
-      "gb_per_s": 15.1722,
+      "median_ns": 9702684.0,
+      "ns_per_row": 2.3133,
+      "gb_per_s": 10.4288,
       "parity_ok": true
     },
     {
@@ -2889,9 +2889,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 4062830.0,
-      "ns_per_row": 0.968654,
-      "gb_per_s": 24.9057,
+      "median_ns": 4289967.0,
+      "ns_per_row": 1.022808,
+      "gb_per_s": 23.587,
       "parity_ok": true
     },
     {
@@ -2900,9 +2900,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 4083787.0,
-      "ns_per_row": 0.973651,
-      "gb_per_s": 24.7779,
+      "median_ns": 4143192.0,
+      "ns_per_row": 0.987814,
+      "gb_per_s": 24.4226,
       "parity_ok": true
     },
     {
@@ -2911,9 +2911,9 @@
       "selectivity_target": 0.125,
       "written": 524592,
       "reduce_sum": 1205769848,
-      "median_ns": 4024652.0,
-      "ns_per_row": 0.959552,
-      "gb_per_s": 25.1419,
+      "median_ns": 4855968.0,
+      "ns_per_row": 1.157753,
+      "gb_per_s": 20.8378,
       "parity_ok": true
     },
     {
@@ -2922,9 +2922,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 24311688.0,
-      "ns_per_row": 5.796358,
-      "gb_per_s": 4.1621,
+      "median_ns": 24629538.0,
+      "ns_per_row": 5.872139,
+      "gb_per_s": 4.1084,
       "parity_ok": true
     },
     {
@@ -2933,9 +2933,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 27509793.0,
-      "ns_per_row": 6.558846,
-      "gb_per_s": 3.6782,
+      "median_ns": 27042283.0,
+      "ns_per_row": 6.447383,
+      "gb_per_s": 3.7418,
       "parity_ok": true
     },
     {
@@ -2944,9 +2944,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 24603749.0,
-      "ns_per_row": 5.865991,
-      "gb_per_s": 4.1127,
+      "median_ns": 25751169.0,
+      "ns_per_row": 6.139557,
+      "gb_per_s": 3.9294,
       "parity_ok": true
     },
     {
@@ -2955,9 +2955,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 7902996.0,
-      "ns_per_row": 1.884221,
-      "gb_per_s": 12.8037,
+      "median_ns": 6868428.0,
+      "ns_per_row": 1.637561,
+      "gb_per_s": 14.7323,
       "parity_ok": true
     },
     {
@@ -2966,9 +2966,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 7095555.0,
-      "ns_per_row": 1.691712,
-      "gb_per_s": 14.2607,
+      "median_ns": 8877257.0,
+      "ns_per_row": 2.116503,
+      "gb_per_s": 11.3985,
       "parity_ok": true
     },
     {
@@ -2977,9 +2977,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 12258544.0,
-      "ns_per_row": 2.922665,
-      "gb_per_s": 8.2545,
+      "median_ns": 12900763.0,
+      "ns_per_row": 3.075782,
+      "gb_per_s": 7.8435,
       "parity_ok": true
     },
     {
@@ -2988,9 +2988,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 24280425.0,
-      "ns_per_row": 5.788904,
-      "gb_per_s": 4.1675,
+      "median_ns": 23564989.0,
+      "ns_per_row": 5.618331,
+      "gb_per_s": 4.294,
       "parity_ok": true
     },
     {
@@ -2999,9 +2999,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 24040363.0,
-      "ns_per_row": 5.731669,
-      "gb_per_s": 4.2091,
+      "median_ns": 25859907.0,
+      "ns_per_row": 6.165482,
+      "gb_per_s": 3.9129,
       "parity_ok": true
     },
     {
@@ -3010,9 +3010,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 9624336.0,
-      "ns_per_row": 2.294621,
-      "gb_per_s": 10.5137,
+      "median_ns": 9519736.0,
+      "ns_per_row": 2.269682,
+      "gb_per_s": 10.6292,
       "parity_ok": true
     },
     {
@@ -3021,9 +3021,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 4108060.0,
-      "ns_per_row": 0.979438,
-      "gb_per_s": 24.6315,
+      "median_ns": 3888039.0,
+      "ns_per_row": 0.926981,
+      "gb_per_s": 26.0254,
       "parity_ok": true
     },
     {
@@ -3032,9 +3032,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 5131362.0,
-      "ns_per_row": 1.223412,
-      "gb_per_s": 19.7194,
+      "median_ns": 4033325.0,
+      "ns_per_row": 0.96162,
+      "gb_per_s": 25.0879,
       "parity_ok": true
     },
     {
@@ -3043,9 +3043,9 @@
       "selectivity_target": 0.5,
       "written": 2097082,
       "reduce_sum": 4826504864,
-      "median_ns": 3960222.0,
-      "ns_per_row": 0.944191,
-      "gb_per_s": 25.551,
+      "median_ns": 3908344.0,
+      "ns_per_row": 0.931822,
+      "gb_per_s": 25.8901,
       "parity_ok": true
     },
     {
@@ -3054,9 +3054,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 10940560.0,
-      "ns_per_row": 2.608433,
-      "gb_per_s": 9.2488,
+      "median_ns": 11171084.0,
+      "ns_per_row": 2.663394,
+      "gb_per_s": 9.058,
       "parity_ok": true
     },
     {
@@ -3065,9 +3065,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 12518241.0,
-      "ns_per_row": 2.984581,
-      "gb_per_s": 8.0832,
+      "median_ns": 13510154.0,
+      "ns_per_row": 3.221072,
+      "gb_per_s": 7.4897,
       "parity_ok": true
     },
     {
@@ -3076,9 +3076,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 11152828.0,
-      "ns_per_row": 2.659041,
-      "gb_per_s": 9.0728,
+      "median_ns": 12882551.0,
+      "ns_per_row": 3.07144,
+      "gb_per_s": 7.8546,
       "parity_ok": true
     },
     {
@@ -3087,9 +3087,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 7165057.0,
-      "ns_per_row": 1.708283,
-      "gb_per_s": 14.1224,
+      "median_ns": 7103752.0,
+      "ns_per_row": 1.693666,
+      "gb_per_s": 14.2442,
       "parity_ok": true
     },
     {
@@ -3098,9 +3098,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 6803334.0,
-      "ns_per_row": 1.622041,
-      "gb_per_s": 14.8732,
+      "median_ns": 7141302.0,
+      "ns_per_row": 1.702619,
+      "gb_per_s": 14.1693,
       "parity_ok": true
     },
     {
@@ -3109,9 +3109,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 13317027.0,
-      "ns_per_row": 3.175027,
-      "gb_per_s": 7.5984,
+      "median_ns": 14091641.0,
+      "ns_per_row": 3.359709,
+      "gb_per_s": 7.1807,
       "parity_ok": true
     },
     {
@@ -3120,9 +3120,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 9779950.0,
-      "ns_per_row": 2.331722,
-      "gb_per_s": 10.3464,
+      "median_ns": 10848590.0,
+      "ns_per_row": 2.586505,
+      "gb_per_s": 9.3273,
       "parity_ok": true
     },
     {
@@ -3131,9 +3131,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 9678780.0,
-      "ns_per_row": 2.307601,
-      "gb_per_s": 10.4546,
+      "median_ns": 11647819.0,
+      "ns_per_row": 2.777056,
+      "gb_per_s": 8.6873,
       "parity_ok": true
     },
     {
@@ -3142,9 +3142,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 12966195.0,
-      "ns_per_row": 3.091382,
-      "gb_per_s": 7.804,
+      "median_ns": 10393438.0,
+      "ns_per_row": 2.477989,
+      "gb_per_s": 9.7357,
       "parity_ok": true
     },
     {
@@ -3153,9 +3153,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 4824033.0,
-      "ns_per_row": 1.150139,
-      "gb_per_s": 20.9757,
+      "median_ns": 4976240.0,
+      "ns_per_row": 1.186428,
+      "gb_per_s": 20.3341,
       "parity_ok": true
     },
     {
@@ -3164,9 +3164,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 4681008.0,
-      "ns_per_row": 1.116039,
-      "gb_per_s": 21.6166,
+      "median_ns": 4493251.0,
+      "ns_per_row": 1.071275,
+      "gb_per_s": 22.5199,
       "parity_ok": true
     },
     {
@@ -3175,9 +3175,9 @@
       "selectivity_target": 0.9,
       "written": 3774599,
       "reduce_sum": 8685906404,
-      "median_ns": 4459531.0,
-      "ns_per_row": 1.063235,
-      "gb_per_s": 22.6902,
+      "median_ns": 4644498.0,
+      "ns_per_row": 1.107335,
+      "gb_per_s": 21.7865,
       "parity_ok": true
     },
     {
@@ -3186,9 +3186,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 93427429.0,
-      "ns_per_row": 5.568709,
-      "gb_per_s": 4.3322,
+      "median_ns": 90288652.0,
+      "ns_per_row": 5.381623,
+      "gb_per_s": 4.4828,
       "parity_ok": true
     },
     {
@@ -3197,9 +3197,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 65317235.0,
-      "ns_per_row": 3.893211,
-      "gb_per_s": 6.1967,
+      "median_ns": 70570263.0,
+      "ns_per_row": 4.206315,
+      "gb_per_s": 5.7354,
       "parity_ok": true
     },
     {
@@ -3208,9 +3208,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 90079078.0,
-      "ns_per_row": 5.369131,
-      "gb_per_s": 4.4933,
+      "median_ns": 94240649.0,
+      "ns_per_row": 5.61718,
+      "gb_per_s": 4.2949,
       "parity_ok": true
     },
     {
@@ -3219,9 +3219,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 45269570.0,
-      "ns_per_row": 2.698277,
-      "gb_per_s": 8.9409,
+      "median_ns": 41769811.0,
+      "ns_per_row": 2.489675,
+      "gb_per_s": 9.69,
       "parity_ok": true
     },
     {
@@ -3230,9 +3230,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 46465275.0,
-      "ns_per_row": 2.769546,
-      "gb_per_s": 8.7108,
+      "median_ns": 42692336.0,
+      "ns_per_row": 2.544662,
+      "gb_per_s": 9.4806,
       "parity_ok": true
     },
     {
@@ -3241,9 +3241,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 45025131.0,
-      "ns_per_row": 2.683707,
-      "gb_per_s": 8.9894,
+      "median_ns": 58501881.0,
+      "ns_per_row": 3.486984,
+      "gb_per_s": 6.9186,
       "parity_ok": true
     },
     {
@@ -3252,9 +3252,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 86354264.0,
-      "ns_per_row": 5.147115,
-      "gb_per_s": 4.6871,
+      "median_ns": 97139030.0,
+      "ns_per_row": 5.789937,
+      "gb_per_s": 4.1667,
       "parity_ok": true
     },
     {
@@ -3263,9 +3263,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 116682831.0,
-      "ns_per_row": 6.954839,
-      "gb_per_s": 3.4688,
+      "median_ns": 96817164.0,
+      "ns_per_row": 5.770753,
+      "gb_per_s": 4.1806,
       "parity_ok": true
     },
     {
@@ -3274,9 +3274,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 32841662.0,
-      "ns_per_row": 1.957516,
-      "gb_per_s": 12.3243,
+      "median_ns": 32826905.0,
+      "ns_per_row": 1.956636,
+      "gb_per_s": 12.3298,
       "parity_ok": true
     },
     {
@@ -3285,9 +3285,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 26935175.0,
-      "ns_per_row": 1.605462,
-      "gb_per_s": 15.0268,
+      "median_ns": 26990233.0,
+      "ns_per_row": 1.608743,
+      "gb_per_s": 14.9962,
       "parity_ok": true
     },
     {
@@ -3296,9 +3296,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 27855640.0,
-      "ns_per_row": 1.660326,
-      "gb_per_s": 14.5303,
+      "median_ns": 25188022.0,
+      "ns_per_row": 1.501323,
+      "gb_per_s": 16.0692,
       "parity_ok": true
     },
     {
@@ -3307,9 +3307,9 @@
       "selectivity_target": 0.01,
       "written": 167893,
       "reduce_sum": 386410148,
-      "median_ns": 28097267.0,
-      "ns_per_row": 1.674728,
-      "gb_per_s": 14.4053,
+      "median_ns": 22290840.0,
+      "ns_per_row": 1.328638,
+      "gb_per_s": 18.1577,
       "parity_ok": true
     },
     {
@@ -3318,9 +3318,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 108441999.0,
-      "ns_per_row": 6.463647,
-      "gb_per_s": 3.7324,
+      "median_ns": 123071708.0,
+      "ns_per_row": 7.335645,
+      "gb_per_s": 3.2887,
       "parity_ok": true
     },
     {
@@ -3329,9 +3329,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 72809736.0,
-      "ns_per_row": 4.339798,
-      "gb_per_s": 5.559,
+      "median_ns": 70403545.0,
+      "ns_per_row": 4.196378,
+      "gb_per_s": 5.749,
       "parity_ok": true
     },
     {
@@ -3340,9 +3340,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 100715812.0,
-      "ns_per_row": 6.00313,
-      "gb_per_s": 4.0187,
+      "median_ns": 130267446.0,
+      "ns_per_row": 7.764545,
+      "gb_per_s": 3.1071,
       "parity_ok": true
     },
     {
@@ -3351,9 +3351,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 47262976.0,
-      "ns_per_row": 2.817093,
-      "gb_per_s": 8.5638,
+      "median_ns": 50504523.0,
+      "ns_per_row": 3.010304,
+      "gb_per_s": 8.0141,
       "parity_ok": true
     },
     {
@@ -3362,9 +3362,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 52724502.0,
-      "ns_per_row": 3.142625,
-      "gb_per_s": 7.6767,
+      "median_ns": 54138934.0,
+      "ns_per_row": 3.226932,
+      "gb_per_s": 7.4761,
       "parity_ok": true
     },
     {
@@ -3373,9 +3373,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 48909277.0,
-      "ns_per_row": 2.91522,
-      "gb_per_s": 8.2755,
+      "median_ns": 55217639.0,
+      "ns_per_row": 3.291228,
+      "gb_per_s": 7.3301,
       "parity_ok": true
     },
     {
@@ -3384,9 +3384,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 121458521.0,
-      "ns_per_row": 7.239492,
-      "gb_per_s": 3.3324,
+      "median_ns": 105244476.0,
+      "ns_per_row": 6.27306,
+      "gb_per_s": 3.8458,
       "parity_ok": true
     },
     {
@@ -3395,9 +3395,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 104394338.0,
-      "ns_per_row": 6.222387,
-      "gb_per_s": 3.8771,
+      "median_ns": 122845114.0,
+      "ns_per_row": 7.322139,
+      "gb_per_s": 3.2948,
       "parity_ok": true
     },
     {
@@ -3406,9 +3406,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 39745659.0,
-      "ns_per_row": 2.369026,
-      "gb_per_s": 10.1835,
+      "median_ns": 45258152.0,
+      "ns_per_row": 2.697596,
+      "gb_per_s": 8.9431,
       "parity_ok": true
     },
     {
@@ -3417,9 +3417,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 48812136.0,
-      "ns_per_row": 2.90943,
-      "gb_per_s": 8.292,
+      "median_ns": 37420651.0,
+      "ns_per_row": 2.230445,
+      "gb_per_s": 10.8162,
       "parity_ok": true
     },
     {
@@ -3428,9 +3428,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 33027897.0,
-      "ns_per_row": 1.968616,
-      "gb_per_s": 12.2548,
+      "median_ns": 43997548.0,
+      "ns_per_row": 2.622458,
+      "gb_per_s": 9.1994,
       "parity_ok": true
     },
     {
@@ -3439,9 +3439,9 @@
       "selectivity_target": 0.125,
       "written": 2093868,
       "reduce_sum": 4817683496,
-      "median_ns": 34446080.0,
-      "ns_per_row": 2.053146,
-      "gb_per_s": 11.7503,
+      "median_ns": 41273449.0,
+      "ns_per_row": 2.460089,
+      "gb_per_s": 9.8066,
       "parity_ok": true
     },
     {
@@ -3450,9 +3450,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 97128215.0,
-      "ns_per_row": 5.789293,
-      "gb_per_s": 4.1672,
+      "median_ns": 118190084.0,
+      "ns_per_row": 7.044678,
+      "gb_per_s": 3.4246,
       "parity_ok": true
     },
     {
@@ -3461,9 +3461,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 108639236.0,
-      "ns_per_row": 6.475403,
-      "gb_per_s": 3.7256,
+      "median_ns": 111402756.0,
+      "ns_per_row": 6.640122,
+      "gb_per_s": 3.6332,
       "parity_ok": true
     },
     {
@@ -3472,9 +3472,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 100702564.0,
-      "ns_per_row": 6.002341,
-      "gb_per_s": 4.0193,
+      "median_ns": 109351585.0,
+      "ns_per_row": 6.517862,
+      "gb_per_s": 3.7014,
       "parity_ok": true
     },
     {
@@ -3483,9 +3483,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 46125907.0,
-      "ns_per_row": 2.749318,
-      "gb_per_s": 8.7749,
+      "median_ns": 48899660.0,
+      "ns_per_row": 2.914647,
+      "gb_per_s": 8.2772,
       "parity_ok": true
     },
     {
@@ -3494,9 +3494,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 43784149.0,
-      "ns_per_row": 2.609739,
-      "gb_per_s": 9.2442,
+      "median_ns": 59151000.0,
+      "ns_per_row": 3.525674,
+      "gb_per_s": 6.8427,
       "parity_ok": true
     },
     {
@@ -3505,9 +3505,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 43002505.0,
-      "ns_per_row": 2.563149,
-      "gb_per_s": 9.4123,
+      "median_ns": 68829805.0,
+      "ns_per_row": 4.102576,
+      "gb_per_s": 5.8805,
       "parity_ok": true
     },
     {
@@ -3516,9 +3516,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 98271860.0,
-      "ns_per_row": 5.857459,
-      "gb_per_s": 4.1187,
+      "median_ns": 106753594.0,
+      "ns_per_row": 6.36301,
+      "gb_per_s": 3.7914,
       "parity_ok": true
     },
     {
@@ -3527,9 +3527,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 96165586.0,
-      "ns_per_row": 5.731916,
-      "gb_per_s": 4.2089,
+      "median_ns": 131087036.0,
+      "ns_per_row": 7.813396,
+      "gb_per_s": 3.0876,
       "parity_ok": true
     },
     {
@@ -3538,9 +3538,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 45062049.0,
-      "ns_per_row": 2.685907,
-      "gb_per_s": 8.9821,
+      "median_ns": 56574610.0,
+      "ns_per_row": 3.37211,
+      "gb_per_s": 7.1543,
       "parity_ok": true
     },
     {
@@ -3549,9 +3549,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 33457484.0,
-      "ns_per_row": 1.994221,
-      "gb_per_s": 12.0975,
+      "median_ns": 38171093.0,
+      "ns_per_row": 2.275174,
+      "gb_per_s": 10.6036,
       "parity_ok": true
     },
     {
@@ -3560,9 +3560,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 33523508.0,
-      "ns_per_row": 1.998157,
-      "gb_per_s": 12.0736,
+      "median_ns": 42599120.0,
+      "ns_per_row": 2.539105,
+      "gb_per_s": 9.5014,
       "parity_ok": true
     },
     {
@@ -3571,9 +3571,9 @@
       "selectivity_target": 0.5,
       "written": 8389146,
       "reduce_sum": 19306561752,
-      "median_ns": 33779596.0,
-      "ns_per_row": 2.013421,
-      "gb_per_s": 11.9821,
+      "median_ns": 38199908.0,
+      "ns_per_row": 2.276892,
+      "gb_per_s": 10.5956,
       "parity_ok": true
     },
     {
@@ -3582,9 +3582,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 47894518.0,
-      "ns_per_row": 2.854736,
-      "gb_per_s": 8.4509,
+      "median_ns": 58588086.0,
+      "ns_per_row": 3.492122,
+      "gb_per_s": 6.9084,
       "parity_ok": true
     },
     {
@@ -3593,9 +3593,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 59735568.0,
-      "ns_per_row": 3.560517,
-      "gb_per_s": 6.7757,
+      "median_ns": 57487080.0,
+      "ns_per_row": 3.426497,
+      "gb_per_s": 7.0407,
       "parity_ok": true
     },
     {
@@ -3604,9 +3604,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 51962104.0,
-      "ns_per_row": 3.097183,
-      "gb_per_s": 7.7893,
+      "median_ns": 64593856.0,
+      "ns_per_row": 3.850094,
+      "gb_per_s": 6.2661,
       "parity_ok": true
     },
     {
@@ -3615,9 +3615,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 56471019.0,
-      "ns_per_row": 3.365935,
-      "gb_per_s": 7.1674,
+      "median_ns": 50672480.0,
+      "ns_per_row": 3.020315,
+      "gb_per_s": 7.9876,
       "parity_ok": true
     },
     {
@@ -3626,9 +3626,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 62523621.0,
-      "ns_per_row": 3.726698,
-      "gb_per_s": 6.4736,
+      "median_ns": 50518253.0,
+      "ns_per_row": 3.011123,
+      "gb_per_s": 8.012,
       "parity_ok": true
     },
     {
@@ -3637,9 +3637,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 47742517.0,
-      "ns_per_row": 2.845676,
-      "gb_per_s": 8.4778,
+      "median_ns": 70362206.0,
+      "ns_per_row": 4.193914,
+      "gb_per_s": 5.7524,
       "parity_ok": true
     },
     {
@@ -3648,9 +3648,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 45528808.0,
-      "ns_per_row": 2.713728,
-      "gb_per_s": 8.89,
+      "median_ns": 48935417.0,
+      "ns_per_row": 2.916778,
+      "gb_per_s": 8.2711,
       "parity_ok": true
     },
     {
@@ -3659,9 +3659,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 52283821.0,
-      "ns_per_row": 3.116359,
-      "gb_per_s": 7.7414,
+      "median_ns": 52877335.0,
+      "ns_per_row": 3.151735,
+      "gb_per_s": 7.6545,
       "parity_ok": true
     },
     {
@@ -3670,9 +3670,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 47592062.0,
-      "ns_per_row": 2.836708,
-      "gb_per_s": 8.5046,
+      "median_ns": 53774705.0,
+      "ns_per_row": 3.205222,
+      "gb_per_s": 7.5268,
       "parity_ok": true
     },
     {
@@ -3681,9 +3681,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 36254659.0,
-      "ns_per_row": 2.160946,
-      "gb_per_s": 11.1641,
+      "median_ns": 40670969.0,
+      "ns_per_row": 2.424179,
+      "gb_per_s": 9.9518,
       "parity_ok": true
     },
     {
@@ -3692,9 +3692,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 36259835.0,
-      "ns_per_row": 2.161255,
-      "gb_per_s": 11.1625,
+      "median_ns": 41227568.0,
+      "ns_per_row": 2.457355,
+      "gb_per_s": 9.8175,
       "parity_ok": true
     },
     {
@@ -3703,9 +3703,9 @@
       "selectivity_target": 0.9,
       "written": 15098596,
       "reduce_sum": 34743846024,
-      "median_ns": 36936610.0,
-      "ns_per_row": 2.201594,
-      "gb_per_s": 10.958,
+      "median_ns": 46571581.0,
+      "ns_per_row": 2.775883,
+      "gb_per_s": 8.6909,
       "parity_ok": true
     }
   ]

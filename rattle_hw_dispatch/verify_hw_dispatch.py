@@ -210,6 +210,7 @@ def run_rattle(work: Path) -> dict:
         root_rt=str(har / "src/main.rt"),
         out_dir=str(work / "harness"),
         deps=[lib_info],
+        proofs=[("Invariants.antt", str(har / "proofs/Invariants.antt")), ("Lib.antt", str(har / "proofs/Lib.antt"))],
         processor="x86-64-v4+vbmi2+vnni+vpopcntdq",
         o3=True,
         threads=8,
@@ -256,7 +257,7 @@ def main() -> None:
     rattle_avx512 = audit_rattle_avx512f_sources()
     if not rattle_avx2["ok"] or not rattle_avx512["ok"]:
         raise AssertionError(f"Rattle ISA source audit failed: avx2={rattle_avx2} avx512={rattle_avx512}")
-    print("Rattle AVX2 VEX / AVX-512F kmovw source audit PASSED")
+    print("Rattle AVX2 VEX / AVX-512 kandq+kmovq (BW) source audit PASSED")
 
     spec_hash = spec_sha256_of_file()
     print(f"spec_sha256={spec_hash}")

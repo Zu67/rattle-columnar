@@ -56,7 +56,6 @@ AVX512F_FORBIDDEN_MNEMONICS = (
 
 AVX2_FORBIDDEN_RATTLE = (
     "vmovdqu64",
-    "vpandq",
     "kandq",
     "kmovq",
     "kmovb",
@@ -83,6 +82,9 @@ class SymbolDump:
     lines: list[str] = field(default_factory=list)
     bytes_: bytes = b""
     text: str = ""
+    # Raw bytes of each decoded instruction (one objdump line each), so the
+    # EVEX check can look at instruction starts instead of scanning operands.
+    insns: list[bytes] = field(default_factory=list)
 
 
 def objdump_disassemble(path: Path | str) -> str:
@@ -108,9 +110,12 @@ def parse_symbols(dump: str) -> dict[str, SymbolDump]:
         if hm:
             hex_bytes = hm.group(1).split()
             try:
-                current.bytes_ += bytes(int(b, 16) for b in hex_bytes)
+                insn = bytes(int(b, 16) for b in hex_bytes)
             except ValueError:
-                pass
+                insn = b""
+            current.bytes_ += insn
+            if insn:
+                current.insns.append(insn)
             current.text += " " + hm.group(2)
     return symbols
 
@@ -140,22 +145,19 @@ def first_opcode(data: bytes) -> int | None:
     return None
 
 
-def has_evex(data: bytes) -> bool:
-    i = 0
-    n = len(data)
-    while i < n:
-        b = data[i]
-        if b in LEGACY_PREFIXES or 0x40 <= b <= 0x4F:
-            i += 1
-            continue
-        if b == 0x62:
-            return True
-        if b in (0xC4, 0xC5):
-            # VEX: skip 2- or 3-byte prefix
-            i += 3 if b == 0xC4 else 2
-            continue
-        i += 1
-    return False
+def insn_is_evex(insn: bytes) -> bool:
+    """True if one decoded instruction starts with the EVEX prefix (0x62).
+
+    Only the prefix/opcode position is inspected; legacy and REX prefixes are
+    skipped. Operand bytes (displacements, immediates) are never examined, so a
+    RIP-relative displacement such as lea 0x1662(%rip) is not mistaken for EVEX.
+    """
+    return first_opcode(insn) == 0x62
+
+
+def has_evex(insns: list[bytes]) -> bool:
+    """True if any decoded instruction of a symbol uses the EVEX prefix."""
+    return any(insn_is_evex(i) for i in insns)
 
 
 def mnemonic_hits(text: str, names: tuple[str, ...]) -> list[str]:
@@ -176,7 +178,7 @@ class AuditFinding:
 
 def audit_no_avx512(sym: SymbolDump) -> list[AuditFinding]:
     findings: list[AuditFinding] = []
-    if has_evex(sym.bytes_):
+    if has_evex(sym.insns):
         findings.append(AuditFinding(sym.name, "EVEX (0x62) prefix present", "AVX-512 encoding"))
     if ZMM_RE.search(sym.text):
         findings.append(AuditFinding(sym.name, "zmm register", ZMM_RE.findall(sym.text)[0]))
@@ -191,7 +193,7 @@ def audit_avx512f_only(sym: SymbolDump) -> list[AuditFinding]:
     for h in hits:
         findings.append(AuditFinding(sym.name, f"BW/DQ mnemonic {h}", "requires avx512bw or avx512dq"))
     # EVEX ymm is AVX-512VL. zmm is expected for avx512f.
-    if YMM_RE.search(sym.text) and has_evex(sym.bytes_):
+    if YMM_RE.search(sym.text) and has_evex(sym.insns):
         # ymm in an avx512f-only function is suspicious if used with EVEX.
         # AVX2 ymm via VEX can appear in scalar tail / reduce helpers if -mavx2.
         # Flag only EVEX+ymm by scanning instruction text for vmovdqu64/vmovdqa64 ymm.
@@ -245,7 +247,7 @@ def audit_shared_object(so_path: Path | str) -> dict:
 
 
 def audit_rattle_avx2_sources() -> dict:
-    """Source-level: x86-64-v3 blocks must be pure VEX AVX2 (vmovdqu/vpand)."""
+    """Source-level: x86-64-v3 blocks must be pure VEX AVX2 (vmovdqu/vpandq). This release has no vpand mnemonic; vpandq (64-bit lane AND) is encoded as VEX vandps ymm in the verdict binary, which objdump checks."""
     files = [
         HERE / "candidates" / "src" / "lib.rt",
         HERE / "candidates" / "avx2.rt",
@@ -265,20 +267,26 @@ def audit_rattle_avx2_sources() -> dict:
             for tok in AVX2_FORBIDDEN_RATTLE:
                 if tok in block:
                     hits.append(f"{p.name}: {tok} in x86-64-v3 block")
-            if "vmovdqu " not in block or "vpand " not in block:
-                hits.append(f"{p.name}: expected VEX vmovdqu/vpand in x86-64-v3 block")
+            if "vmovdqu " not in block or "vpandq " not in block:
+                hits.append(f"{p.name}: expected VEX vmovdqu/vpandq in x86-64-v3 block")
     return {"hits": hits, "ok": not hits}
 
 
 def audit_rattle_avx512f_sources() -> dict:
-    """avx512_pred_tile machine_code must use kmovw/kandw (AVX-512F), not kmovq/kandq (BW)."""
+    """avx512_pred_tile machine_code uses the mask ops this Rattle release models.
+
+    RattleAssembly.Mnemonics exports only the AVX-512BW forms kandq/kmovq (kmovw and
+    kandw are not defined), so the proved Rattle AVX-512 tile uses kandq/kmovq and
+    requires avx512f + avx512bw. The C hw_avx512f baseline stays kmovw (AVX-512F
+    only) and is checked separately by audit_shared_object.
+    """
     files = [
         HERE / "candidates" / "src" / "lib.rt",
         HERE / "candidates" / "avx512.rt",
     ]
     hits: list[str] = []
-    required = ("kmovw", "kandw")
-    forbidden = ("kmovq", "kandq", "kmovb", "kmovd")
+    required = ("kmovq", "kandq")
+    forbidden = ("kmovw", "kandw", "kmovb", "kmovd")
     block_re = re.compile(
         r"asm fn avx512_pred_tile.*?machine_code \[(.*?)\n\s*\]",
         re.DOTALL,
@@ -294,7 +302,7 @@ def audit_rattle_avx512f_sources() -> dict:
         for block in blocks:
             for tok in forbidden:
                 if re.search(r"\b" + tok + r"\b", block):
-                    hits.append(f"{p.name}: forbidden {tok} in machine_code")
+                    hits.append(f"{p.name}: unexpected {tok} in machine_code")
             for tok in required:
                 if not re.search(r"\b" + tok + r"\b", block):
                     hits.append(f"{p.name}: missing {tok} in machine_code")

@@ -237,3 +237,67 @@ Expected: empty.
 3. Negative mutations of `fused_scalar_ref` / `avx2_pred_tile` / `avx512_pred_tile` (phase3 style) once theorem is in the loop.
 4. Track 4 can consume `candidates_manifest.json` + `CandidateRecord`; treat `spec_sha256` as immutable.
 5. NEON: see `ARM_NEON_FEASIBILITY.md`. No NEON rows were added to the manifest (no AArch64 host, no upstream AArch64 backend).
+
+---
+
+## 9. Live host-box Rattle verification (2026-12-21)
+
+Host: Intel (family 6, model 207), flags avx2, avx512f/vl/bw/dq/vbmi2; OS XSAVE AVX and AVX-512 enabled. `RATTLE_BIN=/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle`.
+
+### Results
+
+| Step | Result |
+|---|---|
+| `verify_hw_dispatch.py --rattle-only` | exit 0; Rattle status `verified`; `harness_exit = 0` |
+| Library theorem (`verify_library`, crate `hw_dispatch`) | 13.69 s wall (`--rattle-only`); 11.84 s wall in the full run (theorem phase 9.96 s) |
+| Verdict harness (`verify_and_build_binary`, crate `harness`) | 5.59 s wall (`--rattle-only`); 5.22 s wall in the full run (harness theorem 2.20 s, verdict 3.00 s) |
+| Full `verify_hw_dispatch.py` | exit 0; C parity gcc 48/48, clang 48/48; objdump ISA audit gcc/clang ok; bench parity 336/336 rows per compiler |
+| Unit tests (`pytest -v rattle_hw_dispatch/tests`) | 35 passed |
+| Trust audit | 0 forbidden tokens across 23 `.rt`/`.antt` files |
+
+Manifest: all 12 proved Rattle candidates have `verification_status = verified`; every `c_kernel_status` is `unverified_c_baseline`.
+
+### Artifact SHA-256
+
+```text
+candidates/specs/Lib.antt             aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69
+candidates/proofs/Lib.antt            3783f920c707073cce3e2255e7ad909143a0e070c7efb901e35252b251e7fd89
+candidates/proofs/Invariants.antt     ded85aa8cfca2aebe1d0b46f58511bdec923d403056a488ffdb189a799f50b6e
+candidates/proofs/PredTileAvx2.antt   28e7556ba184fe3261615cbbebc5fd4b714560f3f52a318210c32d2087179992
+candidates/proofs/PredTileAvx512.antt 8f93618e0de482ae0b6967aeb1f76580cd83020cc1bd1cc9fea3954d318e1902
+candidates/src/lib.rt                cb402f4472be6df2aad3cb66c4d3cbeb82400b4303aa8ba04639ba7110cf4295
+candidates/harness/src/main.rt       64fe75f7edaf25f741c26480fee726a9ea9882d6c6ce11e65d29185bc6f89d7e
+candidates/harness/proofs/Invariants.antt b3d690d1558cc0f4ee9a2c72e10bfb0dec0bccc058aa332016be26ddb5096a3d
+candidates/harness/proofs/Lib.antt   b510b8cf4edabe0bf22d3006b57470800382f56961590e5572493810c38efc7d
+verdict harness binary               cc3a4fc41f7884ca58d413d7b36d8a63322a6d3d9fdc7cad2d1c67e4a79cb086
+```
+
+### What the live `rattle` binary required (changes vs `8058742c`)
+
+- `specs/Lib.antt`: import `≤` (contracts failed with `` `≤` is not in scope ``).
+- This release's `RattleAssembly.Mnemonics` has no `vpand`, `kmovw`, or `kandw`. The AVX2 tile uses `vpandq` (64-bit lane AND); the verdict binary encodes it as **VEX** `vandps %ymm` (`c5 fc 54`, `c5 ec 54`), so it stays AVX2-only. The AVX-512 tile uses `kandq`/`kmovq`, which this release models; those are AVX-512BW, so `fpr_i64.avx512f` now requires `avx512f` + `avx512bw`. The C `hw_avx512f` baseline still uses `kmovw`.
+- Proofs: loop invariants for the unroll tails, unroll parity conjuncts, explicit case proofs for the branchless / AVX tail / inner-tile / unroll2 loop-preservation lemmas, `fused_expected`/`fused_reduce` step lemmas, and wrapped-add-zero lemmas.
+- Verdict harness: `main` returns `u8` (this release does not implement `Termination` for `i64`); the output comparison loop is bounded by `k < 2048` with an inner `k < ps.0` guard, so its invariant is `k ≤ 2048`; new `harness/proofs/Invariants.antt` and `harness/proofs/Lib.antt`, passed by `verify_hw_dispatch.py`.
+- `isa_audit.py`: EVEX is checked at each instruction's opcode byte (a displacement byte `0x62` was a false positive); the AVX2 source audit expects `vpandq` and the objdump check on the compiled code remains the encoding authority.
+
+### objdump of the verdict harness
+
+- `hw_dispatch::avx2_pred_tile::asm-code`: 45 instructions, 0 EVEX, 0 `zmm`, 0 k-masks; AND is VEX `vandps %ymm`.
+- `hw_dispatch::avx512_pred_tile::asm-code`: EVEX `vpcmpltq zmm -> k`, VEX-encoded `kandq`/`kmovq` (AVX-512BW).
+- `fused_avx2` / `fused_avx512`: 0 EVEX.
+- C `hw_avx2` (gcc and clang): 0 EVEX, 0 `zmm`, 0 k-masks. C `hw_avx512f`: `kmovw` only.
+
+### Host benchmark summary (n = 16,777,216, median)
+
+| Kernel | gcc ns/row | gcc GB/s | clang ns/row | clang GB/s |
+|---|---:|---:|---:|---:|
+| scalar_ref | 5.382 | 4.48 | 2.301 | 10.49 |
+| branchless | 2.490 | 9.69 | 2.924 | 8.25 |
+| fused_unroll2 | 2.545 | 9.48 | 3.268 | 7.38 |
+| fused_unroll4 | 3.487 | 6.92 | 2.881 | 8.37 |
+| avx2 | 1.957 | 12.33 | 1.678 | 14.38 |
+| avx512f | 1.609 | 15.00 | 1.853 | 13.02 |
+| avx512vl_bw_dq | 1.501 | 16.07 | 1.581 | 15.26 |
+| avx512_vbmi2 | 1.329 | 18.16 | 1.546 | 15.61 |
+
+Noise: the box was shared during these runs (load average about 7–12; Track 1 / Track 6 benchmark jobs and a ReviewBot Spark pytest were running). gcc and clang disagree on scalar kernel ordering, so treat absolute timings and cross-compiler rankings as noisy; parity results are unaffected.

@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.harness.crate.given use main-given
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-i = λ v. v.i ≤ 2048;
+  loop-j = λ v. v.j ≤ 256;
+  loop-k = λ v. v.k ≤ 2048;
+}

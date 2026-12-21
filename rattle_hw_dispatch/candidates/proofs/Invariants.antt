@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleAssembly.Wide use with_bits
 from Rattle.hw_dispatch.crate.given use
     avx2_pred_tile-given, avx512_pred_tile-given,
@@ -82,18 +82,30 @@ abbrev pub fused_unroll2 {𝓁} : fused_unroll2-given {𝓁, _}
 fused_unroll2 = record {
   loop-i = λ v.
     (v.i ≤ v.n2)
+    × (v.i % 2 ≡ 0)
+    × (v.n2 % 2 ≡ 0)
     × (v.written ≤ v.i)
     × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
     × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
     × (length v.out.old ≡ length v.args.out.old)
     × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
   loop-i-measure = λ v. v.n2 - v.i;
+  loop-i-2 = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-2-measure = λ v. v.n - v.i;
 }
 
 abbrev pub fused_unroll4 {𝓁} : fused_unroll4-given {𝓁, _}
 fused_unroll4 = record {
   loop-i = λ v.
     (v.i ≤ v.n4)
+    × (v.i % 4 ≡ 0)
+    × (v.n4 % 4 ≡ 0)
     × (v.written ≤ v.i)
     × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
     × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
@@ -108,9 +120,17 @@ fused_unroll4 = record {
     × (length v.out.old ≡ length v.args.out.old)
     × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now (v.i + v.k));
   loop-k-measure = λ v. 4 - v.k;
+  loop-i-2 = λ v.
+    (v.i ≤ v.n)
+    × (v.written ≤ v.i)
+    × (v.written ≡ length (fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i))
+    × (v.acc ≡ fused_reduce v.a.now v.b.now v.c.now v.b_valid.now v.i)
+    × (length v.out.old ≡ length v.args.out.old)
+    × (take v.written v.out.old ≡ fused_expected v.a.now v.b.now v.c.now v.b_valid.now v.i);
+  loop-i-2-measure = λ v. v.n - v.i;
 }
 
-abbrev pub fused_bounds_elim {𝓁} : fused_bounds_elim-given {𝓁, _}
+abbrev pub fused_bounds_elim {𝓁} : fused_bounds_elim-given {𝓁}
 fused_bounds_elim = record {}
 
 abbrev pub fused_aligned_tiled {𝓁} : fused_aligned_tiled-given {𝓁, _}

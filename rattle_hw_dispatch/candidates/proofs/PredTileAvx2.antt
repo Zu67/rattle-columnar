@@ -1,5 +1,5 @@
 -- Formal AnTT proof that avx2_pred_tile's pure VEX AVX2 machine code
--- (vmovdqu + vpcmpgtq + vpand + vmovmskpd; zero EVEX / AVX-512VL) implements IsPredTile.
+-- (vmovdqu + vpcmpgtq + vpandq + vmovmskpd; zero EVEX / AVX-512VL) implements IsPredTile.
 from RattleGenerated.Prelude use ThisTarget
 mod PredTileAvx2 {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌

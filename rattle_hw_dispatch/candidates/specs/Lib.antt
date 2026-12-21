@@ -10,7 +10,7 @@
 -- bounds-eliminated) proves the SAME fused_expected / fused_reduce pair.
 -- Callers import these unfoldable pub postconditions without touching
 -- RattleAssembly proofs.
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleIntegers.Integer use ltb_ℤ
 from RattleGenerated.Prelude use pos, ℤ, ◌+ℤ◌, ◌*ℤ◌
 from Rattle.core.specs.Numbers.Int use wrapped

@@ -50,7 +50,7 @@ FUSION_STRATEGIES = (
 REQUIRED_CPUID_BY_ISA: dict[str, tuple[str, ...]] = {
     "scalar": (),
     "avx2": ("avx2",),
-    "avx512f": ("avx512f",),
+    "avx512f": ("avx512f", "avx512bw"),
     "avx512vl_bw_dq": ("avx512f", "avx512vl", "avx512bw", "avx512dq"),
     "avx512_vbmi2": ("avx512f", "avx512vl", "avx512bw", "avx512dq", "avx512_vbmi2"),
 }
@@ -410,7 +410,7 @@ def default_candidates(spec_hash: str, verification_status: str) -> list[Candida
             candidate_id="fpr_i64.avx512f",
             kernel=KERNEL_FILTER_PROJECT_REDUCE_I64,
             target_isa="avx512f",
-            required_cpuid_flags=("avx512f",),
+            required_cpuid_flags=("avx512f", "avx512bw"),
             alignment_bytes=64,
             unroll_factor=1,
             fusion_strategy="filter_project_reduce",
@@ -426,7 +426,11 @@ def default_candidates(spec_hash: str, verification_status: str) -> list[Candida
             + proofs_common,
             verification_status=st,
             c_symbol="avx512f",
-            notes="AVX-512F 8×i64 kmovw/kandw + vpcompressq; no VL/BW/DQ requirement.",
+            notes=(
+                "Proved Rattle AVX-512 tile uses kandq/kmovq (the only k-mask ops this Rattle "
+                "release models), which are AVX-512BW, so avx512f + avx512bw are required. "
+                "The C hw_avx512f baseline uses kmovw (AVX-512F only)."
+            ),
         ),
         CandidateRecord(
             candidate_id="fpr_i64.avx512vl_bw_dq",
