@@ -231,7 +231,7 @@
     "numa_node_count": 1
   },
   "cgroup": {
-    "cgroup": "/agent/workload",
+    "cgroup": "/cgroup/workload",
     "cpu.max": "max 100000",
     "cpu.cfs_quota_us": null,
     "cpu.cfs_period_us": null,

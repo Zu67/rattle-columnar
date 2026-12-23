@@ -1,5 +1,5 @@
 {
-  "hostname": "cursor",
+  "hostname": "cloud-vm-4vcpu",
   "os": "Linux-6.12.120+-x86_64-with-glibc2.39",
   "kernel": "6.12.120+",
   "cpu_model": "Intel(R) Xeon(R) Processor",
@@ -231,7 +231,7 @@
     "numa_node_count": 1
   },
   "cgroup": {
-    "cgroup": "/system.slice/pod-mlsbshghszajxeqgq5dpqqzdni-76e17312/cursor-agent/workload",
+    "cgroup": "/cgroup/workload",
     "cpu.max": "max 100000",
     "cpu.cfs_quota_us": null,
     "cpu.cfs_period_us": null,

@@ -56,33 +56,39 @@ def test_default_thread_count_is_capped() -> None:
     assert n == min(4, os.cpu_count() or 1)
 
 
+def _git_diff_vs_main(*pathspecs: str) -> str:
+    proc = subprocess.run(
+        ["git", "diff", "origin/main", "--", *pathspecs],
+        cwd=str(REPO),
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.strip()
+
+
 def test_zero_diff_against_existing_crates() -> None:
     # Frozen functional crates and license. README/phase1/phase2/rattle_simd_perf/
     # rattle_fused_sota may carry public-release path/doc hygiene vs origin/main;
     # their kernel sources and verified workers must still stay untouched.
-    proc = subprocess.run(
-        [
-            "git",
-            "diff",
-            "origin/main",
-            "--",
+    assert (
+        _git_diff_vs_main(
             "rattle_simd_lib/",
             "rattle_simd_compress/",
             "phase3/",
             "LICENSE",
             ".gitignore",
-        ],
-        cwd=str(REPO),
-        capture_output=True,
-        text=True,
+        )
+        == ""
     )
-    assert proc.returncode == 0
-    assert proc.stdout.strip() == ""
     # Public-release cleanup rewrites docs/driver path defaults only — not
-    # verified kernel sources under these trees.
+    # verified .rt / .antt sources. Explicit worker/proof/spec trees plus a
+    # repo-wide glob so every verified kernel stays zero-diff vs origin/main.
     for rel in (
         "rattle_simd_perf/src/",
         "rattle_simd_perf/bench/worker/",
+        "rattle_simd_perf/proofs/",
+        "rattle_simd_perf/specs/",
         "rattle_fused_sota/src/",
         "rattle_fused_sota/proofs/",
         "rattle_fused_sota/specs/",
@@ -90,12 +96,9 @@ def test_zero_diff_against_existing_crates() -> None:
         "phase1/*.antt",
         "phase2/primitives/",
         "phase2/fused/",
+        "phase2/bench/avx512_worker/",
+        "phase2/bench/avx512_col_worker/",
+        ":(glob)**/*.rt",
+        ":(glob)**/*.antt",
     ):
-        src = subprocess.run(
-            ["git", "diff", "origin/main", "--", rel],
-            cwd=str(REPO),
-            capture_output=True,
-            text=True,
-        )
-        assert src.returncode == 0
-        assert src.stdout.strip() == "", rel
+        assert _git_diff_vs_main(rel) == "", rel
