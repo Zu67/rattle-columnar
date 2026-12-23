@@ -1,0 +1,49 @@
+-- Universal Level-5 AnTT specification for masked_reduction_v1.
+-- Exact wrapping accumulator, sticky overflow flag, NULL immunity, completeness.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌
+from RattleIntegers.Integer use ltb_ℤ, neg_ℤ
+from RattleGenerated.Prelude use Bool, eqb, false, true, not, pos, ℤ, ◌+ℤ◌, ◌*ℤ◌, ◌&&◌, ◌||◌
+from Rattle.core.specs.Numbers.Int use wrapped
+from native.List use get_or, length
+from std.List use List
+from std.Bool use cond
+from std.Path use ◌≡◌
+
+abbrev pub bit_valid_at : List ℕ → ℕ → Bool
+bit_valid_at bm i = not (eqb ((get_or bm (i / 8) 0 / (2 ^ (i % 8))) % 2) 0)
+
+abbrev pub flag_selected : List ℕ → ℕ → Bool
+flag_selected flags i = not (eqb ((get_or flags i 0) % 2) 0)
+
+abbrev pub row_selected_val : List ℕ → List ℕ → List ℕ → ℕ → Bool
+row_selected_val a_valid b_valid flags i =
+    bit_valid_at a_valid i && bit_valid_at b_valid i && flag_selected flags i
+
+abbrev pub fits_i64 : ℤ → Bool
+fits_i64 x = not (ltb_ℤ x (neg_ℤ (pos (2 ^ 63)))) && ltb_ℤ x (pos (2 ^ 63))
+
+abbrev pub masked_dot_acc : List ℤ → List ℤ → List ℕ → List ℕ → List ℕ → ℕ → ℤ
+masked_dot_acc a b a_valid b_valid flags zero = pos 0
+masked_dot_acc a b a_valid b_valid flags (suc i) =
+    cond (row_selected_val a_valid b_valid flags i)
+         (wrapped 64 (masked_dot_acc a b a_valid b_valid flags i
+                      +ℤ (wrapped 64 (get_or a i (pos 0) *ℤ get_or b i (pos 0)))))
+         (masked_dot_acc a b a_valid b_valid flags i)
+
+abbrev pub step_ovf : ℤ → ℤ → ℤ → Bool
+step_ovf acc ai bi =
+    not (fits_i64 (ai *ℤ bi)) || not (fits_i64 (acc +ℤ wrapped 64 (ai *ℤ bi)))
+
+abbrev pub masked_dot_ovf_bool : List ℤ → List ℤ → List ℕ → List ℕ → List ℕ → ℕ → Bool
+masked_dot_ovf_bool a b a_valid b_valid flags zero = false
+masked_dot_ovf_bool a b a_valid b_valid flags (suc i) =
+    masked_dot_ovf_bool a b a_valid b_valid flags i ||
+    cond (row_selected_val a_valid b_valid flags i)
+         (step_ovf (masked_dot_acc a b a_valid b_valid flags i)
+                   (get_or a i (pos 0)) (get_or b i (pos 0)))
+         false
+
+abbrev pub masked_dot_ovf : List ℤ → List ℤ → List ℕ → List ℕ → List ℕ → ℕ → ℕ
+masked_dot_ovf a b a_valid b_valid flags n =
+    cond (masked_dot_ovf_bool a b a_valid b_valid flags n) 1 0

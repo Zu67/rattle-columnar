@@ -1,0 +1,53 @@
+-- Specification of the AVX-512 2048-row fused signed-int64 predicate tile
+-- AND full Level-5 equality functional specification for fused_scalar_i64 (D2)
+-- and fused_avx512_i64 (E: AVX-512 tile + compaction + scalar tail).
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from RattleIntegers.Integer use ltb_ℤ
+from RattleGenerated.Prelude use pos, ℤ, ◌+ℤ◌, ◌*ℤ◌
+from Rattle.core.specs.Numbers.Int use wrapped
+from RattleAssembly.Wide use has_bit, with_bits
+from native.List use get_or, length, take
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub turn : ℕ
+turn = 0
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at xs i = get_or xs i 0
+
+abbrev pub at_i64 : List ℤ → ℕ → ℤ
+at_i64 xs i = get_or xs i (pos 0)
+
+abbrev pub lane_match : (a c : List ℤ) (b_valid : List ℕ) (j k : ℕ) → Bool
+lane_match a c b_valid j k =
+    ltb_ℤ (pos 100) (at_i64 a (8 * j + k)) && ltb_ℤ (at_i64 c (8 * j + k)) (pos 500) && has_bit (at b_valid j) k
+
+abbrev pub mask_byte : (a c : List ℤ) (b_valid : List ℕ) (j : ℕ) → ℕ
+mask_byte a c b_valid j = with_bits 8 (lane_match a c b_valid j)
+
+abbrev pub IsPredTile : (a c : List ℤ) (b_valid out_mask : List ℕ) → Type 0
+IsPredTile a c b_valid out_mask =
+    (j : ℕ) → j < 256 → at out_mask j ≡ mask_byte a c b_valid j
+
+abbrev pub row_matches_val : ℤ → ℤ → List ℕ → ℕ → Bool
+row_matches_val ai ci b_valid i =
+    ltb_ℤ (pos 100) ai && ltb_ℤ ci (pos 500) && has_bit (at b_valid (i / 8)) (i % 8)
+
+abbrev pub row_matches : List ℤ → List ℤ → List ℕ → ℕ → Bool
+row_matches a c b_valid i =
+    row_matches_val (at_i64 a i) (at_i64 c i) b_valid i
+
+abbrev pub row_proj_val : ℤ → ℤ → ℤ
+row_proj_val ai bi = wrapped 64 (wrapped 64 (ai *ℤ pos 3) +ℤ bi)
+
+abbrev pub row_proj : List ℤ → List ℤ → ℕ → ℤ
+row_proj a b i = row_proj_val (at_i64 a i) (at_i64 b i)
+
+abbrev pub fused_expected : List ℤ → List ℤ → List ℤ → List ℕ → ℕ → List ℤ
+fused_expected a b c b_valid zero = []
+fused_expected a b c b_valid (suc i) =
+    cond (row_matches a c b_valid i)
+         (fused_expected a b c b_valid i ++ (row_proj a b i ∷ []))
+         (fused_expected a b c b_valid i)

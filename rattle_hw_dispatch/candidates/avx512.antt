@@ -1,0 +1,7 @@
+-- Assembly proof that avx512_pred_tile implements IsPredTile lives in
+-- proofs/PredTileAvx512.antt. The three Track-4 ISA tags (avx512f,
+-- avx512vl_bw_dq, avx512_vbmi2) share this spec; C compiles distinct
+-- target-attribute copies so empirical dispatch can pick among them.
+from RattleGenerated.Prelude use ThisTarget
+mod avx512_inv ⦃this_target : ThisTarget⦄ where
+from Rattle.hw_dispatch.specs use IsPredTile, fused_fpr_post

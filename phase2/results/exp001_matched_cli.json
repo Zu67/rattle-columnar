@@ -1,0 +1,195 @@
+{
+  "warmup": 2,
+  "iters": 9,
+  "datasets": {
+    "events.ndjson": {
+      "raw_bytes": 25000131,
+      "comp_bytes": 2777231,
+      "cat_raw_pipe_floor": {
+        "wall": {
+          "min_ms": 36.153,
+          "p50_ms": 45.843,
+          "p95_ms": 63.075,
+          "stdev_ms": 9.895,
+          "runs": 9
+        }
+      },
+      "c_libdeflate_cli": {
+        "wall": {
+          "min_ms": 41.558,
+          "p50_ms": 46.444,
+          "p95_ms": 62.07,
+          "stdev_ms": 7.321,
+          "runs": 9
+        },
+        "compute": {
+          "min_ms": 20.963,
+          "p50_ms": 22.361,
+          "p95_ms": 24.957,
+          "stdev_ms": 1.331,
+          "runs": 9
+        }
+      },
+      "c_zlib_cli": {
+        "wall": {
+          "min_ms": 69.787,
+          "p50_ms": 76.918,
+          "p95_ms": 87.707,
+          "stdev_ms": 5.619,
+          "runs": 9
+        },
+        "compute": {
+          "min_ms": 48.273,
+          "p50_ms": 50.994,
+          "p95_ms": 60.046,
+          "stdev_ms": 4.415,
+          "runs": 9
+        }
+      },
+      "rattle_faster_proved_cli": {
+        "wall": {
+          "min_ms": 70.476,
+          "p50_ms": 77.203,
+          "p95_ms": 83.506,
+          "stdev_ms": 4.824,
+          "runs": 9
+        }
+      },
+      "rattle_assembly_proved_cli": {
+        "wall": {
+          "min_ms": 68.326,
+          "p50_ms": 82.121,
+          "p95_ms": 90.152,
+          "stdev_ms": 8.324,
+          "runs": 9
+        }
+      }
+    },
+    "rows.csv": {
+      "raw_bytes": 25000031,
+      "comp_bytes": 6618989,
+      "cat_raw_pipe_floor": {
+        "wall": {
+          "min_ms": 32.336,
+          "p50_ms": 40.536,
+          "p95_ms": 46.893,
+          "stdev_ms": 5.462,
+          "runs": 9
+        }
+      },
+      "c_libdeflate_cli": {
+        "wall": {
+          "min_ms": 65.561,
+          "p50_ms": 67.1,
+          "p95_ms": 82.818,
+          "stdev_ms": 5.87,
+          "runs": 9
+        },
+        "compute": {
+          "min_ms": 39.346,
+          "p50_ms": 39.919,
+          "p95_ms": 53.183,
+          "stdev_ms": 4.453,
+          "runs": 9
+        }
+      },
+      "c_zlib_cli": {
+        "wall": {
+          "min_ms": 108.291,
+          "p50_ms": 110.541,
+          "p95_ms": 119.141,
+          "stdev_ms": 3.252,
+          "runs": 9
+        },
+        "compute": {
+          "min_ms": 82.854,
+          "p50_ms": 83.19,
+          "p95_ms": 85.577,
+          "stdev_ms": 0.942,
+          "runs": 9
+        }
+      },
+      "rattle_faster_proved_cli": {
+        "wall": {
+          "min_ms": 50.464,
+          "p50_ms": 53.232,
+          "p95_ms": 59.55,
+          "stdev_ms": 2.425,
+          "runs": 9
+        }
+      },
+      "rattle_assembly_proved_cli": {
+        "wall": {
+          "min_ms": 49.96,
+          "p50_ms": 57.115,
+          "p95_ms": 61.205,
+          "stdev_ms": 5.303,
+          "runs": 9
+        }
+      }
+    },
+    "random.bin": {
+      "raw_bytes": 25000000,
+      "comp_bytes": 25007636,
+      "cat_raw_pipe_floor": {
+        "wall": {
+          "min_ms": 31.387,
+          "p50_ms": 36.447,
+          "p95_ms": 44.239,
+          "stdev_ms": 5.197,
+          "runs": 9
+        }
+      },
+      "c_libdeflate_cli": {
+        "wall": {
+          "min_ms": 47.663,
+          "p50_ms": 55.611,
+          "p95_ms": 59.805,
+          "stdev_ms": 3.787,
+          "runs": 9
+        },
+        "compute": {
+          "min_ms": 11.836,
+          "p50_ms": 15.508,
+          "p95_ms": 17.039,
+          "stdev_ms": 1.637,
+          "runs": 9
+        }
+      },
+      "c_zlib_cli": {
+        "wall": {
+          "min_ms": 55.429,
+          "p50_ms": 62.739,
+          "p95_ms": 81.3,
+          "stdev_ms": 7.184,
+          "runs": 9
+        },
+        "compute": {
+          "min_ms": 20.063,
+          "p50_ms": 22.763,
+          "p95_ms": 24.093,
+          "stdev_ms": 1.194,
+          "runs": 9
+        }
+      },
+      "rattle_faster_proved_cli": {
+        "wall": {
+          "min_ms": 49.318,
+          "p50_ms": 56.08,
+          "p95_ms": 70.804,
+          "stdev_ms": 6.477,
+          "runs": 9
+        }
+      },
+      "rattle_assembly_proved_cli": {
+        "wall": {
+          "min_ms": 47.074,
+          "p50_ms": 51.051,
+          "p95_ms": 73.13,
+          "stdev_ms": 7.642,
+          "runs": 9
+        }
+      }
+    }
+  }
+}

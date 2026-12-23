@@ -1,0 +1,587 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+mod PredTileAvx512
+mod PredTileAvx2
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use pos, ℤ, false, true
+from Rattle.core.specs.Numbers.Int use wrapped, signed, unsigned
+from RattleIntegers.Integer use ltb_ℤ, ◌+ℤ◌
+from RattleAssembly.Wide use has_bit, with_bits
+from RattleAssembly.Proofs.Masks use has_bit-with_bits, with_bits-lt
+use Rattle.hw_dispatch.crate.assembly as assembly
+use Rattle.hw_dispatch.crate.needs as needs
+from Rattle.hw_dispatch.specs use
+    IsPredTile, at, at_i64, fused_expected, fused_reduce, fused_fpr_post,
+    lane_match, mask_byte, row_matches, row_matches_val, row_proj, row_proj_val
+from native.Nat use le_of_suc-le-suc, not-suc-le-zero
+from native.List use
+    drop, get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same,
+    length, length-append, length-set, set, take, take-set_of_le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from RattleTyping.Rules.Elements use IsItem
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ============================================================================
+-- 1. SHARED LIST & SPEC HELPER LEMMAS
+-- ============================================================================
+
+get_or_of_some {ℓ} : {A : Type ℓ} → (l : List A) → (i : ℕ) → (x d : A)
+    → get_elem? l i ≡ some x
+    → get_or l i d ≡ x
+get_or_of_some [] i x d h = grind only (h)
+get_or_of_some (a ∷ xs) zero x d h = grind only (h)
+get_or_of_some (a ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+take_set_snoc {ℓ} : {A : Type ℓ} → (l : List A) → (w : ℕ) → (v : A)
+    → w < length l
+    → take (suc w) (set l w v) ≡ take w l ++ (v ∷ [])
+take_set_snoc [] w v h = absurd (not-suc-le-zero h)
+take_set_snoc (x ∷ xs) zero v h = refl
+take_set_snoc (x ∷ xs) (suc w) v h =
+    ap (λ r. x ∷ r) (take_set_snoc xs w v (le_of_suc-le-suc h))
+
+get_or_drop {ℓ} : {A : Type ℓ} → (l : List A) → (s i : ℕ) → (d : A)
+    → get_or (drop s l) i d ≡ get_or l (s + i) d
+get_or_drop l zero i d = grind_qf
+get_or_drop [] (suc s) i d = refl
+get_or_drop (x ∷ xs) (suc s) i d = grind only (get_or_drop xs s i d)
+
+get_or_take {ℓ} : {A : Type ℓ} → (l : List A) → (m i : ℕ) → (d : A)
+    → i < m
+    → get_or (take m l) i d ≡ get_or l i d
+get_or_take l zero i d h = absurd (not-suc-le-zero h)
+get_or_take [] (suc m) i d h = refl
+get_or_take (x ∷ xs) (suc m) zero d h = refl
+get_or_take (x ∷ xs) (suc m) (suc i) d h = get_or_take xs m i d (le_of_suc-le-suc h)
+
+fused_expected_skip : (a b c : List ℤ) (bv : List ℕ) (base k : ℕ)
+    → ((m : ℕ) → m < k → row_matches a c bv (base + m) ≡ false)
+    → fused_expected a b c bv (base + k) ≡ fused_expected a b c bv base
+fused_expected_skip a b c bv base zero h = grind_qf
+fused_expected_skip a b c bv base (suc k) h =
+    let prev = fused_expected_skip a b c bv base k (λ m hm. h m (omega hm)) in
+    let here = h k omega in
+    let step : base + suc k ≡ suc (base + k) = omega in
+    grind only (prev, here, step)
+
+fused_reduce_skip : (a b c : List ℤ) (bv : List ℕ) (base k : ℕ)
+    → ((m : ℕ) → m < k → row_matches a c bv (base + m) ≡ false)
+    → fused_reduce a b c bv (base + k) ≡ fused_reduce a b c bv base
+fused_reduce_skip a b c bv base zero h = grind_qf
+fused_reduce_skip a b c bv base (suc k) h =
+    let prev = fused_reduce_skip a b c bv base k (λ m hm. h m (omega hm)) in
+    let here = h k omega in
+    let step : base + suc k ≡ suc (base + k) = omega in
+    grind only (prev, here, step)
+
+wrapped_idem : (x : ℤ) → wrapped 64 (wrapped 64 x) ≡ wrapped 64 x
+unfolding wrapped unsigned signed
+wrapped_idem x = grind_qf
+
+wrapped_add_zero : (x : ℤ) → wrapped 64 (x +ℤ pos 0) ≡ wrapped 64 x
+unfolding wrapped unsigned signed
+wrapped_add_zero x = grind_qf
+
+wrapped_reduce : (a b c : List ℤ) (bv : List ℕ) (k : ℕ) → wrapped 64 (fused_reduce a b c bv k) ≡ fused_reduce a b c bv k
+unfolding wrapped unsigned signed fused_reduce
+wrapped_reduce a b c bv zero = grind_qf
+wrapped_reduce a b c bv (suc k) = grind only (wrapped_idem (fused_reduce a b c bv k +ℤ row_proj a b k), wrapped_reduce a b c bv k)
+
+fused_expected_suc_true : (a b c : List ℤ) (bv : List ℕ) (k : ℕ)
+    → row_matches a c bv k ≡ true
+    → fused_expected a b c bv (suc k) ≡ fused_expected a b c bv k ++ (row_proj a b k ∷ [])
+fused_expected_suc_true a b c bv k h = grind only (h)
+
+fused_expected_suc_false : (a b c : List ℤ) (bv : List ℕ) (k : ℕ)
+    → row_matches a c bv k ≡ false
+    → fused_expected a b c bv (suc k) ≡ fused_expected a b c bv k
+fused_expected_suc_false a b c bv k h = grind only (h)
+
+fused_reduce_suc_true : (a b c : List ℤ) (bv : List ℕ) (k : ℕ)
+    → row_matches a c bv k ≡ true
+    → fused_reduce a b c bv (suc k) ≡ wrapped 64 (fused_reduce a b c bv k +ℤ row_proj a b k)
+fused_reduce_suc_true a b c bv k h = grind only (h)
+
+fused_reduce_suc_false : (a b c : List ℤ) (bv : List ℕ) (k : ℕ)
+    → row_matches a c bv k ≡ false
+    → fused_reduce a b c bv (suc k) ≡ fused_reduce a b c bv k
+fused_reduce_suc_false a b c bv k h = grind only (h)
+
+-- ============================================================================
+-- 2. SIMD PREDICATE TILE MACHINE-CODE PROOFS (AVX-512 & AVX2)
+-- ============================================================================
+
+pub avx512_pred_tile-asm-by_hand {𝓁} : assembly.avx512_pred_tile {𝓁}
+avx512_pred_tile-asm-by_hand _ out_mask a c b_valid valid _ =
+    PredTileAvx512.implements {𝓁} out_mask.old a.now c.now b_valid.now valid
+
+pub avx2_pred_tile-asm-by_hand {𝓁} : assembly.avx2_pred_tile {𝓁}
+avx2_pred_tile-asm-by_hand _ out_mask a c b_valid valid _ =
+    PredTileAvx2.implements {𝓁} out_mask.old a.now c.now b_valid.now valid
+
+pub pred_byte_ref-loop-k-init {𝓁} : needs.pred_byte_ref-loop-k-init-goal {𝓁}
+unfolding with_bits
+pred_byte_ref-loop-k-init _ = (omega, refl, refl, omega)
+
+pub pred_byte_ref-loop-k-preserved {𝓁} : needs.pred_byte_ref-loop-k-preserved-goal {𝓁}
+unfolding with_bits
+pred_byte_ref-loop-k-preserved known =
+    let (le, eq, bit_eq, m_lt) = known.loop-k.invariant in
+    (omega,
+      grind (get_elem?-eq-get_or {A = ℕ} _ 0, get_elem?-eq-get_or {A = ℤ} _ (pos 0), eq, bit_eq),
+      grind bit_eq,
+      grind (eq, bit_eq, m_lt, with_bits-lt))
+
+pub pred_byte_ref-returns {𝓁} : needs.pred_byte_ref-returns-goal {𝓁}
+pred_byte_ref-returns known =
+    let (le, eq, bit_eq, m_lt) = known.loop-k.invariant in
+    grind (eq, m_lt)
+
+pub avx512_pred_tile-loop-j-preserved {𝓁} : needs.avx512_pred_tile-loop-j-preserved-goal {𝓁}
+avx512_pred_tile-loop-j-preserved known =
+    let (le, len, done) = known.loop-j.invariant in
+    (omega, grind length-set, λ i is_done. grind (get_or-set-ne, get_or-set_same))
+
+pub avx2_pred_tile-loop-j-preserved {𝓁} : needs.avx2_pred_tile-loop-j-preserved-goal {𝓁}
+avx2_pred_tile-loop-j-preserved known =
+    let (le, len, done) = known.loop-j.invariant in
+    (omega, grind length-set, λ i is_done. grind (get_or-set-ne, get_or-set_same))
+
+-- ============================================================================
+-- 3. LEVEL-5 EQUALITY: helpers, scalar, branchless, AVX2, AVX-512
+-- ============================================================================
+
+pub fused_row_matches-returns {𝓁} : needs.fused_row_matches-returns-goal {𝓁}
+fused_row_matches-returns known =
+    grind (with_elements, get_or_of_some)
+
+pub compact_mask_byte-returns-then-mask_byte-eq0 {𝓁} : needs.compact_mask_byte-returns-then-mask_byte-eq0-goal {𝓁}
+compact_mask_byte-returns-then-mask_byte-eq0 known =
+    let all_false : (m : ℕ) → m < 8 → row_matches known.args.a.now known.args.c.now known.args.b_valid.now (known.args.row_base + m) ≡ false =
+      λ m hm.
+        let hb = known.requires.10 m hm in
+        grind only (hb, known.if-mask_byte-eq0.is) in
+    let skip = fused_expected_skip known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.args.row_base 8 all_false in
+    let skip_r = fused_reduce_skip known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.args.row_base 8 all_false in
+    grind (skip, skip_r)
+
+pub compact_mask_byte-loop-k-preserved {𝓁} : needs.compact_mask_byte-loop-k-preserved-goal {𝓁}
+compact_mask_byte-loop-k-preserved known =
+    let idx = known.args.row_base + known.loop-k.k in
+    let next_idx : known.args.row_base + known.k.result ≡ suc idx = grind only (known.k.is) in
+    let hb = known.requires.10 known.loop-k.k known.loop-k-test.is in
+    elim known.if-mask_byte-eq1.branch [
+      inl way ↦
+        let ai_eq = get_or_of_some known.args.a.now idx way.element-a.value (pos 0) way.element-a.is in
+        let bi_eq = get_or_of_some known.args.b.now idx way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-k.written < length known.loop-k.out =
+          grind only (known.loop-k.invariant, known.loop-k-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-k.out known.loop-k.written way.fused_row_project-proj.result w_lt in
+        grind only (
+          ai_eq, bi_eq, hb, next_idx, take_step, length-append, length-set,
+          known.loop-k.invariant, known.loop-k-test.is, known.k.is,
+          way.if-mask_byte-eq1.is, way.fused_row_project-proj.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          hb, next_idx,
+          known.loop-k.invariant, known.loop-k-test.is, known.k.is,
+          way.if-mask_byte-eq1.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+pub fused_scalar_ref-loop-i-preserved {𝓁} : needs.fused_scalar_ref-loop-i-preserved-goal {𝓁}
+fused_scalar_ref-loop-i-preserved known =
+    let ai_eq = get_or_of_some known.args.a.now known.loop-i.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq = get_or_of_some known.args.c.now known.loop-i.i known.element-c.value (pos 0) known.element-c.is in
+    let next_i : known.i.result ≡ suc known.loop-i.i = grind only (known.i.is) in
+    elim known.if-fused_row_matches.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now known.loop-i.i way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-i.written < length known.loop-i.out =
+          grind only (known.loop-i.invariant, known.loop-i-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-i.out known.loop-i.written way.fused_row_project-proj.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.fused_row_project-proj.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+pub fused_branchless-loop-i-preserved {𝓁} : needs.fused_branchless-loop-i-preserved-goal {𝓁}
+unfolding fused_expected fused_reduce row_matches RattleSpecs.ThisTarget.usize_bits
+fused_branchless-loop-i-preserved known =
+    let ai_eq = get_or_of_some known.args.a.now known.loop-i.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq = get_or_of_some known.args.c.now known.loop-i.i known.element-c.value (pos 0) known.element-c.is in
+    let bi_eq = get_or_of_some known.args.b.now known.loop-i.i known.element-b.value (pos 0) known.element-b.is in
+    let next_i : known.i.result ≡ suc known.loop-i.i = grind only (known.i.is) in
+    elim known.if-pred.branch [
+      inl way ↦
+        let w_lt : known.loop-i.written < length known.loop-i.out =
+          grind only (known.loop-i.invariant, known.loop-i-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-i.out known.loop-i.written known.fused_row_project-proj.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set, way, known.element-out.is, known.written.is, known.wrapping_add-acc.ensures.value, known.i.is,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches-pred.ensures.value,
+          known.fused_row_project-proj.ensures.value,
+          known.written.is, known.wrapping_add-acc.ensures.value
+        )
+    | inr way ↦
+        let take_same = take-set_of_le known.loop-i.written known.loop-i.out known.loop-i.written known.fused_row_project-proj.result omega in
+        let (_, _, _, acc_is, _, _) = known.loop-i.invariant in
+        let z : known.if-pred.value ≡ pos 0 = grind only (way.value-is) in
+        let w0 : known.wrapping_add-acc.result ≡ wrapped 64 (known.loop-i.acc +ℤ known.if-pred.value) = grind only (known.wrapping_add-acc.ensures.value) in
+        let az = wrapped_add_zero known.loop-i.acc in
+        let idem = wrapped_reduce known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.loop-i.i in let _idem2 = wrapped_idem (fused_reduce known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.loop-i.i) in
+        let step : fused_reduce known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.i.result ≡ fused_reduce known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.loop-i.i =
+          grind only (next_i, way.if-pred.is, known.fused_row_matches-pred.ensures.value, ai_eq, ci_eq) in
+        let acc_done : known.wrapping_add-acc.result ≡ fused_reduce known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.i.result =
+          grind only (w0, z, az, idem, acc_is, step) in
+        grind only (
+          acc_done, ai_eq, ci_eq, bi_eq, next_i, take_same, length-set, way, known.element-out.is, known.written.is, known.wrapping_add-acc.ensures.value, known.i.is,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches-pred.ensures.value,
+          known.fused_row_project-proj.ensures.value,
+          known.written.is, known.wrapping_add-acc.ensures.value
+        )
+    ]
+
+pub fused_avx2-compact_mask_byte-pair-requires {𝓁} : needs.fused_avx2-compact_mask_byte-pair-requires-goal {𝓁}
+fused_avx2-compact_mask_byte-pair-requires known =
+    let mb_eq = known.avx2_pred_tile.ensures.value known.loop-j.j known.loop-j-test.is in
+    let elem_eq = get_or_of_some known.borrow-avx2_pred_tile.new known.loop-j.j known.element-mask_tile.value 0 known.element-mask_tile.is in
+    let bit_ok : (k : ℕ) → k < 8 → has_bit known.element-mask_tile.value k ≡ row_matches known.args.a.now known.args.c.now known.args.b_valid.now ((known.row_base.result + known.loop-j.j * 8) + k) =
+      λ k hk.
+        let hb1 = has_bit-with_bits 8 (lane_match known.in-Some.field-0.now known.in-Some-first_chunk.field-0.now known.in-Some-first_chunk-2.field-0.now known.loop-j.j) k in
+        let a_el : get_or known.in-Some.field-0.now (8 * known.loop-j.j + k) (pos 0) ≡ get_or known.args.a.now ((known.row_base.result + known.loop-j.j * 8) + k) (pos 0) =
+          grind only (get_or_take, get_or_drop, known.first_chunk.ensures.value, known.split_at-a_tail.ensures.rest, known.in-Some.is, known.loop-j-test.is, hk) in
+        let c_el : get_or known.in-Some-first_chunk.field-0.now (8 * known.loop-j.j + k) (pos 0) ≡ get_or known.args.c.now ((known.row_base.result + known.loop-j.j * 8) + k) (pos 0) =
+          grind only (get_or_take, get_or_drop, known.first_chunk-2.ensures.value, known.split_at-c_tail.ensures.rest, known.in-Some-first_chunk.is, known.loop-j-test.is, hk) in
+        let bv_el : get_or known.in-Some-first_chunk-2.field-0.now known.loop-j.j 0 ≡ get_or known.args.b_valid.now (((known.row_base.result + known.loop-j.j * 8) + k) / 8) 0 =
+          grind only (get_or_take, get_or_drop, known.first_chunk-3.ensures.value, known.split_at-bv_tail.ensures.rest, known.in-Some-first_chunk-2.is, known.row_base.is, known.byte_base.is, known.loop-j-test.is, hk) in
+        grind only (mb_eq, elem_eq, hb1, a_el, c_el, bv_el, hk, known.row_base.is, known.byte_base.is) in
+    grind only (bit_ok, known.loop-j.invariant, known.loop-j-test.is, known.loop-t.invariant, known.loop-t-test.is, known.row_base.is, known.full_tiles.is, known.requires)
+
+pub fused_avx2-loop-i-preserved {𝓁} : needs.fused_avx2-loop-i-preserved-goal {𝓁}
+fused_avx2-loop-i-preserved known =
+    let ai_eq = get_or_of_some known.args.a.now known.loop-i.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq = get_or_of_some known.args.c.now known.loop-i.i known.element-c.value (pos 0) known.element-c.is in
+    let next_i : known.i-2.result ≡ suc known.loop-i.i = grind only (known.i-2.is) in
+    elim known.if-fused_row_matches.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now known.loop-i.i way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-i.written < length known.loop-i.out =
+          grind only (known.loop-i.invariant, known.loop-i-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-i.out known.loop-i.written way.fused_row_project-proj.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.fused_row_project-proj.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+
+pub fused_avx512-compact_mask_byte-pair-requires {𝓁} : needs.fused_avx512-compact_mask_byte-pair-requires-goal {𝓁}
+fused_avx512-compact_mask_byte-pair-requires known =
+    let mb_eq = known.avx512_pred_tile.ensures.value known.loop-j.j known.loop-j-test.is in
+    let elem_eq = get_or_of_some known.borrow-avx512_pred_tile.new known.loop-j.j known.element-mask_tile.value 0 known.element-mask_tile.is in
+    let bit_ok : (k : ℕ) → k < 8 → has_bit known.element-mask_tile.value k ≡ row_matches known.args.a.now known.args.c.now known.args.b_valid.now ((known.row_base.result + known.loop-j.j * 8) + k) =
+      λ k hk.
+        let hb1 = has_bit-with_bits 8 (lane_match known.in-Some.field-0.now known.in-Some-first_chunk.field-0.now known.in-Some-first_chunk-2.field-0.now known.loop-j.j) k in
+        let a_el : get_or known.in-Some.field-0.now (8 * known.loop-j.j + k) (pos 0) ≡ get_or known.args.a.now ((known.row_base.result + known.loop-j.j * 8) + k) (pos 0) =
+          grind only (get_or_take, get_or_drop, known.first_chunk.ensures.value, known.split_at-a_tail.ensures.rest, known.in-Some.is, known.loop-j-test.is, hk) in
+        let c_el : get_or known.in-Some-first_chunk.field-0.now (8 * known.loop-j.j + k) (pos 0) ≡ get_or known.args.c.now ((known.row_base.result + known.loop-j.j * 8) + k) (pos 0) =
+          grind only (get_or_take, get_or_drop, known.first_chunk-2.ensures.value, known.split_at-c_tail.ensures.rest, known.in-Some-first_chunk.is, known.loop-j-test.is, hk) in
+        let bv_el : get_or known.in-Some-first_chunk-2.field-0.now known.loop-j.j 0 ≡ get_or known.args.b_valid.now (((known.row_base.result + known.loop-j.j * 8) + k) / 8) 0 =
+          grind only (get_or_take, get_or_drop, known.first_chunk-3.ensures.value, known.split_at-bv_tail.ensures.rest, known.in-Some-first_chunk-2.is, known.row_base.is, known.byte_base.is, known.loop-j-test.is, hk) in
+        grind only (mb_eq, elem_eq, hb1, a_el, c_el, bv_el, hk, known.row_base.is, known.byte_base.is) in
+    grind only (bit_ok, known.loop-j.invariant, known.loop-j-test.is, known.loop-t.invariant, known.loop-t-test.is, known.row_base.is, known.full_tiles.is, known.requires)
+
+pub fused_avx512-loop-i-preserved {𝓁} : needs.fused_avx512-loop-i-preserved-goal {𝓁}
+fused_avx512-loop-i-preserved known =
+    let ai_eq = get_or_of_some known.args.a.now known.loop-i.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq = get_or_of_some known.args.c.now known.loop-i.i known.element-c.value (pos 0) known.element-c.is in
+    let next_i : known.i-2.result ≡ suc known.loop-i.i = grind only (known.i-2.is) in
+    elim known.if-fused_row_matches.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now known.loop-i.i way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-i.written < length known.loop-i.out =
+          grind only (known.loop-i.invariant, known.loop-i-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-i.out known.loop-i.written way.fused_row_project-proj.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.fused_row_project-proj.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+
+pub fused_unroll2-loop-i-preserved {𝓁} : needs.fused_unroll2-loop-i-preserved-goal {𝓁}
+unfolding fused_expected fused_reduce row_matches row_proj
+fused_unroll2-loop-i-preserved known =
+    let a0 = get_or_of_some known.args.a.now known.loop-i.i known.element-a.value (pos 0) known.element-a.is in
+    let c0 = get_or_of_some known.args.c.now known.loop-i.i known.element-c.value (pos 0) known.element-c.is in
+    let i1_eq : known.i1.result ≡ suc known.loop-i.i = grind only (known.i1.is) in
+    let next_i : known.i.result ≡ suc (suc known.loop-i.i) = grind only (known.i.is, i1_eq) in
+    let a1 = get_or_of_some known.args.a.now (suc known.loop-i.i) known.element-a-2.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.a.now q known.element-a-2.value) i1_eq known.element-a-2.is) in
+    let c1 = get_or_of_some known.args.c.now (suc known.loop-i.i) known.element-c-2.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.c.now q known.element-c-2.value) i1_eq known.element-c-2.is) in
+    elim known.if-fused_row_matches.branch [
+      inl w0 ↦
+        let b0 = get_or_of_some known.args.b.now known.loop-i.i w0.element-b.value (pos 0) w0.element-b.is in
+        let m0 : row_matches known.args.a.now known.args.c.now known.args.b_valid.now known.loop-i.i ≡ true = grind only (a0, c0, known.fused_row_matches.ensures.value, w0.if-fused_row_matches.is) in
+        let e0 = fused_expected_suc_true known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.loop-i.i m0 in
+        let r0 = fused_reduce_suc_true known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.loop-i.i m0 in
+        elim known.if-fused_row_matches-2.branch [
+          inl w1 ↦
+            let b1 = get_or_of_some known.args.b.now (suc known.loop-i.i) w1.element-b.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.b.now q w1.element-b.value) i1_eq w1.element-b.is) in
+            let m1 : row_matches known.args.a.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) ≡ true = grind only (a1, c1, i1_eq, known.fused_row_matches-2.ensures.value, w1.if-fused_row_matches-2.is) in
+            let e1 = fused_expected_suc_true known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            let r1 = fused_reduce_suc_true known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            grind (a0, c0, a1, c1, b0, b1, i1_eq, next_i, m0, m1, e0, e1, r0, r1, w0, w1, known.loop-i.invariant, known.loop-i-test.is, known.requires, length-append, length-set, take_set_snoc, wrapped_idem)
+        | inr w1 ↦
+            let m1 : row_matches known.args.a.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) ≡ false = grind only (a1, c1, i1_eq, known.fused_row_matches-2.ensures.value, w1.if-fused_row_matches-2.is) in
+            let e1 = fused_expected_suc_false known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            let r1 = fused_reduce_suc_false known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            grind (a0, c0, a1, c1, b0, i1_eq, next_i, m0, m1, e0, e1, r0, r1, w0, w1, known.loop-i.invariant, known.loop-i-test.is, known.requires, length-append, length-set, take_set_snoc, wrapped_idem)
+        ]
+    | inr w0 ↦
+        let m0 : row_matches known.args.a.now known.args.c.now known.args.b_valid.now known.loop-i.i ≡ false = grind only (a0, c0, known.fused_row_matches.ensures.value, w0.if-fused_row_matches.is) in
+        let e0 = fused_expected_suc_false known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.loop-i.i m0 in
+        let r0 = fused_reduce_suc_false known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now known.loop-i.i m0 in
+        elim known.if-fused_row_matches-2.branch [
+          inl w1 ↦
+            let b1 = get_or_of_some known.args.b.now (suc known.loop-i.i) w1.element-b.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.b.now q w1.element-b.value) i1_eq w1.element-b.is) in
+            let m1 : row_matches known.args.a.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) ≡ true = grind only (a1, c1, i1_eq, known.fused_row_matches-2.ensures.value, w1.if-fused_row_matches-2.is) in
+            let e1 = fused_expected_suc_true known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            let r1 = fused_reduce_suc_true known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            grind (a0, c0, a1, c1, b1, i1_eq, next_i, m0, m1, e0, e1, r0, r1, w0, w1, known.loop-i.invariant, known.loop-i-test.is, known.requires, length-append, length-set, take_set_snoc, wrapped_idem)
+        | inr w1 ↦
+            let m1 : row_matches known.args.a.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) ≡ false = grind only (a1, c1, i1_eq, known.fused_row_matches-2.ensures.value, w1.if-fused_row_matches-2.is) in
+            let e1 = fused_expected_suc_false known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            let r1 = fused_reduce_suc_false known.args.a.now known.args.b.now known.args.c.now known.args.b_valid.now (suc known.loop-i.i) m1 in
+            grind (a0, c0, a1, c1, i1_eq, next_i, m0, m1, e0, e1, r0, r1, w0, w1, known.loop-i.invariant, known.loop-i-test.is, known.requires, length-append, length-set, take_set_snoc, wrapped_idem)
+        ]
+    ]
+
+pub fused_unroll4-loop-i-preserved {𝓁} : needs.fused_unroll4-loop-i-preserved-goal {𝓁}
+fused_unroll4-loop-i-preserved known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_unroll4-loop-k-preserved {𝓁} : needs.fused_unroll4-loop-k-preserved-goal {𝓁}
+unfolding fused_expected fused_reduce row_matches row_proj
+fused_unroll4-loop-k-preserved known =
+    let ik_eq : known.ik.result ≡ (known.loop-i.i + known.loop-k.k) = grind only (known.ik.is) in
+    let ai_eq = get_or_of_some known.args.a.now (known.loop-i.i + known.loop-k.k) known.element-a.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.a.now q known.element-a.value) ik_eq known.element-a.is) in
+    let ci_eq = get_or_of_some known.args.c.now (known.loop-i.i + known.loop-k.k) known.element-c.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.c.now q known.element-c.value) ik_eq known.element-c.is) in
+    let next_i : known.k.result ≡ suc known.loop-k.k = grind only (known.k.is) in
+    let nk : known.loop-i.i + known.k.result ≡ suc (known.loop-i.i + known.loop-k.k) = grind only (next_i) in
+    elim known.if-fused_row_matches.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now (known.loop-i.i + known.loop-k.k) way.element-b.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.b.now q way.element-b.value) ik_eq way.element-b.is) in
+        let w_lt : known.loop-k.written < length known.loop-k.out =
+          omega in
+        let take_step = take_set_snoc known.loop-k.out known.loop-k.written way.fused_row_project-proj.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, ik_eq, nk, take_step, length-append, length-set,
+          known.loop-k.invariant, known.loop-k-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.fused_row_project-proj.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i, ik_eq, nk,
+          known.loop-k.invariant, known.loop-k-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+
+pub fused_aligned_tiled-loop-t-preserved {𝓁} : needs.fused_aligned_tiled-loop-t-preserved-goal {𝓁}
+fused_aligned_tiled-loop-t-preserved known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_aligned_tiled-loop-k-preserved {𝓁} : needs.fused_aligned_tiled-loop-k-preserved-goal {𝓁}
+unfolding fused_expected fused_reduce row_matches row_proj
+fused_aligned_tiled-loop-k-preserved known =
+    let ik_eq : known.i.result ≡ (known.base.result + known.loop-k.k) = grind only (known.i.is) in
+    let ai_eq = get_or_of_some known.args.a.now (known.base.result + known.loop-k.k) known.element-a.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.a.now q known.element-a.value) ik_eq known.element-a.is) in
+    let ci_eq = get_or_of_some known.args.c.now (known.base.result + known.loop-k.k) known.element-c.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.c.now q known.element-c.value) ik_eq known.element-c.is) in
+    let next_i : known.k.result ≡ suc known.loop-k.k = grind only (known.k.is) in
+    let nk : known.base.result + known.k.result ≡ suc (known.base.result + known.loop-k.k) = grind only (next_i) in
+    elim known.if-fused_row_matches.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now (known.base.result + known.loop-k.k) way.element-b.value (pos 0) (subst (λ q. IsItem {𝓁} ℤ known.args.b.now q way.element-b.value) ik_eq way.element-b.is) in
+        let w_lt : known.loop-k.written < length known.loop-k.out =
+          omega in
+        let take_step = take_set_snoc known.loop-k.out known.loop-k.written way.fused_row_project-proj.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, ik_eq, nk, take_step, length-append, length-set,
+          known.loop-k.invariant, known.loop-k-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.fused_row_project-proj.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i, ik_eq, nk,
+          known.loop-k.invariant, known.loop-k-test.is,
+          known.fused_row_matches.ensures.value,
+          way.if-fused_row_matches.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+
+pub fused_aligned_tiled-loop-i-preserved {𝓁} : needs.fused_aligned_tiled-loop-i-preserved-goal {𝓁}
+fused_aligned_tiled-loop-i-preserved known =
+    let ai_eq = get_or_of_some known.args.a.now known.loop-i.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq = get_or_of_some known.args.c.now known.loop-i.i known.element-c.value (pos 0) known.element-c.is in
+    let next_i : known.i-2.result ≡ suc (known.loop-i.i) = grind only (known.i-2.is) in
+    elim known.if-fused_row_matches-2.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now known.loop-i.i way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-i.written < length known.loop-i.out =
+          grind only (known.loop-i.invariant, known.loop-i-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-i.out known.loop-i.written way.fused_row_project-proj-then-fused_row_matches.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches-2.ensures.value,
+          way.if-fused_row_matches-2.is, way.fused_row_project-proj-then-fused_row_matches.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc-then-fused_row_matches.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.fused_row_matches-2.ensures.value,
+          way.if-fused_row_matches-2.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+
+pub fused_scalar_ref-returns {𝓁} : needs.fused_scalar_ref-returns-goal {𝓁}
+unfolding fused_fpr_post RattleSpecs.ThisTarget.usize_bits
+fused_scalar_ref-returns known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_branchless-returns {𝓁} : needs.fused_branchless-returns-goal {𝓁}
+unfolding fused_fpr_post RattleSpecs.ThisTarget.usize_bits
+fused_branchless-returns known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_unroll2-returns {𝓁} : needs.fused_unroll2-returns-goal {𝓁}
+unfolding fused_fpr_post
+fused_unroll2-returns known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_unroll4-returns {𝓁} : needs.fused_unroll4-returns-goal {𝓁}
+unfolding fused_fpr_post
+fused_unroll4-returns known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_aligned_tiled-returns {𝓁} : needs.fused_aligned_tiled-returns-goal {𝓁}
+unfolding fused_fpr_post
+fused_aligned_tiled-returns known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_avx2-returns {𝓁} : needs.fused_avx2-returns-goal {𝓁}
+unfolding fused_fpr_post
+fused_avx2-returns known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+pub fused_avx512-returns {𝓁} : needs.fused_avx512-returns-goal {𝓁}
+unfolding fused_fpr_post
+fused_avx512-returns known =
+    grind (with_elements, get_or_of_some, take_set_snoc, length-append, length-set)
+
+
+pub fused_unroll2-loop-i-2-preserved {𝓁} : needs.fused_unroll2-loop-i-2-preserved-goal {𝓁}
+fused_unroll2-loop-i-2-preserved known =
+    let ai_eq = get_or_of_some known.args.a.now known.loop-i-2.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq = get_or_of_some known.args.c.now known.loop-i-2.i known.element-c.value (pos 0) known.element-c.is in
+    let next_i : known.i.result ≡ suc known.loop-i-2.i = grind only (known.i.is) in
+    elim known.if-fused_row_matches-3.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now known.loop-i-2.i way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-i-2.written < length known.loop-i-2.out =
+          grind only (known.loop-i-2.invariant, known.loop-i-2-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-i-2.out known.loop-i-2.written way.fused_row_project-proj-then-fused_row_matches-2.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set,
+          known.loop-i-2.invariant, known.loop-i-2-test.is,
+          known.fused_row_matches-3.ensures.value,
+          way.if-fused_row_matches-3.is, way.fused_row_project-proj-then-fused_row_matches-2.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc-then-fused_row_matches-2.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i,
+          known.loop-i-2.invariant, known.loop-i-2-test.is,
+          known.fused_row_matches-3.ensures.value,
+          way.if-fused_row_matches-3.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]
+
+
+pub fused_unroll4-loop-i-2-preserved {𝓁} : needs.fused_unroll4-loop-i-2-preserved-goal {𝓁}
+fused_unroll4-loop-i-2-preserved known =
+    let ai_eq = get_or_of_some known.args.a.now known.loop-i-2.i known.element-a.value (pos 0) known.element-a.is in
+    let ci_eq = get_or_of_some known.args.c.now known.loop-i-2.i known.element-c.value (pos 0) known.element-c.is in
+    let next_i : known.i.result ≡ suc known.loop-i-2.i = grind only (known.i.is) in
+    elim known.if-fused_row_matches-2.branch [
+      inl way ↦
+        let bi_eq = get_or_of_some known.args.b.now known.loop-i-2.i way.element-b.value (pos 0) way.element-b.is in
+        let w_lt : known.loop-i-2.written < length known.loop-i-2.out =
+          grind only (known.loop-i-2.invariant, known.loop-i-2-test.is, known.requires) in
+        let take_step = take_set_snoc known.loop-i-2.out known.loop-i-2.written way.fused_row_project-proj-then-fused_row_matches.result w_lt in
+        grind only (
+          ai_eq, ci_eq, bi_eq, next_i, take_step, length-append, length-set,
+          known.loop-i-2.invariant, known.loop-i-2-test.is,
+          known.fused_row_matches-2.ensures.value,
+          way.if-fused_row_matches-2.is, way.fused_row_project-proj-then-fused_row_matches.ensures.value,
+          way.written.is, way.out-is, way.written-is, way.acc-is, way.wrapping_add-acc-then-fused_row_matches.ensures.value
+        )
+    | inr way ↦
+        grind only (
+          ai_eq, ci_eq, next_i,
+          known.loop-i-2.invariant, known.loop-i-2-test.is,
+          known.fused_row_matches-2.ensures.value,
+          way.if-fused_row_matches-2.is, way.out-is, way.written-is, way.acc-is
+        )
+    ]

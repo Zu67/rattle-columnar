@@ -1,0 +1,249 @@
+//! Locked verifier contract harness for masked_reduction_v1.
+//! Self-test vectors are the committed acceptance criteria.
+//! After passing the locked 6-element acceptance self-test, main() enters a
+//! persistent binary stdin/stdout worker loop for parity checks (op=1) and
+//! multi-iteration in-memory benchmarking (op=2). EOF exits 0.
+#![never_panics]
+
+use std::io;
+
+#[inline]
+#[total]
+#[never_panics]
+fn h_read_u32_le(b: &[u8], off: usize) -> u32
+    requires { off + 4 ≤ length b.now }
+{
+    u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn h_read_u64_le(b: &[u8], off: usize) -> u64
+    requires { off + 8 ≤ length b.now }
+{
+    u64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3],
+        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn h_read_i64_le(b: &[u8], off: usize) -> i64
+    requires { off + 8 ≤ length b.now }
+{
+    i64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3],
+        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn h_write_i64_le(b: &mut [u8], off: usize, v: i64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0]; b[off + 1] = bytes[1]; b[off + 2] = bytes[2]; b[off + 3] = bytes[3];
+    b[off + 4] = bytes[4]; b[off + 5] = bytes[5]; b[off + 6] = bytes[6]; b[off + 7] = bytes[7];
+}
+
+#[unconfined]
+fn h_read_exact_fd(fd: u32, buf: &mut [u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::read(fd, buf.split_at_mut(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn h_write_exact_fd(fd: u32, buf: &[u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::write(fd, buf.split_at(off).1) {
+            Ok(0) => return false,
+            Ok(put) => {
+                if put > total - off { return false; }
+                off = off + put;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[total]
+#[never_panics]
+fn h_bytes_to_i64_slice(src: &[u8], dst: &mut [i64], count: usize)
+    requires { (count * 8 ≤ length src.now) × (count ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < count {
+        dst[i] = h_read_i64_le(src, i * 8);
+        i = i + 1;
+    }
+}
+
+fn h_ensure_u8(v: &mut Vec<u8>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0);
+    }
+    true
+}
+
+fn h_ensure_i64(v: &mut Vec<i64>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0);
+    }
+    true
+}
+
+#[unconfined]
+fn h_bench_loop(
+    a: &[i64],
+    b: &[i64],
+    av: &[u8],
+    bv: &[u8],
+    fl: &[u8],
+    iters: usize,
+) -> i64
+    requires {
+        (length a.now ≡ length b.now)
+        × (length a.now ≡ length fl.now)
+        × (length a.now ≤ length av.now * 8)
+        × (length a.now ≤ length bv.now * 8)
+    }
+{
+    let mut last_acc: i64 = 0;
+    let mut k: usize = 0;
+    while k < iters {
+        let pair = masked_dot_i64(a, b, av, bv, fl);
+        last_acc = pair.0;
+        k = k + 1;
+    }
+    last_acc
+}
+
+#[unconfined]
+fn main() {
+    // 1. Locked 6-element acceptance self-test.
+    let sa: [i64; 6] = [2, 3, 4, 5, 6, 7];
+    let sb: [i64; 6] = [10, 20, 30, 40, 50, 60];
+    let sav: [u8; 1] = [0x3F];
+    let sbv: [u8; 1] = [0x2F];
+    let sflags: [u8; 6] = [1, 1, 0, 1, 1, 1];
+    let spair = masked_dot_i64(&sa, &sb, &sav, &sbv, &sflags);
+    if spair.0 != 700 || spair.1 != 0 {
+        std::process::exit(1);
+    }
+
+    // 2. Persistent stdin/stdout worker loop (op=1: load+once, op=2: bench iters).
+    let mut op_buf = [0u8; 1];
+    let mut n_buf = [0u8; 4];
+    let mut u64_buf = [0u8; 8];
+    let mut out_buf = [0u8; 9];
+    let mut raw_buf: Vec<u8> = Vec::new();
+    let mut a_vec: Vec<i64> = Vec::new();
+    let mut b_vec: Vec<i64> = Vec::new();
+    let mut av_vec: Vec<u8> = Vec::new();
+    let mut bv_vec: Vec<u8> = Vec::new();
+    let mut fl_vec: Vec<u8> = Vec::new();
+    let mut loaded_n: usize = 0;
+    let mut loaded_nb: usize = 0;
+
+    loop {
+        if !h_read_exact_fd(0, &mut op_buf) {
+            std::process::exit(0);
+        }
+        let op = op_buf[0];
+        if op == 1u8 {
+            if !h_read_exact_fd(0, &mut n_buf) { std::process::exit(2); }
+            let n = h_read_u32_le(&n_buf, 0) as usize;
+            if n > 16_777_216 { std::process::exit(3); }
+            let nb = (n + 7) / 8;
+            let raw_need = n * 8;
+            if !h_ensure_u8(&mut raw_buf, raw_need)
+                || !h_ensure_i64(&mut a_vec, n)
+                || !h_ensure_i64(&mut b_vec, n)
+                || !h_ensure_u8(&mut av_vec, nb)
+                || !h_ensure_u8(&mut bv_vec, nb)
+                || !h_ensure_u8(&mut fl_vec, n)
+            {
+                std::process::exit(4);
+            }
+            if raw_need > 0 {
+                if !h_read_exact_fd(0, raw_buf.split_at_mut(raw_need).0) { std::process::exit(5); }
+                h_bytes_to_i64_slice(raw_buf.split_at(raw_need).0, a_vec.split_at_mut(n).0, n);
+                if !h_read_exact_fd(0, raw_buf.split_at_mut(raw_need).0) { std::process::exit(5); }
+                h_bytes_to_i64_slice(raw_buf.split_at(raw_need).0, b_vec.split_at_mut(n).0, n);
+            }
+            if nb > 0 {
+                if !h_read_exact_fd(0, av_vec.split_at_mut(nb).0) { std::process::exit(5); }
+                if !h_read_exact_fd(0, bv_vec.split_at_mut(nb).0) { std::process::exit(5); }
+            }
+            if n > 0 {
+                if !h_read_exact_fd(0, fl_vec.split_at_mut(n).0) { std::process::exit(5); }
+            }
+            loaded_n = n;
+            loaded_nb = nb;
+            let pair = masked_dot_i64(
+                a_vec.split_at(n).0,
+                b_vec.split_at(n).0,
+                av_vec.split_at(nb).0,
+                bv_vec.split_at(nb).0,
+                fl_vec.split_at(n).0,
+            );
+            h_write_i64_le(&mut out_buf, 0, pair.0);
+            out_buf[8] = pair.1;
+            if !h_write_exact_fd(1, &out_buf) { std::process::exit(7); }
+            continue;
+        }
+        if op == 2u8 {
+            if !h_read_exact_fd(0, &mut u64_buf) { std::process::exit(2); }
+            let iters_u64 = h_read_u64_le(&u64_buf, 0);
+            if iters_u64 > 1_000_000 { std::process::exit(9); }
+            let iters = iters_u64 as usize;
+            let n = loaded_n;
+            let nb = loaded_nb;
+            if n > 16_777_216 || nb > 2_097_152 || n > a_vec.len() || n > b_vec.len()
+                || nb > av_vec.len() || nb > bv_vec.len()
+                || n > nb * 8 || n > fl_vec.len()
+            {
+                std::process::exit(8);
+            }
+            let last_acc = h_bench_loop(
+                a_vec.split_at(n).0,
+                b_vec.split_at(n).0,
+                av_vec.split_at(nb).0,
+                bv_vec.split_at(nb).0,
+                fl_vec.split_at(n).0,
+                iters,
+            );
+            h_write_i64_le(&mut u64_buf, 0, last_acc);
+            if !h_write_exact_fd(1, &u64_buf) { std::process::exit(7); }
+            continue;
+        }
+        std::process::exit(0);
+    }
+}

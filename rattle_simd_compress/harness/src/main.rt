@@ -1,0 +1,194 @@
+#![never_panics]
+
+/// End-to-end verified nullable 8-lane i64 Filter tile:
+///   Filters (vals, vals_valid) by SQL 3VL predicate (pred_col > thresh AND pred_valid).
+/// Proved using ONLY rattle_simd_lib and rattle_simd_compress public postconditions
+/// (ZERO RattleAssembly imports in caller!).
+#[total]
+#[never_panics]
+pub fn filter_nullable_tile_i64(
+    out_vals: &mut [i64; 8],
+    vals: &[i64; 8],
+    vals_valid: u8,
+    pred_col: &[i64; 8],
+    thresh: &[i64; 8],
+    pred_valid: u8,
+) -> (usize, u8)
+    ensures {
+        specs.filter_nullable_tile_post
+            vals.now vals_valid pred_col.now thresh.now pred_valid
+            out_vals.new result.0 result.1
+    }
+{
+    let gt_bits = rattle_simd_lib::v_cmp_gt_i64(pred_col, thresh);
+    let cond_pair = rattle_simd_lib::v_kleene_and(gt_bits, pred_valid, 255, 255);
+    let sel_mask = cond_pair.0 & cond_pair.1;
+    let count = rattle_simd_compress::v_compress_i64(out_vals, vals, sel_mask);
+    let out_valid = rattle_simd_compress::v_compress_mask(vals_valid, sel_mask);
+    (count, out_valid)
+}
+
+/// End-to-end verified nullable 8-lane i32 Filter tile:
+///   Filters (vals, vals_valid) by SQL 3VL predicate (pred_col > thresh AND pred_valid).
+/// Proved using ONLY rattle_simd_lib and rattle_simd_compress public postconditions
+/// (ZERO RattleAssembly imports in caller!).
+#[total]
+#[never_panics]
+pub fn filter_nullable_tile_i32(
+    out_vals: &mut [i32; 8],
+    vals: &[i32; 8],
+    vals_valid: u8,
+    pred_col: &[i32; 8],
+    thresh: &[i32; 8],
+    pred_valid: u8,
+) -> (usize, u8)
+    ensures {
+        specs.filter_nullable_tile_post
+            vals.now vals_valid pred_col.now thresh.now pred_valid
+            out_vals.new result.0 result.1
+    }
+{
+    let gt_bits = rattle_simd_lib::v_cmp_gt_i32(pred_col, thresh);
+    let cond_pair = rattle_simd_lib::v_kleene_and(gt_bits, pred_valid, 255, 255);
+    let sel_mask = cond_pair.0 & cond_pair.1;
+    let count = rattle_simd_compress::v_compress_i32(out_vals, vals, sel_mask);
+    let out_valid = rattle_simd_compress::v_compress_mask(vals_valid, sel_mask);
+    (count, out_valid)
+}
+
+#[unconfined]
+fn main() {
+    let i64_min: i64 = -9223372036854775808;
+    let i64_max: i64 = 9223372036854775807;
+    let i32_min: i32 = -2147483648;
+    let i32_max: i32 = 2147483647;
+
+    let a64: [i64; 8] = [i64_min, -100, -1, 0, 1, 42, 1000000000000, i64_max];
+    let a32: [i32; 8] = [i32_min, -100, -1, 0, 1, 42, 1000000, i32_max];
+
+    // 1. Exhaustive test over ALL 256 8-bit masks for popcount8, v_compress_i64, v_compress_i32
+    let mut m: usize = 0;
+    while m < 256 {
+        let mask: u8 = m as u8;
+        let mut ref_cnt: usize = 0;
+        let mut ref64: [i64; 8] = [0; 8];
+        let mut ref32: [i32; 8] = [0; 8];
+        let mut k: usize = 0;
+        while k < 8 {
+            if (mask & (1u8 << k)) != 0 {
+                if ref_cnt < 8 {
+                    ref64[ref_cnt] = a64[k];
+                    ref32[ref_cnt] = a32[k];
+                    ref_cnt = ref_cnt + 1;
+                }
+            }
+            k = k + 1;
+        }
+
+        if rattle_simd_compress::popcount8(mask) != ref_cnt {
+            std::process::exit(1);
+        }
+
+        // Pre-fill outputs with non-zero sentinel to verify vpcompress{q,d}{z} zeroes tail!
+        let mut out64: [i64; 8] = [999; 8];
+        let cnt64 = rattle_simd_compress::v_compress_i64(&mut out64, &a64, mask);
+        if cnt64 != ref_cnt {
+            std::process::exit(2);
+        }
+        let mut j: usize = 0;
+        while j < 8 {
+            if out64[j] != ref64[j] {
+                std::process::exit(3);
+            }
+            j = j + 1;
+        }
+
+        let mut out32: [i32; 8] = [999; 8];
+        let cnt32 = rattle_simd_compress::v_compress_i32(&mut out32, &a32, mask);
+        if cnt32 != ref_cnt {
+            std::process::exit(4);
+        }
+        let mut j32: usize = 0;
+        while j32 < 8 {
+            if out32[j32] != ref32[j32] {
+                std::process::exit(5);
+            }
+            j32 = j32 + 1;
+        }
+
+        m = m + 1;
+    }
+
+    // 2. Exhaustive test over ALL 65,536 (valid_mask, sel_mask) pairs for v_compress_mask
+    let mut vm: usize = 0;
+    while vm < 256 {
+        let valid_mask: u8 = vm as u8;
+        let mut sm: usize = 0;
+        while sm < 256 {
+            let sel_mask: u8 = sm as u8;
+            let mut ref_res: u8 = 0;
+            let mut pos: usize = 0;
+            let mut k: usize = 0;
+            while k < 8 {
+                if (sel_mask & (1u8 << k)) != 0 {
+                    if pos < 8 {
+                        if (valid_mask & (1u8 << k)) != 0 {
+                            ref_res = ref_res | (1u8 << pos);
+                        }
+                        pos = pos + 1;
+                    }
+                }
+                k = k + 1;
+            }
+            let got = rattle_simd_compress::v_compress_mask(valid_mask, sel_mask);
+            if got != ref_res {
+                std::process::exit(6);
+            }
+            sm = sm + 1;
+        }
+        vm = vm + 1;
+    }
+
+    // 3. End-to-end nullable Filter composition test (i64)
+    // Lane 0: pred=10 > 0, pred_valid=1, vals_valid=1 -> KEEP (val=i64_min, valid=1)
+    // Lane 1: pred=20 > 0, pred_valid=0 (NULL pred!) -> DROP despite pred > 0!
+    // Lane 2: pred=-5 > 0 is false -> DROP
+    // Lane 3: pred=i64_max > 0, pred_valid=1, vals_valid=0 (NULL payload!) -> KEEP (val=0, valid=0)
+    // Lane 4: pred=0 > 0 is false -> DROP
+    // Lane 5: pred=1 > 0, pred_valid=1, vals_valid=1 -> KEEP (val=42, valid=1)
+    // Lane 6: pred=i64_min > -1 is false (signed compare!) -> DROP
+    // Lane 7: pred=-1 > -2, pred_valid=1, vals_valid=1 -> KEEP (val=i64_max, valid=1)
+    let pred64: [i64; 8] = [10, 20, -5, i64_max, 0, 1, i64_min, -1];
+    let thresh64: [i64; 8] = [0, 0, 0, 0, 0, 0, -1, -2];
+    let pred_valid64: u8 = 0b11111101;
+    let vals_valid64: u8 = 0b11110111;
+    let mut fout64: [i64; 8] = [777; 8];
+    let (fcnt64, fval64) = filter_nullable_tile_i64(
+        &mut fout64, &a64, vals_valid64, &pred64, &thresh64, pred_valid64
+    );
+    // Kept lanes: 0 (valid=1), 3 (valid=0), 5 (valid=1), 7 (valid=1) => count=4, out_valid=0b1101
+    if fcnt64 != 4 || fval64 != 0b00001101 {
+        std::process::exit(7);
+    }
+    if fout64[0] != i64_min || fout64[1] != 0 || fout64[2] != 42 || fout64[3] != i64_max
+        || fout64[4] != 0 || fout64[5] != 0 || fout64[6] != 0 || fout64[7] != 0
+    {
+        std::process::exit(8);
+    }
+
+    // 4. End-to-end nullable Filter composition test (i32)
+    let pred32: [i32; 8] = [10, 20, -5, i32_max, 0, 1, i32_min, -1];
+    let thresh32: [i32; 8] = [0, 0, 0, 0, 0, 0, -1, -2];
+    let mut fout32: [i32; 8] = [777; 8];
+    let (fcnt32, fval32) = filter_nullable_tile_i32(
+        &mut fout32, &a32, vals_valid64, &pred32, &thresh32, pred_valid64
+    );
+    if fcnt32 != 4 || fval32 != 0b00001101 {
+        std::process::exit(9);
+    }
+    if fout32[0] != i32_min || fout32[1] != 0 || fout32[2] != 42 || fout32[3] != i32_max
+        || fout32[4] != 0 || fout32[5] != 0 || fout32[6] != 0 || fout32[7] != 0
+    {
+        std::process::exit(10);
+    }
+}

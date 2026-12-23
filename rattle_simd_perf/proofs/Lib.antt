@@ -1,0 +1,2424 @@
+-- Formal AnTT proofs for rattle_simd_perf (AVX-512 performance gap study).
+-- Zero axiom / admit / sorry / postulate / unsafe / trusted.
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use ThisTarget, pos, ℤ
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.rattle_simd_perf.crate.assembly as assembly
+from Rattle.rattle_simd_perf.crate.needs use
+    apply_tile8_i64-filter_step_i64-c0-requires-goal,
+    apply_tile8_i64-returns-goal,
+    apply_tile8_i32-filter_step_i32-c0-requires-goal,
+    apply_tile8_i32-returns-goal,
+    apply_tile16_i32-filter_step_i32-c0-requires-goal,
+    apply_tile16_i32-returns-goal,
+    filter_step_i64-returns-goal,
+    filter_step_i32-returns-goal,
+    zero_lane_i64-returns-goal,
+    zero_lane_i32-returns-goal,
+    v_filter_gt_tile8_i64-returns-goal,
+    v_filter_gt_tile8_i32-returns-goal,
+    v_filter_gt_loop_nobcast_i64-apply_tile8_i64-w-requires-goal,
+    v_filter_gt_loop_nobcast_i64-loop-t-init-goal,
+    v_filter_gt_loop_nobcast_i64-loop-t-preserved-goal,
+    v_filter_gt_loop_nobcast_i64-returns-goal,
+    v_filter_gt_loop_i64-apply_tile8_i64-w-requires-goal,
+    v_filter_gt_loop_i64-loop-t-init-goal,
+    v_filter_gt_loop_i64-loop-t-preserved-goal,
+    v_filter_gt_loop_i64-returns-goal,
+    v_filter_gt_loop_u2_i64-apply_tile8_i64-w-requires-goal,
+    v_filter_gt_loop_u2_i64-loop-t-init-goal,
+    v_filter_gt_loop_u2_i64-loop-t-preserved-goal,
+    v_filter_gt_loop_u2_i64-returns-goal,
+    v_filter_gt_loop_u4_i64-apply_tile8_i64-w-requires-goal,
+    v_filter_gt_loop_u4_i64-loop-t-init-goal,
+    v_filter_gt_loop_u4_i64-loop-t-preserved-goal,
+    v_filter_gt_loop_u4_i64-returns-goal,
+    v_filter_gt_loop_nobcast_i32_8-apply_tile8_i32-w-requires-goal,
+    v_filter_gt_loop_nobcast_i32_8-loop-t-init-goal,
+    v_filter_gt_loop_nobcast_i32_8-loop-t-preserved-goal,
+    v_filter_gt_loop_nobcast_i32_8-returns-goal,
+    v_filter_gt_loop_i32_8-apply_tile8_i32-w-requires-goal,
+    v_filter_gt_loop_i32_8-loop-t-init-goal,
+    v_filter_gt_loop_i32_8-loop-t-preserved-goal,
+    v_filter_gt_loop_i32_8-returns-goal,
+    v_filter_gt_loop_i32_16-apply_tile16_i32-w-requires-goal,
+    v_filter_gt_loop_i32_16-loop-t-init-goal,
+    v_filter_gt_loop_i32_16-loop-t-preserved-goal,
+    v_filter_gt_loop_i32_16-returns-goal,
+    v_filter_gt_loop_u2_i32_16-apply_tile16_i32-w-requires-goal,
+    v_filter_gt_loop_u2_i32_16-loop-t-init-goal,
+    v_filter_gt_loop_u2_i32_16-loop-t-preserved-goal,
+    v_filter_gt_loop_u2_i32_16-returns-goal
+from Rattle.rattle_simd_perf.specs use
+    apply_tile_post, done, filter_gt_expected, filter_gt_range, lane_z, run_tiles_state,
+    tile_step_frame, tile_step_pre, turn, v_filter_tiles_post, write_lanes, zero_lane_post
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleAssembly.Body use AreValid, Argument, Body, Implements, IsValid, by_value, passed, returned, shared_slice, signed, unique_slice, unsigned
+from RattleAssembly.Calls use Entry, registers_at, saved
+from RattleAssembly.Proofs.Lanes use lane-joined, lane-lt
+from RattleAssembly.Proofs.Masks use has_bit-with_bits, with_bits-lt
+from RattleAssembly.Proofs.Running use Contents, From, begin, job, run, stored, within
+from RattleAssembly.Scalar use ones
+from RattleAssembly.State use Registers, Size, bits, lane, r10, r8, r9, rax, rdi, rdx, size32, size64
+from RattleAssembly.Wide use has_bit, selected, with_bits
+from RattleIntegers.Integer use ltb_ℤ, modulo
+from RattleIntegers.Proofs.Modulo use modulo-lt
+from native.Bits use digit_laws, eq_of_test_bit-eq, test_bit, test_bit-bit_and, test_bit-mod-two-pow, test_bit-two-pow-sub-one, test_bit_of_lt-two-pow, two-pow-le-two-pow
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, get_or-set-ne, get_or-set_same, length, length-set, set, take
+from native.Nat use add-mul-div_left, add-mul-mod_self_left, div-div-eq-div-mul, div-eq_of_lt, mod-eq_of_lt, one-le-pow, pow-add
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ============================================================================
+-- 1. General List, write_lanes, filter_gt_range, and run_tiles_state Lemmas
+-- ============================================================================
+
+ltb_cases : (x y : ℕ) → (x < y) ⊎ (y ≤ x)
+ltb_cases x y = grind
+
+bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool_cases true = inl refl
+bool_cases false = inr refl
+
+eq_cases : (x y : ℕ) → (x ≡ y) ⊎ ((x ≡ y) → ⊥)
+eq_cases x y = grind
+
+get_or_of_some {ℓ} : {A : Type ℓ} → (l : List A) → (i : ℕ) → (x d : A)
+    → get_elem? l i ≡ some x → get_or l i d ≡ x
+get_or_of_some [] _ _ _ h = grind only (h)
+get_or_of_some (_ ∷ _) zero _ _ h = grind only (h)
+get_or_of_some (_ ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+list_ext : (xs ys : List ℤ) → length xs ≡ length ys
+    → ((i : ℕ) → i < length xs → get_or xs i (pos 0) ≡ get_or ys i (pos 0))
+    → xs ≡ ys
+list_ext [] [] _ _ = refl
+list_ext [] (_ ∷ _) hl _ = absurd (omega hl)
+list_ext (_ ∷ _) [] hl _ = absurd (omega hl)
+list_ext (x ∷ xs) (y ∷ ys) hl h =
+    rw (h 0 omega, list_ext xs ys omega (λ i hi. h (suc i) omega)) refl
+
+get_or_ge_len : (xs : List ℤ) (k : ℕ) → length xs ≤ k → get_or xs k (pos 0) ≡ pos 0
+get_or_ge_len [] zero _ = refl
+get_or_ge_len [] (suc _) _ = refl
+get_or_ge_len (_ ∷ _) zero h = absurd (omega h)
+get_or_ge_len (_ ∷ xs) (suc k) h = get_or_ge_len xs k omega
+
+get_or_append_left : (xs ys : List ℤ) (k : ℕ) → k < length xs
+    → get_or (xs ++ ys) k (pos 0) ≡ get_or xs k (pos 0)
+get_or_append_left [] _ _ hk = absurd (omega hk)
+get_or_append_left (_ ∷ _) _ zero _ = refl
+get_or_append_left (_ ∷ xs) ys (suc k) hk = get_or_append_left xs ys k omega
+
+get_or_append_right : (xs ys : List ℤ) (k : ℕ) → length xs ≤ k
+    → get_or (xs ++ ys) k (pos 0) ≡ get_or ys (k - length xs) (pos 0)
+get_or_append_right [] ys k _ = ap (λ m. get_or ys m (pos 0)) omega
+get_or_append_right (_ ∷ _) _ zero hk = absurd (omega hk)
+get_or_append_right (_ ∷ xs) ys (suc k) hk =
+    get_or_append_right xs ys k omega ∙ ap (λ m. get_or ys m (pos 0)) omega
+
+length_append : (xs ys : List ℤ) → length (xs ++ ys) ≡ length xs + length ys
+length_append [] _ = omega
+length_append (_ ∷ xs) ys = omega (length_append xs ys)
+
+append_nil : (xs : List ℤ) → xs ++ [] ≡ xs
+append_nil [] = refl
+append_nil (x ∷ xs) = ap (λ t. x ∷ t) (append_nil xs)
+
+length_take_le : (n : ℕ) (xs : List ℤ) → n ≤ length xs → length (take n xs) ≡ n
+length_take_le zero _ _ = refl
+length_take_le (suc _) [] h = absurd (omega h)
+length_take_le (suc n) (_ ∷ xs) h = ap suc (length_take_le n xs omega)
+
+get_or_take : (n : ℕ) (xs : List ℤ) (k : ℕ) → k < n → get_or (take n xs) k (pos 0) ≡ get_or xs k (pos 0)
+get_or_take zero _ _ hk = absurd (omega hk)
+get_or_take (suc _) [] zero _ = refl
+get_or_take (suc _) [] (suc _) _ = refl
+get_or_take (suc _) (_ ∷ _) zero _ = refl
+get_or_take (suc n) (_ ∷ xs) (suc k) hk = get_or_take n xs k omega
+
+cond_append : (b : Bool) (x : ℤ) (l1 l2 : List ℤ)
+    → cond b (x ∷ (l1 ++ l2)) (l1 ++ l2) ≡ cond b (x ∷ l1) l1 ++ l2
+cond_append true _ _ _ = refl
+cond_append false _ _ _ = refl
+
+filter_gt_range_add : (xs : List ℤ) (th : ℤ) (a b first : ℕ)
+    → filter_gt_range xs th (a + b) first
+      ≡ filter_gt_range xs th a first ++ filter_gt_range xs th b (first + a)
+unfolding filter_gt_range
+filter_gt_range_add xs th zero b first =
+    let eb : 0 + b ≡ b = omega in
+    let ef : first + 0 ≡ first = omega in
+    rw (eb, ef) refl
+filter_gt_range_add xs th (suc a) b first =
+    let es : suc a + b ≡ suc (a + b) = omega in
+    let heq : suc first + a ≡ first + suc a = omega in
+    rw es
+      (rw (filter_gt_range_add xs th a b (suc first), ap (filter_gt_range xs th b) heq)
+        (cond_append (ltb_ℤ th (lane_z xs first)) (lane_z xs first)
+          (filter_gt_range xs th a (suc first)) (filter_gt_range xs th b (first + suc a))))
+
+length_filter_gt_range_le : (xs : List ℤ) (th : ℤ) (c first : ℕ)
+    → length (filter_gt_range xs th c first) ≤ c
+unfolding filter_gt_range
+length_filter_gt_range_le _ _ zero _ = omega
+length_filter_gt_range_le xs th (suc c) first =
+    let ih = length_filter_gt_range_le xs th c (suc first) in
+    elim (bool_cases (ltb_ℤ th (lane_z xs first))) [
+    | inl ht ↦ rw ht (omega ih)
+    | inr hf ↦ rw hf (omega ih)
+    ]
+
+length_write_lanes : (cur : List ℤ) (base : ℕ) (f : ℕ → ℤ) (c k : ℕ)
+    → length (write_lanes cur base f c k) ≡ length cur
+unfolding write_lanes
+length_write_lanes _ _ _ zero _ = refl
+length_write_lanes cur base f (suc c) k =
+    length_write_lanes (set cur (base + k) (f k)) base f c (suc k) ∙ length-set cur (base + k) (f k)
+
+get_or_write_lanes_out : (cur : List ℤ) (base : ℕ) (f : ℕ → ℤ) (c k j : ℕ)
+    → ((j < base + k) ⊎ (base + k + c ≤ j))
+    → get_or (write_lanes cur base f c k) j (pos 0) ≡ get_or cur j (pos 0)
+unfolding write_lanes
+get_or_write_lanes_out _ _ _ zero _ _ _ = refl
+get_or_write_lanes_out cur base f (suc c) k j h =
+    let hne : (j ≡ base + k) → ⊥ = λ e. elim h [ inl h1 ↦ omega (e, h1) | inr h2 ↦ omega (e, h2) ] in
+    let hrec : (j < base + suc k) ⊎ (base + suc k + c ≤ j) =
+      elim h [ inl h1 ↦ inl omega | inr h2 ↦ inr omega ] in
+    get_or_write_lanes_out (set cur (base + k) (f k)) base f c (suc k) j hrec
+    ∙ get_or-set-ne cur (base + k) j (f k) (pos 0) (λ e. hne (sym e))
+
+get_or_write_lanes_in : (cur : List ℤ) (base : ℕ) (f : ℕ → ℤ) (c k j : ℕ)
+    → base + k ≤ j → j < base + k + c → j < length cur
+    → get_or (write_lanes cur base f c k) j (pos 0) ≡ f (j - base)
+unfolding write_lanes
+get_or_write_lanes_in _ _ _ zero _ _ h1 h2 _ = absurd (omega (h1, h2))
+get_or_write_lanes_in cur base f (suc c) k j h1 h2 hlen =
+    elim (ltb_cases (base + k) j) [
+    | inl hgt ↦
+        get_or_write_lanes_in (set cur (base + k) (f k)) base f c (suc k) j omega omega
+          (rw (length-set cur (base + k) (f k)) hlen)
+    | inr hle ↦
+        let heq : j ≡ base + k = omega (h1, hle) in
+        let hset : get_or (set cur (base + k) (f k)) j (pos 0) ≡ f k =
+          rw heq (get_or-set_same cur (base + k) (f k) (pos 0) (rw (← heq) hlen)) in
+        let hsub : k ≡ j - base = omega (h1, hle) in
+        get_or_write_lanes_out (set cur (base + k) (f k)) base f c (suc k) j (inl omega)
+        ∙ hset ∙ ap f hsub
+    ]
+
+run_tiles_len : (W : ℕ) (out a : List ℤ) (th : ℤ) (T : ℕ)
+    → length (run_tiles_state W out a th T).1 ≡ length out
+unfolding run_tiles_state
+run_tiles_len _ _ _ _ zero = refl
+run_tiles_len W out a th (suc t) =
+    length_write_lanes _ _ _ W 0 ∙ run_tiles_len W out a th t
+
+run_tiles_cnt : (W : ℕ) (out a : List ℤ) (th : ℤ) (T : ℕ)
+    → (run_tiles_state W out a th T).0 ≡ length (filter_gt_expected a th (T * W))
+unfolding run_tiles_state filter_gt_range
+run_tiles_cnt W out a th zero =
+    let z : 0 * W ≡ 0 = omega in
+    sym (ap (λ m. length (filter_gt_range a th m 0)) z)
+run_tiles_cnt W out a th (suc t) =
+    let ih = run_tiles_cnt W out a th t in
+    let hadd : suc t * W ≡ t * W + W = omega in
+    let h0 : 0 + t * W ≡ t * W = omega in
+    rw ih
+      (sym (ap length (rw hadd (filter_gt_range_add a th (t * W) W 0) ∙ ap (λ m. filter_gt_range a th (t * W) 0 ++ filter_gt_range a th W m) h0)
+            ∙ length_append (filter_gt_range a th (t * W) 0) (filter_gt_range a th W (t * W))))
+
+run_tiles_take : (W : ℕ) (out a : List ℤ) (th : ℤ) (T : ℕ)
+    → T * W ≤ length out
+    → take (run_tiles_state W out a th T).0 (run_tiles_state W out a th T).1
+      ≡ filter_gt_expected a th (T * W)
+unfolding run_tiles_state filter_gt_range
+run_tiles_take W out a th zero _ =
+    let z : 0 * W ≡ 0 = omega in
+    sym (ap (λ m. filter_gt_range a th m 0) z)
+run_tiles_take W out a th (suc t) hb =
+    let prev = run_tiles_state W out a th t in
+    let w = prev.0 in
+    let cur = prev.1 in
+    let fl = filter_gt_range a th W (t * W) in
+    let exp_prev = filter_gt_expected a th (t * W) in
+    let ih = run_tiles_take W out a th t omega in
+    let hcnt = run_tiles_cnt W out a th t in
+    let hlen_cur = run_tiles_len W out a th t in
+    let hw_le : w ≤ t * W = rw hcnt (length_filter_gt_range_le a th (t * W) 0) in
+    let hfl_le : length fl ≤ W = length_filter_gt_range_le a th W (t * W) in
+    let hadd : suc t * W ≡ t * W + W = omega in
+    let h0 : 0 + t * W ≡ t * W = omega in
+    let hexp : filter_gt_expected a th (suc t * W) ≡ exp_prev ++ fl =
+      rw hadd (filter_gt_range_add a th (t * W) W 0)
+      ∙ ap (λ m. exp_prev ++ filter_gt_range a th W m) h0 in
+    let next_out = write_lanes cur w (λ k. get_or fl k (pos 0)) W 0 in
+    let hlen_next : length next_out ≡ length out = length_write_lanes cur w _ W 0 ∙ hlen_cur in
+    let hlt : w + length fl ≤ length next_out = rw hlen_next (omega (hw_le, hfl_le, hb)) in
+    let hlen_take = length_take_le (w + length fl) next_out hlt in
+    list_ext (take (w + length fl) next_out) (exp_prev ++ fl)
+      (hlen_take ∙ sym (length_append exp_prev fl ∙ ap (λ m. m + length fl) (sym hcnt)))
+      (λ j hj.
+        let hj' : j < w + length fl = rw (← hlen_take) hj in
+        get_or_take (w + length fl) next_out j hj'
+        ∙ elim (ltb_cases j w) [
+          | inl hjw ↦
+              get_or_write_lanes_out cur w _ W 0 j (inl omega)
+              ∙ sym (get_or_take w cur j hjw)
+              ∙ ap (λ l. get_or l j (pos 0)) ih
+              ∙ sym (get_or_append_left exp_prev fl j (rw (sym hcnt) hjw))
+          | inr hge ↦
+              let hright : get_or (exp_prev ++ fl) j (pos 0) ≡ get_or fl (j - w) (pos 0) =
+                get_or_append_right exp_prev fl j (rw (sym hcnt) hge)
+                ∙ ap (λ m. get_or fl (j - m) (pos 0)) (sym hcnt) in
+              get_or_write_lanes_in cur w _ W 0 j omega (omega (hj', hfl_le)) (rw hlen_cur (omega (hj', hw_le, hfl_le, hb)))
+              ∙ sym hright
+          ])
+    ∙ sym hexp
+
+go_valid_filter : {P : ℤ → Type 0} (a : List ℤ) (th : ℤ) (c first k : ℕ)
+    → first + c ≤ length a
+    → ((j : ℕ) → j < length a → P (get_or a j (pos 0)))
+    → P (pos 0)
+    → P (get_or (filter_gt_range a th c first) k (pos 0))
+unfolding filter_gt_range
+go_valid_filter _ _ zero _ _ _ _ p0 = p0
+go_valid_filter {P = P} a th (suc c) first k hb hv p0 =
+    let ih = λ (j : ℕ). go_valid_filter {P = P} a th c (suc first) j omega hv p0 in
+    go_branch ih (ltb_ℤ th (lane_z a first)) k
+  where
+    go_branch : ((j : ℕ) → P (get_or (filter_gt_range a th c (suc first)) j (pos 0)))
+        → (b : Bool) (j : ℕ)
+        → P (get_or (cond b (lane_z a first ∷ filter_gt_range a th c (suc first)) (filter_gt_range a th c (suc first))) j (pos 0))
+    go_branch ih false j = ih j
+    go_branch _ true zero = hv first (omega hb)
+    go_branch ih true (suc j) = ih j
+
+run_tiles_valid : {P : ℤ → Type 0} (W : ℕ) (out a : List ℤ) (th : ℤ) (T : ℕ)
+    → T * W ≤ length a → T * W ≤ length out
+    → ((j : ℕ) → j < length out → P (get_or out j (pos 0)))
+    → ((j : ℕ) → j < length a → P (get_or a j (pos 0)))
+    → P (pos 0)
+    → (j : ℕ) → j < length out → P (get_or (run_tiles_state W out a th T).1 j (pos 0))
+unfolding run_tiles_state
+run_tiles_valid _ _ _ _ zero _ _ hout _ _ j hj = hout j hj
+run_tiles_valid {P = P} W out a th (suc t) ha hb hout ha_v p0 j hj =
+    let prev = run_tiles_state W out a th t in
+    let w = prev.0 in
+    let cur = prev.1 in
+    let fl = filter_gt_range a th W (t * W) in
+    let hlen_cur = run_tiles_len W out a th t in
+    let ih = run_tiles_valid {P = P} W out a th t omega omega hout ha_v p0 in
+    elim (ltb_cases j w) [
+    | inl hlt ↦ rw (get_or_write_lanes_out cur w _ W 0 j (inl omega)) (ih j hj)
+    | inr hge ↦
+        elim (ltb_cases j (w + W)) [
+        | inl hin ↦
+            rw (get_or_write_lanes_in cur w _ W 0 j omega omega (rw hlen_cur hj))
+              (go_valid_filter {P = P} a th W (t * W) (j - w) omega ha_v p0)
+        | inr hout2 ↦
+            rw (get_or_write_lanes_out cur w _ W 0 j (inr omega)) (ih j hj)
+        ]
+    ]
+
+-- ============================================================================
+-- 2. Rattle Fallback Body Proofs (filter_step_i64, zero_lane_i64, apply_tile8_i64)
+-- ============================================================================
+
+pub filter_step_i64-returns {𝓁} : filter_step_i64-returns-goal {𝓁}
+unfolding tile_step_pre tile_step_frame filter_gt_range
+filter_step_i64-returns = λ way.
+    let v_eq : lane_z way.args.a.now (way.args.row_base + way.args.i) ≡ way.element-a.value =
+      get_or_of_some way.args.a.now (way.args.row_base + way.args.i) way.element-a.value (pos 0) way.element-a.is in
+    let fl_prev = filter_gt_range way.args.a.now way.args.thresh way.args.i way.args.row_base in
+    let fl_next = filter_gt_range way.args.a.now way.args.thresh (way.args.i + 1) way.args.row_base in
+    let hstep : fl_next ≡ fl_prev ++ cond (ltb_ℤ way.args.thresh way.element-a.value) (way.element-a.value ∷ []) [] =
+      filter_gt_range_add way.args.a.now way.args.thresh way.args.i 1 way.args.row_base
+      ∙ ap (λ l. fl_prev ++ l) (unfold filter_gt_range in rw v_eq refl) in
+    elim way.if-v-thresh.branch [
+    | inl t ↦
+        let hgt : ltb_ℤ way.args.thresh way.element-a.value ≡ true = grind only (t.if-v-thresh.is) in
+        let fl_eq : fl_next ≡ fl_prev ++ (way.element-a.value ∷ []) = hstep ∙ rw hgt refl in
+        let hlen_fl : length fl_next ≡ way.args.c + 1 =
+          ap length fl_eq ∙ length_append fl_prev (way.element-a.value ∷ []) ∙ ap (λ m. m + 1) (sym way.requires.4.0) in
+        (rw t.value-is (omega (way.requires.0, way.requires.1)),
+         rw (way.end-out, t.out-is) (length-set way.args.out.old (way.args.base + way.args.c) way.element-a.value),
+         (rw t.value-is (sym hlen_fl),
+          λ k hk.
+            let hk' : k < way.args.c + 1 = rw (← t.value-is) hk in
+            rw (way.end-out, t.out-is, fl_eq)
+              (elim (ltb_cases k way.args.c) [
+              | inl hkc ↦
+                  get_or-set-ne way.args.out.old (way.args.base + way.args.c) (way.args.base + k) way.element-a.value (pos 0) omega
+                  ∙ way.requires.4.1 k hkc
+                  ∙ sym (get_or_append_left fl_prev (way.element-a.value ∷ []) k (rw (sym way.requires.4.0) hkc))
+              | inr hge ↦
+                  let hk_eq : k ≡ way.args.c = omega (hk', hge) in
+                  let hlhs : get_or (set way.args.out.old (way.args.base + way.args.c) way.element-a.value) (way.args.base + k) (pos 0) ≡ way.element-a.value =
+                    rw hk_eq (get_or-set_same way.args.out.old (way.args.base + way.args.c) way.element-a.value (pos 0) omega) in
+                  let hrhs : get_or (fl_prev ++ (way.element-a.value ∷ [])) k (pos 0) ≡ way.element-a.value =
+                    get_or_append_right fl_prev (way.element-a.value ∷ []) k (rw (sym way.requires.4.0) hge)
+                    ∙ ap (λ m. get_or (way.element-a.value ∷ []) m (pos 0)) (let hz : k - length fl_prev ≡ 0 = omega (hk_eq, way.requires.4.0) in hz) in
+                  hlhs ∙ sym hrhs
+              ])),
+         λ j hj.
+           rw (way.end-out, t.out-is)
+             (get_or-set-ne way.args.out.old (way.args.base + way.args.c) j way.element-a.value (pos 0)
+               (elim hj [ inl h1 ↦ omega (h1, way.requires.0, way.requires.1) | inr h2 ↦ omega (h2, way.requires.0, way.requires.1) ])))
+    | inr f ↦
+        let hle : ltb_ℤ way.args.thresh way.element-a.value ≡ false = grind only (f.if-v-thresh.is) in
+        let fl_eq : fl_next ≡ fl_prev = hstep ∙ rw hle refl ∙ append_nil fl_prev in
+        (rw f.value-is (omega (way.requires.0, way.requires.1)),
+         rw (way.end-out, f.out-is) refl,
+         (rw (f.value-is, fl_eq) way.requires.4.0,
+          λ k hk. rw (way.end-out, f.out-is, fl_eq) (way.requires.4.1 k (rw (← f.value-is) hk))),
+         λ j _. rw (way.end-out, f.out-is) refl)
+    ]
+
+pub zero_lane_i64-returns {𝓁} : zero_lane_i64-returns-goal {𝓁}
+unfolding zero_lane_post
+zero_lane_i64-returns = λ way.
+    elim way.if-k-c.branch [
+    | inl t ↦
+        (rw (way.end-out, t.out-is) (length-set way.args.out.old (way.args.base + way.args.k) (pos 0)),
+         λ j hj.
+           rw (way.end-out, t.out-is)
+             (elim (eq_cases j (way.args.base + way.args.k)) [
+             | inl heq ↦
+                 let hs : lane_z (set way.args.out.old (way.args.base + way.args.k) (pos 0)) j ≡ pos 0 =
+                   rw heq (get_or-set_same way.args.out.old (way.args.base + way.args.k) (pos 0) (pos 0) (rw (← heq) hj)) in
+                 let hr : cond (eqb j (way.args.base + way.args.k)) (cond (ltb way.args.k way.args.c) (lane_z way.args.out.old j) (pos 0)) (lane_z way.args.out.old j) ≡ pos 0 =
+                   rw heq (grind only (t.if-k-c.is)) in
+                 hs ∙ sym hr
+             | inr hne ↦
+                 let hs : lane_z (set way.args.out.old (way.args.base + way.args.k) (pos 0)) j ≡ lane_z way.args.out.old j =
+                   get_or-set-ne way.args.out.old (way.args.base + way.args.k) j (pos 0) (pos 0) (λ e. hne (sym e)) in
+                 let hr : cond (eqb j (way.args.base + way.args.k)) (cond (ltb way.args.k way.args.c) (lane_z way.args.out.old j) (pos 0)) (lane_z way.args.out.old j) ≡ lane_z way.args.out.old j =
+                   grind only (hne) in
+                 hs ∙ sym hr
+             ]))
+    | inr f ↦
+        (rw (way.end-out, f.out-is) refl,
+         λ j _.
+           rw (way.end-out, f.out-is) (sym (grind only (f.if-k-c.is))))
+    ]
+
+pub apply_tile8_i64-filter_step_i64-c0-requires {𝓁} : apply_tile8_i64-filter_step_i64-c0-requires-goal {𝓁}
+unfolding tile_step_pre filter_gt_range
+apply_tile8_i64-filter_step_i64-c0-requires known =
+    (omega, omega, known.requires.0, known.requires.1, (refl, λ _ hk. absurd (omega hk)))
+
+pub apply_tile8_i64-returns {𝓁} : apply_tile8_i64-returns-goal {𝓁}
+unfolding apply_tile_post tile_step_pre tile_step_frame zero_lane_post
+apply_tile8_i64-returns = λ way.
+    let s0 = way.filter_step_i64-c0.ensures.value in
+    let s1 = way.filter_step_i64-c1.ensures.value in
+    let s2 = way.filter_step_i64-c2.ensures.value in
+    let s3 = way.filter_step_i64-c3.ensures.value in
+    let s4 = way.filter_step_i64-c4.ensures.value in
+    let s5 = way.filter_step_i64-c5.ensures.value in
+    let s6 = way.filter_step_i64-c6.ensures.value in
+    let s7 = way.filter_step_i64-c7.ensures.value in
+    let z0 = way.zero_lane_i64.ensures.value in
+    let z1 = way.zero_lane_i64-2.ensures.value in
+    let z2 = way.zero_lane_i64-3.ensures.value in
+    let z3 = way.zero_lane_i64-4.ensures.value in
+    let z4 = way.zero_lane_i64-5.ensures.value in
+    let z5 = way.zero_lane_i64-6.ensures.value in
+    let z6 = way.zero_lane_i64-7.ensures.value in
+    let z7 = way.zero_lane_i64-8.ensures.value in
+    let out_s7 = way.borrow-filter_step_i64-8.new in
+    let fl = filter_gt_range way.args.a.now way.args.thresh 8 way.args.row_base in
+    let w = way.args.w in
+    let c7 = way.filter_step_i64-c7.result in
+    let target = write_lanes way.args.out.old w (λ k. get_or fl k (pos 0)) 8 0 in
+    let hlen_s7 : length out_s7 ≡ length way.args.out.old =
+      s7.1 ∙ s6.1 ∙ s5.1 ∙ s4.1 ∙ s3.1 ∙ s2.1 ∙ s1.1 ∙ s0.1 in
+    let hlen_new : length way.args.out.new ≡ length way.args.out.old =
+      rw way.end-out (z7.0 ∙ z6.0 ∙ z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) in
+    let hlen_tgt : length target ≡ length way.args.out.old =
+      length_write_lanes way.args.out.old w _ 8 0 in
+    let h8 : 7 + 1 ≡ 8 = omega in
+    let hs7_len : c7 ≡ length fl = s7.2.0 ∙ ap (λ m. length (filter_gt_range way.args.a.now way.args.thresh m way.args.row_base)) h8 in
+    (ap (λ m. w + m) hs7_len,
+     list_ext way.args.out.new target (hlen_new ∙ sym hlen_tgt)
+       (λ j hj.
+         let hj0 : j < length way.args.out.old = rw (← hlen_new) hj in
+         let hz : lane_z way.args.out.new j ≡
+             cond (eqb j (w + 7)) (cond (ltb 7 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 6)) (cond (ltb 6 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 5)) (cond (ltb 5 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 4)) (cond (ltb 4 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 3)) (cond (ltb 3 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 2)) (cond (ltb 2 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 1)) (cond (ltb 1 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 0)) (cond (ltb 0 c7) (lane_z out_s7 j) (pos 0))
+               (lane_z out_s7 j)))))))) =
+           rw way.end-out (
+             z7.1 j (rw (z6.0 ∙ z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0)
+             ∙ grind only (z6.1 j (rw (z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z5.1 j (rw (z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z4.1 j (rw (z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z3.1 j (rw (z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z2.1 j (rw (z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z1.1 j (rw (z0.0 ∙ hlen_s7) hj0),
+                           z0.1 j (rw hlen_s7 hj0))) in
+         elim (ltb_cases j w) [
+         | inl hlt ↦
+             let h_out : lane_z way.args.out.new j ≡ lane_z out_s7 j = hz ∙ grind only (hlt) in
+             h_out
+             ∙ s7.3 j (inl hlt) ∙ s6.3 j (inl hlt) ∙ s5.3 j (inl hlt) ∙ s4.3 j (inl hlt)
+             ∙ s3.3 j (inl hlt) ∙ s2.3 j (inl hlt) ∙ s1.3 j (inl hlt) ∙ s0.3 j (inl hlt)
+             ∙ sym (get_or_write_lanes_out way.args.out.old w _ 8 0 j (inl omega))
+         | inr hge ↦
+             elim (ltb_cases j (w + 8)) [
+             | inl hin ↦
+                 let k = j - w in
+                 let hjk : j ≡ w + k = omega (hge, hin) in
+                 elim (ltb_cases k c7) [
+                 | inl hkc ↦
+                     let h_keep : lane_z way.args.out.new j ≡ lane_z out_s7 j =
+                       hz ∙ grind only (hge, hin, hkc, hjk) in
+                     let h_at : lane_z out_s7 j ≡ get_or fl k (pos 0) =
+                       ap (lane_z out_s7) hjk ∙ s7.2.1 k hkc
+                       ∙ ap (λ m. get_or (filter_gt_range way.args.a.now way.args.thresh m way.args.row_base) k (pos 0)) h8 in
+                     h_keep ∙ h_at
+                     ∙ sym (get_or_write_lanes_in way.args.out.old w _ 8 0 j omega omega hj0)
+                 | inr hkge ↦
+                     let h_zero : lane_z way.args.out.new j ≡ pos 0 =
+                       hz ∙ grind only (hge, hin, hkge, hjk) in
+                     h_zero
+                     ∙ sym (get_or_ge_len fl k (rw (sym hs7_len) hkge))
+                     ∙ sym (get_or_write_lanes_in way.args.out.old w _ 8 0 j omega omega hj0)
+                 ]
+             | inr hout2 ↦
+                 let h_out : lane_z way.args.out.new j ≡ lane_z out_s7 j = hz ∙ grind only (hout2) in
+                 h_out
+                 ∙ s7.3 j (inr hout2) ∙ s6.3 j (inr hout2) ∙ s5.3 j (inr hout2) ∙ s4.3 j (inr hout2)
+                 ∙ s3.3 j (inr hout2) ∙ s2.3 j (inr hout2) ∙ s1.3 j (inr hout2) ∙ s0.3 j (inr hout2)
+                 ∙ sym (get_or_write_lanes_out way.args.out.old w _ 8 0 j (inr omega))
+             ]
+         ]))
+
+
+pub filter_step_i32-returns {𝓁} : filter_step_i32-returns-goal {𝓁}
+unfolding tile_step_pre tile_step_frame filter_gt_range
+filter_step_i32-returns = λ way.
+    let v_eq : lane_z way.args.a.now (way.args.row_base + way.args.i) ≡ way.element-a.value =
+      get_or_of_some way.args.a.now (way.args.row_base + way.args.i) way.element-a.value (pos 0) way.element-a.is in
+    let fl_prev = filter_gt_range way.args.a.now way.args.thresh way.args.i way.args.row_base in
+    let fl_next = filter_gt_range way.args.a.now way.args.thresh (way.args.i + 1) way.args.row_base in
+    let hstep : fl_next ≡ fl_prev ++ cond (ltb_ℤ way.args.thresh way.element-a.value) (way.element-a.value ∷ []) [] =
+      filter_gt_range_add way.args.a.now way.args.thresh way.args.i 1 way.args.row_base
+      ∙ ap (λ l. fl_prev ++ l) (unfold filter_gt_range in rw v_eq refl) in
+    elim way.if-v-thresh.branch [
+    | inl t ↦
+        let hgt : ltb_ℤ way.args.thresh way.element-a.value ≡ true = grind only (t.if-v-thresh.is) in
+        let fl_eq : fl_next ≡ fl_prev ++ (way.element-a.value ∷ []) = hstep ∙ rw hgt refl in
+        let hlen_fl : length fl_next ≡ way.args.c + 1 =
+          ap length fl_eq ∙ length_append fl_prev (way.element-a.value ∷ []) ∙ ap (λ m. m + 1) (sym way.requires.4.0) in
+        (rw t.value-is (omega (way.requires.0, way.requires.1)),
+         rw (way.end-out, t.out-is) (length-set way.args.out.old (way.args.base + way.args.c) way.element-a.value),
+         (rw t.value-is (sym hlen_fl),
+          λ k hk.
+            let hk' : k < way.args.c + 1 = rw (← t.value-is) hk in
+            rw (way.end-out, t.out-is, fl_eq)
+              (elim (ltb_cases k way.args.c) [
+              | inl hkc ↦
+                  get_or-set-ne way.args.out.old (way.args.base + way.args.c) (way.args.base + k) way.element-a.value (pos 0) omega
+                  ∙ way.requires.4.1 k hkc
+                  ∙ sym (get_or_append_left fl_prev (way.element-a.value ∷ []) k (rw (sym way.requires.4.0) hkc))
+              | inr hge ↦
+                  let hk_eq : k ≡ way.args.c = omega (hk', hge) in
+                  let hlhs : get_or (set way.args.out.old (way.args.base + way.args.c) way.element-a.value) (way.args.base + k) (pos 0) ≡ way.element-a.value =
+                    rw hk_eq (get_or-set_same way.args.out.old (way.args.base + way.args.c) way.element-a.value (pos 0) omega) in
+                  let hrhs : get_or (fl_prev ++ (way.element-a.value ∷ [])) k (pos 0) ≡ way.element-a.value =
+                    get_or_append_right fl_prev (way.element-a.value ∷ []) k (rw (sym way.requires.4.0) hge)
+                    ∙ ap (λ m. get_or (way.element-a.value ∷ []) m (pos 0)) (let hz : k - length fl_prev ≡ 0 = omega (hk_eq, way.requires.4.0) in hz) in
+                  hlhs ∙ sym hrhs
+              ])),
+         λ j hj.
+           rw (way.end-out, t.out-is)
+             (get_or-set-ne way.args.out.old (way.args.base + way.args.c) j way.element-a.value (pos 0)
+               (elim hj [ inl h1 ↦ omega (h1, way.requires.0, way.requires.1) | inr h2 ↦ omega (h2, way.requires.0, way.requires.1) ])))
+    | inr f ↦
+        let hle : ltb_ℤ way.args.thresh way.element-a.value ≡ false = grind only (f.if-v-thresh.is) in
+        let fl_eq : fl_next ≡ fl_prev = hstep ∙ rw hle refl ∙ append_nil fl_prev in
+        (rw f.value-is (omega (way.requires.0, way.requires.1)),
+         rw (way.end-out, f.out-is) refl,
+         (rw (f.value-is, fl_eq) way.requires.4.0,
+          λ k hk. rw (way.end-out, f.out-is, fl_eq) (way.requires.4.1 k (rw (← f.value-is) hk))),
+         λ j _. rw (way.end-out, f.out-is) refl)
+    ]
+
+pub zero_lane_i32-returns {𝓁} : zero_lane_i32-returns-goal {𝓁}
+unfolding zero_lane_post
+zero_lane_i32-returns = λ way.
+    elim way.if-k-c.branch [
+    | inl t ↦
+        (rw (way.end-out, t.out-is) (length-set way.args.out.old (way.args.base + way.args.k) (pos 0)),
+         λ j hj.
+           rw (way.end-out, t.out-is)
+             (elim (eq_cases j (way.args.base + way.args.k)) [
+             | inl heq ↦
+                 let hs : lane_z (set way.args.out.old (way.args.base + way.args.k) (pos 0)) j ≡ pos 0 =
+                   rw heq (get_or-set_same way.args.out.old (way.args.base + way.args.k) (pos 0) (pos 0) (rw (← heq) hj)) in
+                 let hr : cond (eqb j (way.args.base + way.args.k)) (cond (ltb way.args.k way.args.c) (lane_z way.args.out.old j) (pos 0)) (lane_z way.args.out.old j) ≡ pos 0 =
+                   rw heq (grind only (t.if-k-c.is)) in
+                 hs ∙ sym hr
+             | inr hne ↦
+                 let hs : lane_z (set way.args.out.old (way.args.base + way.args.k) (pos 0)) j ≡ lane_z way.args.out.old j =
+                   get_or-set-ne way.args.out.old (way.args.base + way.args.k) j (pos 0) (pos 0) (λ e. hne (sym e)) in
+                 let hr : cond (eqb j (way.args.base + way.args.k)) (cond (ltb way.args.k way.args.c) (lane_z way.args.out.old j) (pos 0)) (lane_z way.args.out.old j) ≡ lane_z way.args.out.old j =
+                   grind only (hne) in
+                 hs ∙ sym hr
+             ]))
+    | inr f ↦
+        (rw (way.end-out, f.out-is) refl,
+         λ j _.
+           rw (way.end-out, f.out-is) (sym (grind only (f.if-k-c.is))))
+    ]
+
+pub apply_tile8_i32-filter_step_i32-c0-requires {𝓁} : apply_tile8_i32-filter_step_i32-c0-requires-goal {𝓁}
+unfolding tile_step_pre filter_gt_range
+apply_tile8_i32-filter_step_i32-c0-requires known =
+    (omega, omega, known.requires.0, known.requires.1, (refl, λ _ hk. absurd (omega hk)))
+
+pub apply_tile8_i32-returns {𝓁} : apply_tile8_i32-returns-goal {𝓁}
+unfolding apply_tile_post tile_step_pre tile_step_frame zero_lane_post
+apply_tile8_i32-returns = λ way.
+    let s0 = way.filter_step_i32-c0.ensures.value in
+    let s1 = way.filter_step_i32-c1.ensures.value in
+    let s2 = way.filter_step_i32-c2.ensures.value in
+    let s3 = way.filter_step_i32-c3.ensures.value in
+    let s4 = way.filter_step_i32-c4.ensures.value in
+    let s5 = way.filter_step_i32-c5.ensures.value in
+    let s6 = way.filter_step_i32-c6.ensures.value in
+    let s7 = way.filter_step_i32-c7.ensures.value in
+    let z0 = way.zero_lane_i32.ensures.value in
+    let z1 = way.zero_lane_i32-2.ensures.value in
+    let z2 = way.zero_lane_i32-3.ensures.value in
+    let z3 = way.zero_lane_i32-4.ensures.value in
+    let z4 = way.zero_lane_i32-5.ensures.value in
+    let z5 = way.zero_lane_i32-6.ensures.value in
+    let z6 = way.zero_lane_i32-7.ensures.value in
+    let z7 = way.zero_lane_i32-8.ensures.value in
+    let out_s7 = way.borrow-filter_step_i32-8.new in
+    let fl = filter_gt_range way.args.a.now way.args.thresh 8 way.args.row_base in
+    let w = way.args.w in
+    let c7 = way.filter_step_i32-c7.result in
+    let target = write_lanes way.args.out.old w (λ k. get_or fl k (pos 0)) 8 0 in
+    let hlen_s7 : length out_s7 ≡ length way.args.out.old =
+      s7.1 ∙ s6.1 ∙ s5.1 ∙ s4.1 ∙ s3.1 ∙ s2.1 ∙ s1.1 ∙ s0.1 in
+    let hlen_new : length way.args.out.new ≡ length way.args.out.old =
+      rw way.end-out (z7.0 ∙ z6.0 ∙ z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) in
+    let hlen_tgt : length target ≡ length way.args.out.old =
+      length_write_lanes way.args.out.old w _ 8 0 in
+    let h8 : 7 + 1 ≡ 8 = omega in
+    let hs7_len : c7 ≡ length fl = s7.2.0 ∙ ap (λ m. length (filter_gt_range way.args.a.now way.args.thresh m way.args.row_base)) h8 in
+    (ap (λ m. w + m) hs7_len,
+     list_ext way.args.out.new target (hlen_new ∙ sym hlen_tgt)
+       (λ j hj.
+         let hj0 : j < length way.args.out.old = rw (← hlen_new) hj in
+         let hz : lane_z way.args.out.new j ≡
+             cond (eqb j (w + 7)) (cond (ltb 7 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 6)) (cond (ltb 6 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 5)) (cond (ltb 5 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 4)) (cond (ltb 4 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 3)) (cond (ltb 3 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 2)) (cond (ltb 2 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 1)) (cond (ltb 1 c7) (lane_z out_s7 j) (pos 0))
+             (cond (eqb j (w + 0)) (cond (ltb 0 c7) (lane_z out_s7 j) (pos 0))
+               (lane_z out_s7 j)))))))) =
+           rw way.end-out (
+             z7.1 j (rw (z6.0 ∙ z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0)
+             ∙ grind only (z6.1 j (rw (z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z5.1 j (rw (z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z4.1 j (rw (z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z3.1 j (rw (z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z2.1 j (rw (z1.0 ∙ z0.0 ∙ hlen_s7) hj0),
+                           z1.1 j (rw (z0.0 ∙ hlen_s7) hj0),
+                           z0.1 j (rw hlen_s7 hj0))) in
+         elim (ltb_cases j w) [
+         | inl hlt ↦
+             let h_out : lane_z way.args.out.new j ≡ lane_z out_s7 j = hz ∙ grind only (hlt) in
+             h_out
+             ∙ s7.3 j (inl hlt) ∙ s6.3 j (inl hlt) ∙ s5.3 j (inl hlt) ∙ s4.3 j (inl hlt)
+             ∙ s3.3 j (inl hlt) ∙ s2.3 j (inl hlt) ∙ s1.3 j (inl hlt) ∙ s0.3 j (inl hlt)
+             ∙ sym (get_or_write_lanes_out way.args.out.old w _ 8 0 j (inl omega))
+         | inr hge ↦
+             elim (ltb_cases j (w + 8)) [
+             | inl hin ↦
+                 let k = j - w in
+                 let hjk : j ≡ w + k = omega (hge, hin) in
+                 elim (ltb_cases k c7) [
+                 | inl hkc ↦
+                     let h_keep : lane_z way.args.out.new j ≡ lane_z out_s7 j = hz ∙ grind only (hge, hin, hkc, hjk) in
+                     let h_at : lane_z out_s7 j ≡ get_or fl k (pos 0) =
+                       ap (lane_z out_s7) hjk ∙ s7.2.1 k hkc
+                       ∙ ap (λ m. get_or (filter_gt_range way.args.a.now way.args.thresh m way.args.row_base) k (pos 0)) h8 in
+                     h_keep ∙ h_at ∙ sym (get_or_write_lanes_in way.args.out.old w _ 8 0 j omega omega hj0)
+                 | inr hkge ↦
+                     let h_zero : lane_z way.args.out.new j ≡ pos 0 = hz ∙ grind only (hge, hin, hkge, hjk) in
+                     h_zero ∙ sym (get_or_ge_len fl k (rw (sym hs7_len) hkge)) ∙ sym (get_or_write_lanes_in way.args.out.old w _ 8 0 j omega omega hj0)
+                 ]
+             | inr hout2 ↦
+                 let h_out : lane_z way.args.out.new j ≡ lane_z out_s7 j = hz ∙ grind only (hout2) in
+                 h_out
+                 ∙ s7.3 j (inr hout2) ∙ s6.3 j (inr hout2) ∙ s5.3 j (inr hout2) ∙ s4.3 j (inr hout2)
+                 ∙ s3.3 j (inr hout2) ∙ s2.3 j (inr hout2) ∙ s1.3 j (inr hout2) ∙ s0.3 j (inr hout2)
+                 ∙ sym (get_or_write_lanes_out way.args.out.old w _ 8 0 j (inr omega))
+             ]
+         ]))
+
+pub apply_tile16_i32-filter_step_i32-c0-requires {𝓁} : apply_tile16_i32-filter_step_i32-c0-requires-goal {𝓁}
+unfolding tile_step_pre filter_gt_range
+apply_tile16_i32-filter_step_i32-c0-requires known =
+    (omega, omega, known.requires.0, known.requires.1, (refl, λ _ hk. absurd (omega hk)))
+
+pub apply_tile16_i32-returns {𝓁} : apply_tile16_i32-returns-goal {𝓁}
+unfolding apply_tile_post tile_step_pre tile_step_frame zero_lane_post
+apply_tile16_i32-returns = λ way.
+    let s0  = way.filter_step_i32-c0.ensures.value in
+    let s1  = way.filter_step_i32-c1.ensures.value in
+    let s2  = way.filter_step_i32-c2.ensures.value in
+    let s3  = way.filter_step_i32-c3.ensures.value in
+    let s4  = way.filter_step_i32-c4.ensures.value in
+    let s5  = way.filter_step_i32-c5.ensures.value in
+    let s6  = way.filter_step_i32-c6.ensures.value in
+    let s7  = way.filter_step_i32-c7.ensures.value in
+    let s8  = way.filter_step_i32-c8.ensures.value in
+    let s9  = way.filter_step_i32-c9.ensures.value in
+    let s10 = way.filter_step_i32-c10.ensures.value in
+    let s11 = way.filter_step_i32-c11.ensures.value in
+    let s12 = way.filter_step_i32-c12.ensures.value in
+    let s13 = way.filter_step_i32-c13.ensures.value in
+    let s14 = way.filter_step_i32-c14.ensures.value in
+    let s15 = way.filter_step_i32-c15.ensures.value in
+    let z0  = way.zero_lane_i32.ensures.value in
+    let z1  = way.zero_lane_i32-2.ensures.value in
+    let z2  = way.zero_lane_i32-3.ensures.value in
+    let z3  = way.zero_lane_i32-4.ensures.value in
+    let z4  = way.zero_lane_i32-5.ensures.value in
+    let z5  = way.zero_lane_i32-6.ensures.value in
+    let z6  = way.zero_lane_i32-7.ensures.value in
+    let z7  = way.zero_lane_i32-8.ensures.value in
+    let z8  = way.zero_lane_i32-9.ensures.value in
+    let z9  = way.zero_lane_i32-10.ensures.value in
+    let z10 = way.zero_lane_i32-11.ensures.value in
+    let z11 = way.zero_lane_i32-12.ensures.value in
+    let z12 = way.zero_lane_i32-13.ensures.value in
+    let z13 = way.zero_lane_i32-14.ensures.value in
+    let z14 = way.zero_lane_i32-15.ensures.value in
+    let z15 = way.zero_lane_i32-16.ensures.value in
+    let out_s15 = way.borrow-filter_step_i32-16.new in
+    let fl = filter_gt_range way.args.a.now way.args.thresh 16 way.args.row_base in
+    let w = way.args.w in
+    let c15 = way.filter_step_i32-c15.result in
+    let target = write_lanes way.args.out.old w (λ k. get_or fl k (pos 0)) 16 0 in
+    let hlen_s15 : length out_s15 ≡ length way.args.out.old =
+      s15.1 ∙ s14.1 ∙ s13.1 ∙ s12.1 ∙ s11.1 ∙ s10.1 ∙ s9.1 ∙ s8.1 ∙ s7.1 ∙ s6.1 ∙ s5.1 ∙ s4.1 ∙ s3.1 ∙ s2.1 ∙ s1.1 ∙ s0.1 in
+    let hlen_z7 : length way.borrow-zero_lane_i32-8.new ≡ length way.args.out.old =
+      z7.0 ∙ z6.0 ∙ z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s15 in
+    let hlen_new : length way.args.out.new ≡ length way.args.out.old =
+      rw way.end-out (z15.0 ∙ z14.0 ∙ z13.0 ∙ z12.0 ∙ z11.0 ∙ z10.0 ∙ z9.0 ∙ z8.0 ∙ hlen_z7) in
+    let hlen_tgt : length target ≡ length way.args.out.old =
+      length_write_lanes way.args.out.old w _ 16 0 in
+    let h16 : 15 + 1 ≡ 16 = omega in
+    let hs15_len : c15 ≡ length fl = s15.2.0 ∙ ap (λ m. length (filter_gt_range way.args.a.now way.args.thresh m way.args.row_base)) h16 in
+    (ap (λ m. w + m) hs15_len,
+     list_ext way.args.out.new target (hlen_new ∙ sym hlen_tgt)
+       (λ j hj.
+         let hj0 : j < length way.args.out.old = rw (← hlen_new) hj in
+         let hz_lo : lane_z way.borrow-zero_lane_i32-8.new j ≡
+             cond (eqb j (w + 7)) (cond (ltb 7 c15) (lane_z out_s15 j) (pos 0))
+             (cond (eqb j (w + 6)) (cond (ltb 6 c15) (lane_z out_s15 j) (pos 0))
+             (cond (eqb j (w + 5)) (cond (ltb 5 c15) (lane_z out_s15 j) (pos 0))
+             (cond (eqb j (w + 4)) (cond (ltb 4 c15) (lane_z out_s15 j) (pos 0))
+             (cond (eqb j (w + 3)) (cond (ltb 3 c15) (lane_z out_s15 j) (pos 0))
+             (cond (eqb j (w + 2)) (cond (ltb 2 c15) (lane_z out_s15 j) (pos 0))
+             (cond (eqb j (w + 1)) (cond (ltb 1 c15) (lane_z out_s15 j) (pos 0))
+             (cond (eqb j (w + 0)) (cond (ltb 0 c15) (lane_z out_s15 j) (pos 0))
+               (lane_z out_s15 j)))))))) =
+           z7.1 j (rw (z6.0 ∙ z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s15) hj0)
+           ∙ grind only (z6.1 j (rw (z5.0 ∙ z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s15) hj0),
+                         z5.1 j (rw (z4.0 ∙ z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s15) hj0),
+                         z4.1 j (rw (z3.0 ∙ z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s15) hj0),
+                         z3.1 j (rw (z2.0 ∙ z1.0 ∙ z0.0 ∙ hlen_s15) hj0),
+                         z2.1 j (rw (z1.0 ∙ z0.0 ∙ hlen_s15) hj0),
+                         z1.1 j (rw (z0.0 ∙ hlen_s15) hj0),
+                         z0.1 j (rw hlen_s15 hj0)) in
+         let hz_hi : lane_z way.args.out.new j ≡
+             cond (eqb j (w + 15)) (cond (ltb 15 c15) (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+             (cond (eqb j (w + 14)) (cond (ltb 14 c15) (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+             (cond (eqb j (w + 13)) (cond (ltb 13 c15) (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+             (cond (eqb j (w + 12)) (cond (ltb 12 c15) (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+             (cond (eqb j (w + 11)) (cond (ltb 11 c15) (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+             (cond (eqb j (w + 10)) (cond (ltb 10 c15) (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+             (cond (eqb j (w + 9))  (cond (ltb 9 c15)  (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+             (cond (eqb j (w + 8))  (cond (ltb 8 c15)  (lane_z way.borrow-zero_lane_i32-8.new j) (pos 0))
+               (lane_z way.borrow-zero_lane_i32-8.new j)))))))) =
+           rw way.end-out (
+             z15.1 j (rw (z14.0 ∙ z13.0 ∙ z12.0 ∙ z11.0 ∙ z10.0 ∙ z9.0 ∙ z8.0 ∙ hlen_z7) hj0)
+             ∙ grind only (z14.1 j (rw (z13.0 ∙ z12.0 ∙ z11.0 ∙ z10.0 ∙ z9.0 ∙ z8.0 ∙ hlen_z7) hj0),
+                           z13.1 j (rw (z12.0 ∙ z11.0 ∙ z10.0 ∙ z9.0 ∙ z8.0 ∙ hlen_z7) hj0),
+                           z12.1 j (rw (z11.0 ∙ z10.0 ∙ z9.0 ∙ z8.0 ∙ hlen_z7) hj0),
+                           z11.1 j (rw (z10.0 ∙ z9.0 ∙ z8.0 ∙ hlen_z7) hj0),
+                           z10.1 j (rw (z9.0 ∙ z8.0 ∙ hlen_z7) hj0),
+                           z9.1 j  (rw (z8.0 ∙ hlen_z7) hj0),
+                           z8.1 j  (rw hlen_z7 hj0))) in
+         elim (ltb_cases j w) [
+         | inl hlt ↦
+             let h_out : lane_z way.args.out.new j ≡ lane_z out_s15 j = hz_hi ∙ grind only (hlt, hz_lo) in
+             h_out
+             ∙ s15.3 j (inl hlt) ∙ s14.3 j (inl hlt) ∙ s13.3 j (inl hlt) ∙ s12.3 j (inl hlt)
+             ∙ s11.3 j (inl hlt) ∙ s10.3 j (inl hlt) ∙ s9.3 j (inl hlt)  ∙ s8.3 j (inl hlt)
+             ∙ s7.3 j (inl hlt)  ∙ s6.3 j (inl hlt)  ∙ s5.3 j (inl hlt)  ∙ s4.3 j (inl hlt)
+             ∙ s3.3 j (inl hlt)  ∙ s2.3 j (inl hlt)  ∙ s1.3 j (inl hlt)  ∙ s0.3 j (inl hlt)
+             ∙ sym (get_or_write_lanes_out way.args.out.old w _ 16 0 j (inl omega))
+         | inr hge ↦
+             elim (ltb_cases j (w + 16)) [
+             | inl hin ↦
+                 let k = j - w in
+                 let hjk : j ≡ w + k = omega (hge, hin) in
+                 elim (ltb_cases k c15) [
+                 | inl hkc ↦
+                     let h_keep : lane_z way.args.out.new j ≡ lane_z out_s15 j =
+                       elim (ltb_cases k 8) [
+                       | inl hk8 ↦ hz_hi ∙ grind only (hge, hin, hkc, hjk, hk8, hz_lo)
+                       | inr hkge8 ↦ hz_hi ∙ grind only (hge, hin, hkc, hjk, hkge8, hz_lo)
+                       ] in
+                     let h_at : lane_z out_s15 j ≡ get_or fl k (pos 0) =
+                       ap (lane_z out_s15) hjk ∙ s15.2.1 k hkc
+                       ∙ ap (λ m. get_or (filter_gt_range way.args.a.now way.args.thresh m way.args.row_base) k (pos 0)) h16 in
+                     h_keep ∙ h_at ∙ sym (get_or_write_lanes_in way.args.out.old w _ 16 0 j omega omega hj0)
+                 | inr hkge ↦
+                     let h_zero : lane_z way.args.out.new j ≡ pos 0 =
+                       elim (ltb_cases k 8) [
+                       | inl hk8 ↦ hz_hi ∙ grind only (hge, hin, hkge, hjk, hk8, hz_lo)
+                       | inr hkge8 ↦ hz_hi ∙ grind only (hge, hin, hkge, hjk, hkge8)
+                       ] in
+                     h_zero ∙ sym (get_or_ge_len fl k (rw (sym hs15_len) hkge)) ∙ sym (get_or_write_lanes_in way.args.out.old w _ 16 0 j omega omega hj0)
+                 ]
+             | inr hout2 ↦
+                 let h_out : lane_z way.args.out.new j ≡ lane_z out_s15 j = hz_hi ∙ grind only (hout2, hz_lo) in
+                 h_out
+                 ∙ s15.3 j (inr hout2) ∙ s14.3 j (inr hout2) ∙ s13.3 j (inr hout2) ∙ s12.3 j (inr hout2)
+                 ∙ s11.3 j (inr hout2) ∙ s10.3 j (inr hout2) ∙ s9.3 j (inr hout2)  ∙ s8.3 j (inr hout2)
+                 ∙ s7.3 j (inr hout2)  ∙ s6.3 j (inr hout2)  ∙ s5.3 j (inr hout2)  ∙ s4.3 j (inr hout2)
+                 ∙ s3.3 j (inr hout2)  ∙ s2.3 j (inr hout2)  ∙ s1.3 j (inr hout2)  ∙ s0.3 j (inr hout2)
+                 ∙ sym (get_or_write_lanes_out way.args.out.old w _ 16 0 j (inr omega))
+             ]
+         ]))
+
+pub v_filter_gt_tile8_i64-returns {𝓁} : v_filter_gt_tile8_i64-returns-goal {𝓁}
+unfolding v_filter_tiles_post run_tiles_state apply_tile_post
+v_filter_gt_tile8_i64-returns = λ way.
+    let st = way.apply_tile8_i64.ensures.value in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh 1 in
+    let hlen = run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh 1 in
+    let htake = run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh 1 (omega way.ranges.out-length) in
+    let hw : way.apply_tile8_i64.result ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh 1).0 =
+      unfold run_tiles_state in st.0 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh 1).1 =
+      unfold run_tiles_state in st.1 in
+    (hw, hout, rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh 8 0), hw ∙ hcnt, ap length hout ∙ hlen, rw (hw, hout) htake)
+
+pub v_filter_gt_tile8_i32-returns {𝓁} : v_filter_gt_tile8_i32-returns-goal {𝓁}
+unfolding v_filter_tiles_post run_tiles_state apply_tile_post
+v_filter_gt_tile8_i32-returns = λ way.
+    let st = way.apply_tile8_i32.ensures.value in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh 1 in
+    let hlen = run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh 1 in
+    let htake = run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh 1 (omega way.ranges.out-length) in
+    let hw : way.apply_tile8_i32.result ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh 1).0 =
+      unfold run_tiles_state in st.0 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh 1).1 =
+      unfold run_tiles_state in st.1 in
+    (hw, hout, rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh 8 0), hw ∙ hcnt, ap length hout ∙ hlen, rw (hw, hout) htake)
+
+pub v_filter_gt_loop_nobcast_i64-loop-t-init {𝓁} : v_filter_gt_loop_nobcast_i64-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_nobcast_i64-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_nobcast_i64-apply_tile8_i64-w-requires {𝓁} : v_filter_gt_loop_nobcast_i64-apply_tile8_i64-w-requires-goal {𝓁}
+v_filter_gt_loop_nobcast_i64-apply_tile8_i64-w-requires known =
+    let inv = known.loop-t.invariant in
+    let hcnt = run_tiles_cnt 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 8 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 8) 0) in
+    (omega (known.loop-t-test.is, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, known.requires.1)))
+
+pub v_filter_gt_loop_nobcast_i64-loop-t-preserved {𝓁} : v_filter_gt_loop_nobcast_i64-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_nobcast_i64-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile8_i64-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_nobcast_i64-returns {𝓁} : v_filter_gt_loop_nobcast_i64-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_nobcast_i64-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let ht : way.loop-t.t ≡ way.args.full_tiles = omega (inv.0, way.loop-t-test.is) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh (way.args.full_tiles * 8) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles,
+     rw (hw, hout) (run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles (omega way.requires.1)))
+
+pub v_filter_gt_loop_i64-loop-t-init {𝓁} : v_filter_gt_loop_i64-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_i64-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_i64-apply_tile8_i64-w-requires {𝓁} : v_filter_gt_loop_i64-apply_tile8_i64-w-requires-goal {𝓁}
+v_filter_gt_loop_i64-apply_tile8_i64-w-requires known =
+    let inv = known.loop-t.invariant in
+    let hcnt = run_tiles_cnt 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 8 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 8) 0) in
+    (omega (known.loop-t-test.is, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, known.requires.1)))
+
+pub v_filter_gt_loop_i64-loop-t-preserved {𝓁} : v_filter_gt_loop_i64-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_i64-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile8_i64-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_i64-returns {𝓁} : v_filter_gt_loop_i64-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_i64-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let ht : way.loop-t.t ≡ way.args.full_tiles = omega (inv.0, way.loop-t-test.is) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh (way.args.full_tiles * 8) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles,
+     rw (hw, hout) (run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles (omega way.requires.1)))
+
+pub v_filter_gt_loop_u2_i64-loop-t-init {𝓁} : v_filter_gt_loop_u2_i64-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_u2_i64-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_u2_i64-apply_tile8_i64-w-requires {𝓁} : v_filter_gt_loop_u2_i64-apply_tile8_i64-w-requires-goal {𝓁}
+v_filter_gt_loop_u2_i64-apply_tile8_i64-w-requires known =
+    let inv = known.loop-t.invariant in
+    let htot : known.total_tiles.result ≡ known.args.full_pairs * 2 = omega known.total_tiles.is in
+    let hcnt = run_tiles_cnt 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 8 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 8) 0) in
+    (omega (known.loop-t-test.is, htot, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, htot, known.requires.1)))
+
+pub v_filter_gt_loop_u2_i64-loop-t-preserved {𝓁} : v_filter_gt_loop_u2_i64-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_u2_i64-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile8_i64-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_u2_i64-returns {𝓁} : v_filter_gt_loop_u2_i64-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_u2_i64-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let htot : way.total_tiles.result ≡ way.args.full_pairs * 2 = omega way.total_tiles.is in
+    let ht : way.loop-t.t ≡ way.args.full_pairs * 2 = omega (inv.0, way.loop-t-test.is, htot) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs * 2)).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs * 2)).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs * 2) in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh ((way.args.full_pairs * 2) * 8) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs * 2),
+     rw (hw, hout) (run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs * 2) (omega way.requires.1)))
+
+pub v_filter_gt_loop_u4_i64-loop-t-init {𝓁} : v_filter_gt_loop_u4_i64-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_u4_i64-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_u4_i64-apply_tile8_i64-w-requires {𝓁} : v_filter_gt_loop_u4_i64-apply_tile8_i64-w-requires-goal {𝓁}
+v_filter_gt_loop_u4_i64-apply_tile8_i64-w-requires known =
+    let inv = known.loop-t.invariant in
+    let htot : known.total_tiles.result ≡ known.args.full_quads * 4 = omega known.total_tiles.is in
+    let hcnt = run_tiles_cnt 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 8 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 8) 0) in
+    (omega (known.loop-t-test.is, htot, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, htot, known.requires.1)))
+
+pub v_filter_gt_loop_u4_i64-loop-t-preserved {𝓁} : v_filter_gt_loop_u4_i64-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_u4_i64-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile8_i64-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_u4_i64-returns {𝓁} : v_filter_gt_loop_u4_i64-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_u4_i64-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let htot : way.total_tiles.result ≡ way.args.full_quads * 4 = omega way.total_tiles.is in
+    let ht : way.loop-t.t ≡ way.args.full_quads * 4 = omega (inv.0, way.loop-t-test.is, htot) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_quads * 4)).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_quads * 4)).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_quads * 4) in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh ((way.args.full_quads * 4) * 8) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_quads * 4),
+     rw (hw, hout) (run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh (way.args.full_quads * 4) (omega way.requires.1)))
+
+pub v_filter_gt_loop_nobcast_i32_8-loop-t-init {𝓁} : v_filter_gt_loop_nobcast_i32_8-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_nobcast_i32_8-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_nobcast_i32_8-apply_tile8_i32-w-requires {𝓁} : v_filter_gt_loop_nobcast_i32_8-apply_tile8_i32-w-requires-goal {𝓁}
+v_filter_gt_loop_nobcast_i32_8-apply_tile8_i32-w-requires known =
+    let inv = known.loop-t.invariant in
+    let hcnt = run_tiles_cnt 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 8 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 8) 0) in
+    (omega (known.loop-t-test.is, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, known.requires.1)))
+
+pub v_filter_gt_loop_nobcast_i32_8-loop-t-preserved {𝓁} : v_filter_gt_loop_nobcast_i32_8-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_nobcast_i32_8-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile8_i32-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_nobcast_i32_8-returns {𝓁} : v_filter_gt_loop_nobcast_i32_8-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_nobcast_i32_8-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let ht : way.loop-t.t ≡ way.args.full_tiles = omega (inv.0, way.loop-t-test.is) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh (way.args.full_tiles * 8) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles,
+     rw (hw, hout) (run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles (omega way.requires.1)))
+
+pub v_filter_gt_loop_i32_8-loop-t-init {𝓁} : v_filter_gt_loop_i32_8-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_i32_8-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_i32_8-apply_tile8_i32-w-requires {𝓁} : v_filter_gt_loop_i32_8-apply_tile8_i32-w-requires-goal {𝓁}
+v_filter_gt_loop_i32_8-apply_tile8_i32-w-requires known =
+    let inv = known.loop-t.invariant in
+    let hcnt = run_tiles_cnt 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 8 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 8 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 8) 0) in
+    (omega (known.loop-t-test.is, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, known.requires.1)))
+
+pub v_filter_gt_loop_i32_8-loop-t-preserved {𝓁} : v_filter_gt_loop_i32_8-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_i32_8-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile8_i32-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_i32_8-returns {𝓁} : v_filter_gt_loop_i32_8-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_i32_8-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let ht : way.loop-t.t ≡ way.args.full_tiles = omega (inv.0, way.loop-t-test.is) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh (way.args.full_tiles * 8) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles,
+     rw (hw, hout) (run_tiles_take 8 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles (omega way.requires.1)))
+
+pub v_filter_gt_loop_i32_16-loop-t-init {𝓁} : v_filter_gt_loop_i32_16-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_i32_16-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_i32_16-apply_tile16_i32-w-requires {𝓁} : v_filter_gt_loop_i32_16-apply_tile16_i32-w-requires-goal {𝓁}
+v_filter_gt_loop_i32_16-apply_tile16_i32-w-requires known =
+    let inv = known.loop-t.invariant in
+    let hcnt = run_tiles_cnt 16 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 16 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 16 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 16) 0) in
+    (omega (known.loop-t-test.is, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, known.requires.1)))
+
+pub v_filter_gt_loop_i32_16-loop-t-preserved {𝓁} : v_filter_gt_loop_i32_16-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_i32_16-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile16_i32-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_i32_16-returns {𝓁} : v_filter_gt_loop_i32_16-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_i32_16-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let ht : way.loop-t.t ≡ way.args.full_tiles16 = omega (inv.0, way.loop-t-test.is) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 16 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles16).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 16 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles16).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 16 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles16 in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh (way.args.full_tiles16 * 16) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 16 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles16,
+     rw (hw, hout) (run_tiles_take 16 way.args.out.old way.args.a.now way.args.thresh way.args.full_tiles16 (omega way.requires.1)))
+
+pub v_filter_gt_loop_u2_i32_16-loop-t-init {𝓁} : v_filter_gt_loop_u2_i32_16-loop-t-init-goal {𝓁}
+unfolding run_tiles_state
+v_filter_gt_loop_u2_i32_16-loop-t-init known = (omega, refl, refl)
+
+pub v_filter_gt_loop_u2_i32_16-apply_tile16_i32-w-requires {𝓁} : v_filter_gt_loop_u2_i32_16-apply_tile16_i32-w-requires-goal {𝓁}
+v_filter_gt_loop_u2_i32_16-apply_tile16_i32-w-requires known =
+    let inv = known.loop-t.invariant in
+    let htot : known.total_tiles.result ≡ known.args.full_pairs32 * 2 = omega known.total_tiles.is in
+    let hcnt = run_tiles_cnt 16 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hlen = run_tiles_len 16 known.args.out.old known.args.a.now known.args.thresh known.loop-t.t in
+    let hw_le : known.loop-t.w ≤ known.loop-t.t * 16 =
+      rw (inv.1, hcnt) (length_filter_gt_range_le known.args.a.now known.args.thresh (known.loop-t.t * 16) 0) in
+    (omega (known.loop-t-test.is, htot, known.requires.0),
+     rw (inv.2, hlen) (omega (hw_le, known.loop-t-test.is, htot, known.requires.1)))
+
+pub v_filter_gt_loop_u2_i32_16-loop-t-preserved {𝓁} : v_filter_gt_loop_u2_i32_16-loop-t-preserved-goal {𝓁}
+unfolding run_tiles_state apply_tile_post
+v_filter_gt_loop_u2_i32_16-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let step = known.apply_tile16_i32-w.ensures.value in
+    let ht : known.t.result ≡ suc known.loop-t.t = omega known.t.is in
+    (rw ht (omega known.loop-t-test.is),
+     rw (ht, ← inv.1) step.0,
+     rw (ht, ← inv.1, ← inv.2) step.1)
+
+pub v_filter_gt_loop_u2_i32_16-returns {𝓁} : v_filter_gt_loop_u2_i32_16-returns-goal {𝓁}
+unfolding v_filter_tiles_post
+v_filter_gt_loop_u2_i32_16-returns = λ way.
+    let inv = way.loop-t.invariant in
+    let htot : way.total_tiles.result ≡ way.args.full_pairs32 * 2 = omega way.total_tiles.is in
+    let ht : way.loop-t.t ≡ way.args.full_pairs32 * 2 = omega (inv.0, way.loop-t-test.is, htot) in
+    let hw : way.loop-t.w ≡ (run_tiles_state 16 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs32 * 2)).0 =
+      rw (← ht) inv.1 in
+    let hout : way.args.out.new ≡ (run_tiles_state 16 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs32 * 2)).1 =
+      rw (way.end-out, ← ht) inv.2 in
+    let hcnt = run_tiles_cnt 16 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs32 * 2) in
+    (hw,
+     hout,
+     rw (hw, hcnt) (length_filter_gt_range_le way.args.a.now way.args.thresh ((way.args.full_pairs32 * 2) * 16) 0),
+     hw ∙ hcnt,
+     ap length hout ∙ run_tiles_len 16 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs32 * 2),
+     rw (hw, hout) (run_tiles_take 16 way.args.out.old way.args.a.now way.args.thresh (way.args.full_pairs32 * 2) (omega way.requires.1)))
+-- ============================================================================
+-- 3. AVX-512 Assembly Proof Helpers (vpcmplt + vpcompress + popcnt)
+-- ============================================================================
+
+test_bit-with_bits : (n : ℕ) (f : ℕ → Bool) (i : ℕ)
+    → test_bit (with_bits n f) i ≡ cond (ltb i n) (f i) false
+unfolding test_bit
+test_bit-with_bits n f i =
+    grind (has_bit-with_bits n f i, with_bits-lt n f, div-eq_of_lt, two-pow-le-two-pow n i)
+
+has_bit_eq_test_bit : (m i : ℕ) → has_bit m i ≡ test_bit m i
+unfolding test_bit
+has_bit_eq_test_bit m i = refl
+
+lane_zero_vec : (s : Size) (k : ℕ) → lane s k 0 ≡ 0
+unfolding lane
+lane_zero_vec s k = grind only (one-le-pow (bits s * k) 2 omega, one-le-pow (bits s) 2 omega)
+
+lane_cons_zero : (s : Size) (v0 rest : ℕ) → v0 < 2 ^ bits s
+    → lane s 0 (v0 + 2 ^ bits s * rest) ≡ v0
+unfolding lane
+lane_cons_zero s v0 rest hv =
+    let z : bits s * 0 ≡ 0 = omega in
+    let d1 : (v0 + 2 ^ bits s * rest) / 1 ≡ v0 + 2 ^ bits s * rest = omega in
+    rw (z, ap (λ n. n % 2 ^ bits s) d1, add-mul-mod_self_left) (mod-eq_of_lt hv)
+
+lane_cons_suc : (s : Size) (j v0 rest : ℕ) → v0 < 2 ^ bits s
+    → lane s (suc j) (v0 + 2 ^ bits s * rest) ≡ lane s j rest
+unfolding lane
+lane_cons_suc s j v0 rest hv =
+    let p : 0 < 2 ^ bits s = one-le-pow (bits s) 2 omega in
+    let hm : bits s * suc j ≡ bits s + bits s * j = omega in
+    let sc : 2 ^ (bits s * suc j) ≡ 2 ^ bits s * 2 ^ (bits s * j) =
+      rw (ap (λ n. 2 ^ n) hm) (pow-add 2 (bits s) (bits s * j)) in
+    let d1 : (v0 + 2 ^ bits s * rest) / 2 ^ bits s ≡ rest =
+      omega (add-mul-div_left v0 rest {y = 2 ^ bits s} p, div-eq_of_lt hv) in
+    rw (sc, sym (div-div-eq-div-mul (v0 + 2 ^ bits s * rest) (2 ^ bits s) (2 ^ (bits s * j))), d1) refl
+
+lane_selected_gt_off : (s : Size) (c off mask vec : ℕ) (a : List ℤ) (th : ℤ) (rb k : ℕ)
+    → ((i : ℕ) → i < c → lane s (off + i) vec ≡ modulo (lane_z a (rb + i)) (2 ^ bits s))
+    → ((i : ℕ) → i < c → test_bit mask (off + i) ≡ ltb_ℤ th (lane_z a (rb + i)))
+    → lane s k (selected s c off mask vec)
+      ≡ modulo (get_or (filter_gt_range a th c rb) k (pos 0)) (2 ^ bits s)
+unfolding selected filter_gt_range
+lane_selected_gt_off s zero _ _ _ _ _ _ k _ _ =
+    lane_zero_vec s k ∙ sym (mod-eq_of_lt (one-le-pow (bits s) 2 omega))
+lane_selected_gt_off s (suc c) off mask vec a th rb k hvec hmask =
+    let ih : (j : ℕ) → lane s j (selected s c (suc off) mask vec)
+             ≡ modulo (get_or (filter_gt_range a th c (suc rb)) j (pos 0)) (2 ^ bits s) =
+      λ j. lane_selected_gt_off s c (suc off) mask vec a th (suc rb) j
+             (λ i hi. let e1 : suc off + i ≡ off + suc i = omega in
+                      let e2 : suc rb + i ≡ rb + suc i = omega in
+                      ap (λ m. lane s m vec) e1 ∙ hvec (suc i) omega ∙ sym (ap (λ m. modulo (lane_z a m) (2 ^ bits s)) e2))
+             (λ i hi. let e1 : suc off + i ≡ off + suc i = omega in
+                      let e2 : suc rb + i ≡ rb + suc i = omega in
+                      ap (test_bit mask) e1 ∙ hmask (suc i) omega ∙ sym (ap (λ m. ltb_ℤ th (lane_z a m)) e2)) in
+    let z1 : off + 0 ≡ off = omega in
+    let z2 : rb + 0 ≡ rb = omega in
+    let hm0 : test_bit mask off ≡ ltb_ℤ th (lane_z a rb) =
+      sym (ap (test_bit mask) z1) ∙ hmask 0 omega ∙ ap (λ m. ltb_ℤ th (lane_z a m)) z2 in
+    rw (has_bit_eq_test_bit mask off, hm0) (go ih (ltb_ℤ th (lane_z a rb)) k)
+  where
+    go : ((j : ℕ) → lane s j (selected s c (suc off) mask vec)
+             ≡ modulo (get_or (filter_gt_range a th c (suc rb)) j (pos 0)) (2 ^ bits s))
+        → (b : Bool) (j : ℕ)
+        → lane s j (cond b (lane s off vec + 2 ^ bits s * selected s c (suc off) mask vec)
+                           (selected s c (suc off) mask vec))
+          ≡ modulo (get_or (cond b (lane_z a rb ∷ filter_gt_range a th c (suc rb))
+                                   (filter_gt_range a th c (suc rb))) j (pos 0)) (2 ^ bits s)
+    go ih false j = ih j
+    go _ true zero =
+        let z1 : off + 0 ≡ off = omega in
+        let z2 : rb + 0 ≡ rb = omega in
+        lane_cons_zero s (lane s off vec) (selected s c (suc off) mask vec) (lane-lt s off vec)
+        ∙ sym (ap (λ m. lane s m vec) z1) ∙ hvec 0 omega ∙ ap (λ m. modulo (lane_z a m) (2 ^ bits s)) z2
+    go ih true (suc j) =
+        lane_cons_suc s j (lane s off vec) (selected s c (suc off) mask vec) (lane-lt s off vec)
+        ∙ ih j
+
+ones64_eq_len_filter : (W mask : ℕ) (a : List ℤ) (th : ℤ) (row_base : ℕ)
+    → W ≤ 64
+    → ((k : ℕ) → k < W → test_bit mask k ≡ ltb_ℤ th (lane_z a (row_base + k)))
+    → ((k : ℕ) → W ≤ k → k < 64 → test_bit mask k ≡ false)
+    → ones 64 mask ≡ length (filter_gt_range a th W row_base)
+unfolding ones filter_gt_range test_bit
+ones64_eq_len_filter W mask a th row_base hw hlo hhi =
+    let d1 : mask / 1 ≡ mask = omega in
+    sym (ap (ones 64) d1)
+    ∙ go 64 W 0 mask a th row_base hw
+        (λ i hi. rw (let z : 0 + i ≡ i = omega in z) (hlo i hi))
+        (λ i hi1 hi2. rw (let z : 0 + i ≡ i = omega in z) (hhi i hi1 hi2))
+  where
+    go : (w c off m : ℕ) (xs : List ℤ) (t : ℤ) (rb : ℕ)
+        → c ≤ w
+        → ((i : ℕ) → i < c → test_bit m (off + i) ≡ ltb_ℤ t (lane_z xs (rb + i)))
+        → ((i : ℕ) → c ≤ i → i < w → test_bit m (off + i) ≡ false)
+        → ones w (m / 2 ^ off) ≡ length (filter_gt_range xs t c rb)
+    go zero zero _ _ _ _ _ _ _ _ = refl
+    go zero (suc _) _ _ _ _ _ h _ _ = absurd (omega h)
+    go (suc w) zero off m xs t rb _ _ hhi' =
+        let h0 : test_bit m off ≡ false =
+          sym (ap (test_bit m) (let z : off + 0 ≡ off = omega in z)) ∙ hhi' 0 omega omega in
+        let hd0 : (m / 2 ^ off) % 2 ≡ 0 = grind only (h0) in
+        let hdiv : m / 2 ^ off / 2 ≡ m / 2 ^ suc off =
+          div-div-eq-div-mul m (2 ^ off) 2
+          ∙ ap (λ d. m / d) (sym (pow-add 2 off 1) ∙ ap (λ e. 2 ^ e) omega) in
+        let ih = go w 0 (suc off) m xs t rb omega
+            (λ _ hi. absurd (omega hi))
+            (λ i _ hi. let e : suc off + i ≡ off + suc i = omega in ap (test_bit m) e ∙ hhi' (suc i) omega omega) in
+        rw (hd0, hdiv) (omega ih)
+    go (suc w) (suc c) off m xs t rb hcw hlo' hhi' =
+        let z : off + 0 ≡ off = omega in
+        let z2 : rb + 0 ≡ rb = omega in
+        let h0 : test_bit m off ≡ ltb_ℤ t (lane_z xs rb) =
+          sym (ap (test_bit m) z) ∙ hlo' 0 omega ∙ ap (λ x. ltb_ℤ t (lane_z xs x)) z2 in
+        let hd0 : (m / 2 ^ off) % 2 ≡ cond (ltb_ℤ t (lane_z xs rb)) 1 0 = grind only (h0) in
+        let hdiv : m / 2 ^ off / 2 ≡ m / 2 ^ suc off =
+          div-div-eq-div-mul m (2 ^ off) 2
+          ∙ ap (λ d. m / d) (sym (pow-add 2 off 1) ∙ ap (λ e. 2 ^ e) omega) in
+        let hcw' : c ≤ w = omega hcw in
+        let ih = go w c (suc off) m xs t (suc rb) hcw'
+            (λ i hi. let e1 : suc off + i ≡ off + suc i = omega in
+                     let e2 : suc rb + i ≡ rb + suc i = omega in
+                     ap (test_bit m) e1 ∙ hlo' (suc i) omega ∙ sym (ap (λ x. ltb_ℤ t (lane_z xs x)) e2))
+            (λ i hi1 hi2. let e1 : suc off + i ≡ off + suc i = omega in
+                          ap (test_bit m) e1 ∙ hhi' (suc i) omega omega) in
+        rw (hd0, hdiv, ih)
+          (elim (bool_cases (ltb_ℤ t (lane_z xs rb))) [
+          | inl ht ↦ rw ht omega
+          | inr hf ↦ rw hf omega
+          ])
+
+stored_in : (sz : Size) (base cnt val : ℕ) (els : ℕ → ℕ) (j : ℕ)
+    → base ≤ j → j < base + cnt
+    → stored sz base cnt val els j ≡ lane sz (j - base) val
+unfolding stored
+stored_in _ _ _ _ _ _ h1 h2 = grind_qf only (h1, h2)
+
+stored_out : (sz : Size) (base cnt val : ℕ) (els : ℕ → ℕ) (j : ℕ)
+    → ((j < base) ⊎ (base + cnt ≤ j))
+    → stored sz base cnt val els j ≡ els j
+unfolding stored
+stored_out _ _ _ _ _ _ h = elim h [ inl h1 ↦ grind_qf only (h1) | inr h2 ↦ grind_qf only (h2) ]
+
+add_ones_mod_eq : (w1 w2 mask W : ℕ) (a : List ℤ) (th : ℤ) (rb : ℕ)
+    → w1 ≡ w2 → W ≤ 64 → w2 + length (filter_gt_range a th W rb) < 2 ^ 64
+    → ((k : ℕ) → k < W → test_bit mask k ≡ ltb_ℤ th (lane_z a (rb + k)))
+    → ((k : ℕ) → W ≤ k → k < 64 → test_bit mask k ≡ false)
+    → (w1 + ones 64 mask) % 2 ^ 64 ≡ w2 + length (filter_gt_range a th W rb)
+add_ones_mod_eq w1 w2 mask W a th rb heq hw hlt hlo hhi =
+    let h1 : w1 + ones 64 mask ≡ w2 + length (filter_gt_range a th W rb) =
+      rw (heq, ones64_eq_len_filter W mask a th rb hw hlo hhi) refl in
+    ap (λ x. x % 2 ^ 64) h1 ∙ mod-eq_of_lt hlt
+
+-- ============================================================================
+
+selected_zero_of_no_bits : (s : Size) (c first mask vec : ℕ)
+    → ((i : ℕ) → i < c → test_bit mask (first + i) ≡ false)
+    → selected s c first mask vec ≡ 0
+unfolding selected
+selected_zero_of_no_bits _ zero _ _ _ _ = refl
+selected_zero_of_no_bits s (suc c) first mask vec h =
+    let z : first + 0 ≡ first = omega in
+    let h0 : test_bit mask first ≡ false = sym (ap (test_bit mask) z) ∙ h 0 omega in
+    rw (has_bit_eq_test_bit mask first, h0)
+      (selected_zero_of_no_bits s c (suc first) mask vec
+        (λ i hi. let e : suc first + i ≡ first + suc i = omega in ap (test_bit mask) e ∙ h (suc i) omega))
+
+selected_add_zero : (s : Size) (a b first mask vec : ℕ)
+    → selected s b (first + a) mask vec ≡ 0
+    → selected s (a + b) first mask vec ≡ selected s a first mask vec
+unfolding selected
+selected_add_zero s zero b first mask vec hz =
+    let eb : 0 + b ≡ b = omega in
+    let ef : first + 0 ≡ first = omega in
+    rw eb (sym (ap (λ m. selected s b m mask vec) ef) ∙ hz)
+selected_add_zero s (suc a) b first mask vec hz =
+    let es : suc a + b ≡ suc (a + b) = omega in
+    let e : first + suc a ≡ suc first + a = omega in
+    let ih = selected_add_zero s a b (suc first) mask vec
+        (sym (ap (λ m. selected s b m mask vec) e) ∙ hz) in
+    rw es (rw ih refl)
+
+test_bit_and_255_lo : (m k : ℕ) → k < 8 → test_bit (bit_and m 255) k ≡ test_bit m k
+test_bit_and_255_lo m k hk =
+    rw (test_bit-bit_and m 255 k, test_bit-two-pow-sub-one 8 k) (grind_qf only (hk))
+
+test_bit_and_255_hi : (m k : ℕ) → 8 ≤ k → test_bit (bit_and m 255) k ≡ false
+test_bit_and_255_hi m k hk =
+    rw (test_bit-bit_and m 255 k, test_bit-two-pow-sub-one 8 k) (grind_qf only (hk))
+
+-- Generic single-tile output update lemma (for both W=8/16 and size64/size32)
+step_out_tile : (W : ℕ) (sz : Size) (cur a : List ℤ) (th : ℤ) (w rb vec mask : ℕ) (els : ℕ → ℕ)
+    → w + W ≤ length cur
+    → ((j : ℕ) → j < length cur → els j ≡ modulo (lane_z cur j) (2 ^ bits sz))
+    → ((i : ℕ) → i < W → lane sz i vec ≡ modulo (lane_z a (rb + i)) (2 ^ bits sz))
+    → ((i : ℕ) → i < W → test_bit mask i ≡ ltb_ℤ th (lane_z a (rb + i)))
+    → (j : ℕ) → j < length cur
+    → stored sz w W (selected sz W 0 mask vec) els j
+      ≡ modulo (lane_z (write_lanes cur w (λ k. get_or (filter_gt_range a th W rb) k (pos 0)) W 0) j) (2 ^ bits sz)
+step_out_tile W sz cur a th w rb vec mask els hfit hels hvec hmask j hj =
+    elim (ltb_cases j w) [
+    | inl hlt ↦
+        stored_out sz w W _ els j (inl hlt)
+        ∙ hels j hj
+        ∙ sym (ap (λ x. modulo x (2 ^ bits sz)) (get_or_write_lanes_out cur w _ W 0 j (inl omega)))
+    | inr hge ↦
+        elim (ltb_cases j (w + W)) [
+        | inl hin ↦
+            stored_in sz w W _ els j hge hin
+            ∙ lane_selected_gt_off sz W 0 mask vec a th rb (j - w)
+                (λ i hi. let zi : 0 + i ≡ i = omega in rw zi (hvec i hi))
+                (λ i hi. let zi : 0 + i ≡ i = omega in rw zi (hmask i hi))
+            ∙ sym (ap (λ x. modulo x (2 ^ bits sz)) (get_or_write_lanes_in cur w _ W 0 j omega omega hj))
+        | inr hout2 ↦
+            stored_out sz w W _ els j (inr hout2)
+            ∙ hels j hj
+            ∙ sym (ap (λ x. modulo x (2 ^ bits sz)) (get_or_write_lanes_out cur w _ W 0 j (inr omega)))
+        ]
+    ]
+
+-- 8-lane YMM vpcompressd variant: selected size32 16 0 (bit_and m 255) vec == selected size32 8 0 (bit_and m 255) vec
+step_out_tile8_ymm : (cur a : List ℤ) (th : ℤ) (w rb vec m : ℕ) (els : ℕ → ℕ)
+    → w + 8 ≤ length cur
+    → ((j : ℕ) → j < length cur → els j ≡ modulo (lane_z cur j) (2 ^ 32))
+    → ((i : ℕ) → i < 8 → lane size32 i vec ≡ modulo (lane_z a (rb + i)) (2 ^ 32))
+    → ((i : ℕ) → i < 8 → test_bit m i ≡ ltb_ℤ th (lane_z a (rb + i)))
+    → (j : ℕ) → j < length cur
+    → stored size32 w 8 (selected size32 16 0 (bit_and m 255) vec) els j
+      ≡ modulo (lane_z (write_lanes cur w (λ k. get_or (filter_gt_range a th 8 rb) k (pos 0)) 8 0) j) (2 ^ 32)
+step_out_tile8_ymm cur a th w rb vec m els hfit hels hvec hmask j hj =
+    let hsel : selected size32 16 0 (bit_and m 255) vec ≡ selected size32 8 0 (bit_and m 255) vec =
+      selected_add_zero size32 8 8 0 (bit_and m 255) vec
+        (selected_zero_of_no_bits size32 8 8 (bit_and m 255) vec (λ i _. test_bit_and_255_hi m (8 + i) omega)) in
+    rw hsel (step_out_tile 8 size32 cur a th w rb vec (bit_and m 255) els hfit hels hvec
+               (λ i hi. test_bit_and_255_lo m i hi ∙ hmask i hi) j hj)
+
+-- ============================================================================
+-- 4. Verified AVX-512 Assembly Proofs (All 10 Primitives)
+-- ============================================================================
+
+record LoopProgress (W : ℕ) (sz : Size) (out_old a_now : List ℤ) (thresh : ℤ) (total_tiles : ℕ)
+    (entry : Entry) (t : ℕ) (s : Registers) (c : Contents) : Type 0 where
+  kept : saved s ≡ saved (registers_at entry)
+  regs :
+      (s.general rdi ≡ entry.general rdi)
+      × (s.general rdx ≡ entry.general rdx)
+      × (s.general rax ≡ (run_tiles_state W out_old a_now thresh t).0)
+      × (s.general r10 ≡ t * W)
+      × (s.general r9 ≡ total_tiles * W)
+  has_th : (k : ℕ) → k < W → lane sz k (s.vector 1) ≡ modulo thresh (2 ^ bits sz)
+  has_a : (j : ℕ) → j < length a_now → c 1 j ≡ modulo (lane_z a_now j) (2 ^ bits sz)
+  has_out : (j : ℕ) → j < length out_old
+      → c 0 j ≡ modulo (lane_z (run_tiles_state W out_old a_now thresh t).1 j) (2 ^ bits sz)
+
+record LoopProgressNoBcast (W : ℕ) (sz : Size) (out_old a_now : List ℤ) (thresh : ℤ) (total_tiles : ℕ)
+    (entry : Entry) (t : ℕ) (s : Registers) (c : Contents) : Type 0 where
+  kept : saved s ≡ saved (registers_at entry)
+  regs :
+      (s.general rdi ≡ entry.general rdi)
+      × (s.general rdx ≡ entry.general rdx)
+      × (s.general r8 ≡ entry.general r8)
+      × (s.general rax ≡ (run_tiles_state W out_old a_now thresh t).0)
+      × (s.general r10 ≡ t * W)
+      × (s.general r9 ≡ total_tiles * W)
+  has_a : (j : ℕ) → j < length a_now → c 1 j ≡ modulo (lane_z a_now j) (2 ^ bits sz)
+  has_out : (j : ℕ) → j < length out_old
+      → c 0 j ≡ modulo (lane_z (run_tiles_state W out_old a_now thresh t).1 j) (2 ^ bits sz)
+
+wrap_indexed_eq : (base B w_expr w stride : ℕ)
+    → base ≡ B → w_expr ≡ w → B + stride * w < 2 ^ 64
+    → ((base + w_expr * stride + 0) % 2 ^ 64) ≡ B + stride * w
+wrap_indexed_eq base B w_expr w stride hb hw hlt =
+    rw hb (rw hw (mod-eq_of_lt (omega hlt) ∙ omega))
+
+
+step_out_pair_i64 :
+    (out a : List ℤ) (th : ℤ) (w0 w1 t0 t1 v0 m0 v1 m1 : ℕ) (c0 : ℕ → ℕ)
+    → w0 + 8 ≤ length out
+    → w1 + 8 ≤ length out
+    → ((i : ℕ) → i < length out → c0 i ≡ modulo (lane_z out i) (2 ^ 64))
+    → ((i : ℕ) → i < 8 → lane size64 i v0 ≡ modulo (lane_z a (t0 * 8 + i)) (2 ^ 64))
+    → ((i : ℕ) → i < 8 → test_bit m0 i ≡ ltb_ℤ th (lane_z a (t0 * 8 + i)))
+    → ((i : ℕ) → i < 8 → lane size64 i v1 ≡ modulo (lane_z a (t1 * 8 + i)) (2 ^ 64))
+    → ((i : ℕ) → i < 8 → test_bit m1 i ≡ ltb_ℤ th (lane_z a (t1 * 8 + i)))
+    → (j : ℕ) → j < length out
+    → stored size64 w1 8 (selected size64 8 0 m1 v1) (stored size64 w0 8 (selected size64 8 0 m0 v0) c0) j
+      ≡ modulo (lane_z (write_lanes (write_lanes out w0 (λ k. get_or (filter_gt_range a th 8 (t0 * 8)) k (pos 0)) 8 0) w1 (λ k. get_or (filter_gt_range a th 8 (t1 * 8)) k (pos 0)) 8 0) j) (2 ^ 64)
+step_out_pair_i64 out a th w0 w1 t0 t1 v0 m0 v1 m1 c0 hw0 hw1 hc0 hv0 hm0 hv1 hm1 j hj =
+    let cur1 = write_lanes out w0 (λ k. get_or (filter_gt_range a th 8 (t0 * 8)) k (pos 0)) 8 0 in
+    let hlen1 : length cur1 ≡ length out = length_write_lanes out w0 _ 8 0 in
+    step_out_tile 8 size64 cur1 a th w1 (t1 * 8) v1 m1
+      (stored size64 w0 8 (selected size64 8 0 m0 v0) c0)
+      (rw hlen1 hw1)
+      (λ i hi. step_out_tile 8 size64 out a th w0 (t0 * 8) v0 m0 c0 hw0 hc0 hv0 hm0 i (rw (← hlen1) hi))
+      hv1 hm1 j (rw hlen1 hj)
+
+-- L1 (i64): v_filter_gt_tile8_i64
+pub v_filter_gt_tile8_i64-asm-by_hand {𝓁} : assembly.v_filter_gt_tile8_i64 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_tile8_i64-asm-by_hand _ out a thresh valid _ =
+    let st = run_tiles_state 8 out.old a.now thresh 1 in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh 1 in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh 1 in
+    let hres_le : res ≤ 8 = rw hcnt (length_filter_gt_range_le a.now thresh 8 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh 1 (omega valid.0.0) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega hres_le,
+           ((hlen_out ∙ valid.0.0,
+             λ j hj. run_tiles_valid {P = IsValid (signed size64)} 8 out.old a.now thresh 1 (omega valid.1.0.0) (omega valid.0.0)
+                       (λ j' hj'. valid.0.1 j' (omega (hj', valid.0.0)))
+                       (λ j' hj'. valid.1.0.1 j' (omega (hj', valid.1.0.0)))
+                       grind_qf j (omega (hj, valid.0.0))),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          within 1 0 omega (within 0 0 omega (
+            refl,
+            unfold run_tiles_state in
+              ones64_eq_len_filter 8 _ a.now thresh 0 (omega valid.1.0.0)
+                (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (valid.1.1.0, valid.1.0.1 k hk, hk, passes)))
+                (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2))) ∙ omega,
+            (λ j hj.
+               let hj0 : j < length out.old = omega (hj, valid.0.0) in
+               unfold run_tiles_state in
+               step_out_tile 8 size64 out.old a.now thresh 0 0 _ _ _ (omega valid.0.0)
+                 (λ _ _. refl)
+                 (λ i hi. simp lane-joined (mod-eq_of_lt (modulo-lt (2 ^ 64) omega _)))
+                 (λ i hi. let hi16 : i < 16 = omega hi in simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (valid.1.1.0, valid.1.0.1 i hi, hi, hi16, passes)))
+                 j hj0,
+             tt)));
+    }
+
+-- L1 (i32): v_filter_gt_tile8_i32
+pub v_filter_gt_tile8_i32-asm-by_hand {𝓁} : assembly.v_filter_gt_tile8_i32 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_tile8_i32-asm-by_hand _ out a thresh valid _ =
+    let st = run_tiles_state 8 out.old a.now thresh 1 in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh 1 in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh 1 in
+    let hres_le : res ≤ 8 = rw hcnt (length_filter_gt_range_le a.now thresh 8 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh 1 (omega valid.0.0) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega hres_le,
+           ((hlen_out ∙ valid.0.0,
+             λ j hj. run_tiles_valid {P = IsValid (signed size32)} 8 out.old a.now thresh 1 (omega valid.1.0.0) (omega valid.0.0)
+                       (λ j' hj'. valid.0.1 j' (omega (hj', valid.0.0)))
+                       (λ j' hj'. valid.1.0.1 j' (omega (hj', valid.1.0.0)))
+                       grind_qf j (omega (hj, valid.0.0))),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          within 1 0 omega (within 0 0 omega (
+            refl,
+            unfold run_tiles_state in
+              ones64_eq_len_filter 8 _ a.now thresh 0 (omega valid.1.0.0)
+                (λ k hk. let hk16 : k < 16 = omega hk in test_bit_and_255_lo _ k hk ∙ simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (valid.1.1.0, valid.1.0.1 k hk, hk, hk16, passes)))
+                (λ k hk1 _. test_bit_and_255_hi _ k hk1) ∙ omega,
+            (λ j hj.
+               let hj0 : j < length out.old = omega (hj, valid.0.0) in
+               unfold run_tiles_state in
+               step_out_tile8_ymm out.old a.now thresh 0 0 _ _ _ (omega valid.0.0)
+                 (λ _ _. refl)
+                 (λ i hi. simp lane-joined (mod-eq_of_lt (modulo-lt (2 ^ 32) omega _)))
+                 (λ i hi. let hi16 : i < 16 = omega hi in simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (valid.1.1.0, valid.1.0.1 i hi, hi, hi16, passes)))
+                 j hj0,
+             tt)));
+    }
+
+-- L2 (i64): v_filter_gt_loop_nobcast_i64
+pub v_filter_gt_loop_nobcast_i64-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_nobcast_i64 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_nobcast_i64-asm-by_hand _ out a thresh full_tiles valid req =
+    let st = run_tiles_state 8 out.old a.now thresh full_tiles in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh full_tiles in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh full_tiles in
+    let hres_le : res ≤ full_tiles * 8 = rw hcnt (length_filter_gt_range_le a.now thresh (full_tiles * 8) 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh full_tiles (omega req.1) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega (hres_le, valid.1.1.1.0),
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size64)} 8 out.old a.now thresh full_tiles req.0 (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hft0 : full_tiles ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            run (rw hft0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_tiles entry (omega, grind_qf) full_tiles 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_tiles : (entry : Entry)
+        → ((entry.general rdi + 8 * length out.old < 2 ^ 64) × (entry.general rdx + 8 * length a.now < 2 ^ 64))
+          × (entry.general r8 ≡ modulo thresh (2 ^ 64))
+        → (left t : ℕ) (s : Registers) (c : Contents)
+        → (t + left ≡ full_tiles) × (t < full_tiles)
+        → LoopProgressNoBcast 8 size64 out.old a.now thresh full_tiles entry t s c
+        → From (job (assembly.v_filter_gt_loop_nobcast_i64-body {𝓁}).code
+                    (passed [ unique_slice (signed size64) out.old,
+                              shared_slice (signed size64) a.now,
+                              by_value (signed size64) thresh,
+                              by_value (unsigned size64) full_tiles ]
+                            ((run_tiles_state 8 out.old a.now thresh full_tiles).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 8 out.old a.now thresh full_tiles).0)
+                    entry)
+               turn s c
+    by_tiles _ _ zero _ _ _ h _ = absurd (omega h)
+    by_tiles entry bounds (suc left) t s c hcount now =
+        let regs = now.regs in
+        let w = (run_tiles_state 8 out.old a.now thresh t).0 in
+        let cur = (run_tiles_state 8 out.old a.now thresh t).1 in
+        let fl = filter_gt_range a.now thresh 8 (t * 8) in
+        let hw_le : w ≤ t * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t) (length_filter_gt_range_le a.now thresh (t * 8) 0) in
+        let hfl_le : length fl ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t * 8) in
+        let hlen_cur : length cur ≡ length out.old = run_tiles_len 8 out.old a.now thresh t in
+        let hr8 : s.general r8 ≡ modulo thresh (2 ^ 64) = regs.2 ∙ bounds.1 in
+        run (
+          within 1 (t * 8) omega (
+            within 0 w omega (
+              λ hmore. by_tiles entry bounds left (suc t) _ _ grind_qf (record {
+                kept = now.kept;
+                regs = (regs.0, regs.1, regs.2,
+                        unfold run_tiles_state in
+                          add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.3 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                            (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf (hr8, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk)))
+                            (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2))),
+                        omega, regs.5);
+                has_a = now.has_a;
+                has_out = λ j hj.
+                    unfold run_tiles_state in
+                    step_out_tile 8 size64 cur a.now thresh w (t * 8) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                      (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                      (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t * 8 + i))))))
+                      (λ i hi. let hi16 : i < 16 = omega hi in simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (hr8, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi, hi16)))
+                      j (rw hlen_cur hj);
+              }),
+              λ hdone.
+                let ht_end : suc t ≡ full_tiles = grind_qf only (hcount.0, hcount.1, hdone, regs.4, regs.5) in
+                run (
+                  now.kept,
+                  rw (← ht_end) (unfold run_tiles_state in
+                    add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.3 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                      (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf (hr8, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk)))
+                      (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                  (λ j hj.
+                     rw (← ht_end) (unfold run_tiles_state in
+                       step_out_tile 8 size64 cur a.now thresh w (t * 8) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                         (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                         (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t * 8 + i))))))
+                         (λ i hi. let hi16 : i < 16 = omega hi in simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (hr8, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi, hi16)))
+                         j (rw hlen_cur hj)),
+                   tt)))))
+
+pub v_filter_gt_loop_i64-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_i64 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_i64-asm-by_hand _ out a thresh full_tiles valid req =
+    let st = run_tiles_state 8 out.old a.now thresh full_tiles in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh full_tiles in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh full_tiles in
+    let hres_le : res ≤ full_tiles * 8 = rw hcnt (length_filter_gt_range_le a.now thresh (full_tiles * 8) 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh full_tiles (omega req.1) in
+    let hlt64 : res < 2 ^ 64 = omega (hres_le, valid.1.1.1.0) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (hlt64,
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size64)} 8 out.old a.now thresh full_tiles req.0 (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hft0 : full_tiles ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            run (rw hft0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_tiles entry omega full_tiles 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_th = λ k hk. let hk16 : k < 16 = omega hk in simp lane-joined (grind_qf only (hk16, valid.1.1.0, passes));
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_tiles : (entry : Entry)
+        → (entry.general rdi + 8 * length out.old < 2 ^ 64) × (entry.general rdx + 8 * length a.now < 2 ^ 64)
+        → (left t : ℕ) (s : Registers) (c : Contents)
+        → (t + left ≡ full_tiles) × (t < full_tiles)
+        → LoopProgress 8 size64 out.old a.now thresh full_tiles entry t s c
+        → From (job (assembly.v_filter_gt_loop_i64-body {𝓁}).code
+                    (passed [ unique_slice (signed size64) out.old,
+                              shared_slice (signed size64) a.now,
+                              by_value (signed size64) thresh,
+                              by_value (unsigned size64) full_tiles ]
+                            ((run_tiles_state 8 out.old a.now thresh full_tiles).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 8 out.old a.now thresh full_tiles).0)
+                    entry)
+               turn s c
+    by_tiles _ _ zero _ _ _ h _ = absurd (omega h)
+    by_tiles entry bounds (suc left) t s c hcount now =
+        let regs = now.regs in
+        let w = (run_tiles_state 8 out.old a.now thresh t).0 in
+        let cur = (run_tiles_state 8 out.old a.now thresh t).1 in
+        let fl = filter_gt_range a.now thresh 8 (t * 8) in
+        let hw_le : w ≤ t * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t) (length_filter_gt_range_le a.now thresh (t * 8) 0) in
+        let hfl_le : length fl ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t * 8) in
+        let hlen_cur : length cur ≡ length out.old = run_tiles_len 8 out.old a.now thresh t in
+        let step_out : (vec mask : ℕ)
+            → ((i : ℕ) → i < 8 → lane size64 i vec ≡ modulo (lane_z a.now (t * 8 + i)) (2 ^ 64))
+            → ((i : ℕ) → i < 8 → test_bit mask i ≡ ltb_ℤ thresh (lane_z a.now (t * 8 + i)))
+            → (j : ℕ) → j < length out.old
+            → stored size64 w 8 (selected size64 8 0 mask vec) (c 0) j
+              ≡ modulo (lane_z (write_lanes cur w (λ k. get_or fl k (pos 0)) 8 0) j) (2 ^ 64) =
+          λ vec mask hvec hmask j hj.
+            elim (ltb_cases j w) [
+            | inl hlt ↦
+                stored_out size64 w 8 _ (c 0) j (inl hlt)
+                ∙ now.has_out j hj
+                ∙ sym (ap (λ x. modulo x (2 ^ 64)) (get_or_write_lanes_out cur w _ 8 0 j (inl omega)))
+            | inr hge ↦
+                elim (ltb_cases j (w + 8)) [
+                | inl hin ↦
+                    stored_in size64 w 8 _ (c 0) j hge hin
+                    ∙ lane_selected_gt_off size64 8 0 mask vec a.now thresh (t * 8) (j - w)
+                        (λ i hi. let zi : 0 + i ≡ i = omega in rw zi (hvec i hi))
+                        (λ i hi. let zi : 0 + i ≡ i = omega in rw zi (hmask i hi))
+                    ∙ sym (ap (λ x. modulo x (2 ^ 64)) (get_or_write_lanes_in cur w _ 8 0 j omega omega (rw hlen_cur hj)))
+                | inr hout2 ↦
+                    stored_out size64 w 8 _ (c 0) j (inr hout2)
+                    ∙ now.has_out j hj
+                    ∙ sym (ap (λ x. modulo x (2 ^ 64)) (get_or_write_lanes_out cur w _ 8 0 j (inr omega)))
+                ]
+            ] in
+        run (
+          within 1 (t * 8) omega (
+            within 0 w omega (
+              λ hmore. by_tiles entry bounds left (suc t) _ _ grind_qf (record {
+                kept = now.kept;
+                regs = (regs.0, regs.1,
+                        unfold run_tiles_state in
+                          add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.2 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                            (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk)))
+                            (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2))),
+                        omega, regs.4);
+                has_th = now.has_th;
+                has_a = now.has_a;
+                has_out = λ j hj.
+                    unfold run_tiles_state in
+                    step_out _ _ 
+                      (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t * 8 + i))))))
+                      (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi)))
+                      j hj;
+              }),
+              λ hdone.
+                let ht_end : suc t ≡ full_tiles = grind_qf only (hcount.0, hcount.1, hdone, regs.3, regs.4) in
+                run (
+                  now.kept,
+                  rw (← ht_end) (unfold run_tiles_state in
+                    add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.2 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                      (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk)))
+                      (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                  (λ j hj.
+                     rw (← ht_end) (unfold run_tiles_state in
+                       step_out _ _ 
+                         (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t * 8 + i))))))
+                         (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi)))
+                         j hj),
+                   tt)))))
+
+-- L4-u2 (i64): v_filter_gt_loop_u2_i64 (2x8-lane unrolled)
+pub v_filter_gt_loop_u2_i64-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_u2_i64 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_u2_i64-asm-by_hand _ out a thresh full_pairs valid req =
+    let T = full_pairs * 2 in
+    let st = run_tiles_state 8 out.old a.now thresh T in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh T in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh T in
+    let hres_le : res ≤ T * 8 = rw hcnt (length_filter_gt_range_le a.now thresh (T * 8) 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh T (omega req.1) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega (hres_le, valid.1.1.1.0),
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size64)} 8 out.old a.now thresh T (omega req.0) (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hfp0 : full_pairs ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            let ht0 : T ≡ 0 = omega hfp0 in
+            run (rw ht0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_pairs entry omega full_pairs 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_th = λ k hk. let hk16 : k < 16 = omega hk in simp lane-joined (grind_qf only (hk16, valid.1.1.0, passes));
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_pairs : (entry : Entry)
+        → (entry.general rdi + 8 * length out.old < 2 ^ 64) × (entry.general rdx + 8 * length a.now < 2 ^ 64)
+        → (left p : ℕ) (s : Registers) (c : Contents)
+        → (p + left ≡ full_pairs) × (p < full_pairs)
+        → LoopProgress 8 size64 out.old a.now thresh (full_pairs * 2) entry (p * 2) s c
+        → From (job (assembly.v_filter_gt_loop_u2_i64-body {𝓁}).code
+                    (passed [ unique_slice (signed size64) out.old,
+                              shared_slice (signed size64) a.now,
+                              by_value (signed size64) thresh,
+                              by_value (unsigned size64) full_pairs ]
+                            ((run_tiles_state 8 out.old a.now thresh (full_pairs * 2)).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 8 out.old a.now thresh (full_pairs * 2)).0)
+                    entry)
+               turn s c
+    by_pairs _ _ zero _ _ _ h _ = absurd (omega h)
+    by_pairs entry bounds (suc left) p s c hcount now =
+        let t0 = p * 2 in
+        let t1 = suc t0 in
+        let t2 = suc t1 in
+        let ht2 : suc p * 2 ≡ t2 = omega in
+        let regs = now.regs in
+        let w0 = (run_tiles_state 8 out.old a.now thresh t0).0 in
+        let cur0 = (run_tiles_state 8 out.old a.now thresh t0).1 in
+        let w1 = (run_tiles_state 8 out.old a.now thresh t1).0 in
+        let cur1 = (run_tiles_state 8 out.old a.now thresh t1).1 in
+        let hw0_le : w0 ≤ t0 * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t0) (length_filter_gt_range_le a.now thresh (t0 * 8) 0) in
+        let hw1_le : w1 ≤ t1 * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t1) (length_filter_gt_range_le a.now thresh (t1 * 8) 0) in
+        let hfl0_le : length (filter_gt_range a.now thresh 8 (t0 * 8)) ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t0 * 8) in
+        let hfl1_le : length (filter_gt_range a.now thresh 8 (t1 * 8)) ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t1 * 8) in
+        let hlen0 : length cur0 ≡ length out.old = run_tiles_len 8 out.old a.now thresh t0 in
+        let hlen1 : length cur1 ≡ length out.old = run_tiles_len 8 out.old a.now thresh t1 in
+        run (
+          within 1 (t0 * 8) omega (
+            within 1 (t1 * 8) omega (
+              within 0 w0 omega (
+                within 0 w1 (
+                  wrap_indexed_eq _ _ _ _ _ regs.0 (unfold run_tiles_state in add_ones_mod_eq _ w0 _ 8 a.now thresh (t0 * 8) regs.2 omega (omega (hw0_le, hfl0_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (omega (hw1_le, req.1, hcount.1, bounds.0)),
+                  omega (hw1_le, req.1, hcount.1),
+                  omega (hw1_le, req.1, hcount.1)) (
+                  (λ hmore. by_pairs entry bounds left (suc p) _ _ grind_qf (record {
+                    kept = now.kept;
+                    regs = (regs.0, regs.1,
+                            rw ht2 (unfold run_tiles_state in add_ones_mod_eq _ w1 _ 8 a.now thresh (t1 * 8) (unfold run_tiles_state in add_ones_mod_eq _ w0 _ 8 a.now thresh (t0 * 8) regs.2 omega (omega (hw0_le, hfl0_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) omega (omega (hw1_le, hfl1_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                            omega, regs.4);
+                    has_th = now.has_th;
+                    has_a = now.has_a;
+                    has_out = λ j hj. rw ht2 (unfold run_tiles_state in step_out_tile 8 size64 cur1 a.now thresh w1 (t1 * 8) _ _ _ (rw hlen1 (omega (hw1_le, req.1, hcount.1))) (λ i hi. (unfold run_tiles_state in step_out_tile 8 size64 cur0 a.now thresh w0 (t0 * 8) _ _ _ (rw hlen0 (omega (hw0_le, req.1, hcount.1))) (λ i hi. now.has_out i (rw (← hlen0) hi)) (λ i hi. simp lane-joined (rw (now.has_a (t0 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t0 * 8 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t0 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + i) omega, hi))) i (rw hlen0 (rw (← hlen1) hi)))) (λ i hi. simp lane-joined (rw (now.has_a (t1 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t1 * 8 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t1 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + i) omega, hi))) j (rw hlen1 hj));
+                  }),
+                  λ hdone.
+                    let hp_end : suc p ≡ full_pairs = grind_qf only (hcount.0, hcount.1, hdone, regs.3, regs.4) in
+                    let ht_end : t2 ≡ full_pairs * 2 = sym ht2 ∙ ap (λ m. m * 2) hp_end in
+                    run (
+                      now.kept,
+                      rw (← ht_end) (unfold run_tiles_state in add_ones_mod_eq _ w1 _ 8 a.now thresh (t1 * 8) (unfold run_tiles_state in add_ones_mod_eq _ w0 _ 8 a.now thresh (t0 * 8) regs.2 omega (omega (hw0_le, hfl0_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) omega (omega (hw1_le, hfl1_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                      (λ j hj. rw (← ht_end) (unfold run_tiles_state in step_out_tile 8 size64 cur1 a.now thresh w1 (t1 * 8) _ _ _ (rw hlen1 (omega (hw1_le, req.1, hcount.1))) (λ i hi. (unfold run_tiles_state in step_out_tile 8 size64 cur0 a.now thresh w0 (t0 * 8) _ _ _ (rw hlen0 (omega (hw0_le, req.1, hcount.1))) (λ i hi. now.has_out i (rw (← hlen0) hi)) (λ i hi. simp lane-joined (rw (now.has_a (t0 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t0 * 8 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t0 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + i) omega, hi))) i (rw hlen0 (rw (← hlen1) hi)))) (λ i hi. simp lane-joined (rw (now.has_a (t1 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t1 * 8 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t1 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + i) omega, hi))) j (rw hlen1 hj)),
+                       tt))))))))
+
+-- L2 (i32, 8-lane): v_filter_gt_loop_nobcast_i32_8
+pub v_filter_gt_loop_nobcast_i32_8-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_nobcast_i32_8 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_nobcast_i32_8-asm-by_hand _ out a thresh full_tiles valid req =
+    let st = run_tiles_state 8 out.old a.now thresh full_tiles in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh full_tiles in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh full_tiles in
+    let hres_le : res ≤ full_tiles * 8 = rw hcnt (length_filter_gt_range_le a.now thresh (full_tiles * 8) 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh full_tiles (omega req.1) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega (hres_le, valid.1.1.1.0),
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size32)} 8 out.old a.now thresh full_tiles req.0 (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hft0 : full_tiles ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            run (rw hft0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_tiles entry (omega, grind_qf) full_tiles 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_tiles : (entry : Entry)
+        → ((entry.general rdi + 4 * length out.old < 2 ^ 64) × (entry.general rdx + 4 * length a.now < 2 ^ 64))
+          × (entry.general r8 % 2 ^ 32 ≡ modulo thresh (2 ^ 32))
+        → (left t : ℕ) (s : Registers) (c : Contents)
+        → (t + left ≡ full_tiles) × (t < full_tiles)
+        → LoopProgressNoBcast 8 size32 out.old a.now thresh full_tiles entry t s c
+        → From (job (assembly.v_filter_gt_loop_nobcast_i32_8-body {𝓁}).code
+                    (passed [ unique_slice (signed size32) out.old,
+                              shared_slice (signed size32) a.now,
+                              by_value (signed size32) thresh,
+                              by_value (unsigned size64) full_tiles ]
+                            ((run_tiles_state 8 out.old a.now thresh full_tiles).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 8 out.old a.now thresh full_tiles).0)
+                    entry)
+               turn s c
+    by_tiles _ _ zero _ _ _ h _ = absurd (omega h)
+    by_tiles entry bounds (suc left) t s c hcount now =
+        let regs = now.regs in
+        let w = (run_tiles_state 8 out.old a.now thresh t).0 in
+        let cur = (run_tiles_state 8 out.old a.now thresh t).1 in
+        let fl = filter_gt_range a.now thresh 8 (t * 8) in
+        let hw_le : w ≤ t * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t) (length_filter_gt_range_le a.now thresh (t * 8) 0) in
+        let hfl_le : length fl ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t * 8) in
+        let hlen_cur : length cur ≡ length out.old = run_tiles_len 8 out.old a.now thresh t in
+        let hr8 : s.general r8 % 2 ^ 32 ≡ modulo thresh (2 ^ 32) = ap (λ x. x % 2 ^ 32) regs.2 ∙ bounds.1 in
+        run (
+          within 1 (t * 8) omega (
+            within 0 w omega (
+              λ hmore. by_tiles entry bounds left (suc t) _ _ grind_qf (record {
+                kept = now.kept;
+                regs = (regs.0, regs.1, regs.2,
+                        unfold run_tiles_state in
+                          add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.3 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                            (λ k hk. let hk16 : k < 16 = omega hk in test_bit_and_255_lo _ k hk ∙ simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (hr8, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk, hk16)))
+                            (λ k hk1 _. test_bit_and_255_hi _ k hk1),
+                        omega, regs.5);
+                has_a = now.has_a;
+                has_out = λ j hj.
+                    unfold run_tiles_state in
+                    step_out_tile8_ymm cur a.now thresh w (t * 8) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                      (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                      (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t * 8 + i))))))
+                      (λ i hi. let hi16 : i < 16 = omega hi in simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (hr8, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi, hi16)))
+                      j (rw hlen_cur hj);
+              }),
+              λ hdone.
+                let ht_end : suc t ≡ full_tiles = grind_qf only (hcount.0, hcount.1, hdone, regs.4, regs.5) in
+                run (
+                  now.kept,
+                  rw (← ht_end) (unfold run_tiles_state in
+                    add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.3 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                      (λ k hk. let hk16 : k < 16 = omega hk in test_bit_and_255_lo _ k hk ∙ simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (hr8, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk, hk16)))
+                      (λ k hk1 _. test_bit_and_255_hi _ k hk1)),
+                  (λ j hj.
+                     rw (← ht_end) (unfold run_tiles_state in
+                       step_out_tile8_ymm cur a.now thresh w (t * 8) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                         (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                         (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t * 8 + i))))))
+                         (λ i hi. let hi16 : i < 16 = omega hi in simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (hr8, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi, hi16)))
+                         j (rw hlen_cur hj)),
+                   tt)))))
+
+-- L3 (i32, 8-lane): v_filter_gt_loop_i32_8
+pub v_filter_gt_loop_i32_8-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_i32_8 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_i32_8-asm-by_hand _ out a thresh full_tiles valid req =
+    let st = run_tiles_state 8 out.old a.now thresh full_tiles in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh full_tiles in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh full_tiles in
+    let hres_le : res ≤ full_tiles * 8 = rw hcnt (length_filter_gt_range_le a.now thresh (full_tiles * 8) 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh full_tiles (omega req.1) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega (hres_le, valid.1.1.1.0),
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size32)} 8 out.old a.now thresh full_tiles req.0 (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hft0 : full_tiles ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            run (rw hft0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_tiles entry omega full_tiles 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_th = λ k hk. let hk16 : k < 16 = omega hk in simp lane-joined (grind_qf only (hk16, valid.1.1.0, passes));
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_tiles : (entry : Entry)
+        → (entry.general rdi + 4 * length out.old < 2 ^ 64) × (entry.general rdx + 4 * length a.now < 2 ^ 64)
+        → (left t : ℕ) (s : Registers) (c : Contents)
+        → (t + left ≡ full_tiles) × (t < full_tiles)
+        → LoopProgress 8 size32 out.old a.now thresh full_tiles entry t s c
+        → From (job (assembly.v_filter_gt_loop_i32_8-body {𝓁}).code
+                    (passed [ unique_slice (signed size32) out.old,
+                              shared_slice (signed size32) a.now,
+                              by_value (signed size32) thresh,
+                              by_value (unsigned size64) full_tiles ]
+                            ((run_tiles_state 8 out.old a.now thresh full_tiles).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 8 out.old a.now thresh full_tiles).0)
+                    entry)
+               turn s c
+    by_tiles _ _ zero _ _ _ h _ = absurd (omega h)
+    by_tiles entry bounds (suc left) t s c hcount now =
+        let regs = now.regs in
+        let w = (run_tiles_state 8 out.old a.now thresh t).0 in
+        let cur = (run_tiles_state 8 out.old a.now thresh t).1 in
+        let fl = filter_gt_range a.now thresh 8 (t * 8) in
+        let hw_le : w ≤ t * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t) (length_filter_gt_range_le a.now thresh (t * 8) 0) in
+        let hfl_le : length fl ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t * 8) in
+        let hlen_cur : length cur ≡ length out.old = run_tiles_len 8 out.old a.now thresh t in
+        run (
+          within 1 (t * 8) omega (
+            within 0 w omega (
+              λ hmore. by_tiles entry bounds left (suc t) _ _ grind_qf (record {
+                kept = now.kept;
+                regs = (regs.0, regs.1,
+                        unfold run_tiles_state in
+                          add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.2 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                            (λ k hk. test_bit_and_255_lo _ k hk ∙ simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk)))
+                            (λ k hk1 _. test_bit_and_255_hi _ k hk1),
+                        omega, regs.4);
+                has_th = now.has_th;
+                has_a = now.has_a;
+                has_out = λ j hj.
+                    unfold run_tiles_state in
+                    step_out_tile8_ymm cur a.now thresh w (t * 8) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                      (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                      (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t * 8 + i))))))
+                      (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi)))
+                      j (rw hlen_cur hj);
+              }),
+              λ hdone.
+                let ht_end : suc t ≡ full_tiles = grind_qf only (hcount.0, hcount.1, hdone, regs.3, regs.4) in
+                run (
+                  now.kept,
+                  rw (← ht_end) (unfold run_tiles_state in
+                    add_ones_mod_eq _ w _ 8 a.now thresh (t * 8) regs.2 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                      (λ k hk. test_bit_and_255_lo _ k hk ∙ simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t * 8 + k) omega, hk)))
+                      (λ k hk1 _. test_bit_and_255_hi _ k hk1)),
+                  (λ j hj.
+                     rw (← ht_end) (unfold run_tiles_state in
+                       step_out_tile8_ymm cur a.now thresh w (t * 8) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                         (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                         (λ i hi. simp lane-joined (rw (now.has_a (t * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t * 8 + i))))))
+                         (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t * 8 + i) omega, hi)))
+                         j (rw hlen_cur hj)),
+                   tt)))))
+
+-- L4-16 (i32, 16-lane ZMM): v_filter_gt_loop_i32_16
+pub v_filter_gt_loop_i32_16-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_i32_16 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_i32_16-asm-by_hand _ out a thresh full_tiles16 valid req =
+    let st = run_tiles_state 16 out.old a.now thresh full_tiles16 in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 16 out.old a.now thresh full_tiles16 in
+    let hlen_out = run_tiles_len 16 out.old a.now thresh full_tiles16 in
+    let hres_le : res ≤ full_tiles16 * 16 = rw hcnt (length_filter_gt_range_le a.now thresh (full_tiles16 * 16) 0) in
+    let htake = run_tiles_take 16 out.old a.now thresh full_tiles16 (omega req.1) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega (hres_le, valid.1.1.1.0),
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size32)} 16 out.old a.now thresh full_tiles16 req.0 (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hft0 : full_tiles16 ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            run (rw hft0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_tiles entry omega full_tiles16 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_th = λ k hk. let hk16 : k < 16 = omega hk in simp lane-joined (grind_qf only (hk16, valid.1.1.0, passes));
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_tiles : (entry : Entry)
+        → (entry.general rdi + 4 * length out.old < 2 ^ 64) × (entry.general rdx + 4 * length a.now < 2 ^ 64)
+        → (left t : ℕ) (s : Registers) (c : Contents)
+        → (t + left ≡ full_tiles16) × (t < full_tiles16)
+        → LoopProgress 16 size32 out.old a.now thresh full_tiles16 entry t s c
+        → From (job (assembly.v_filter_gt_loop_i32_16-body {𝓁}).code
+                    (passed [ unique_slice (signed size32) out.old,
+                              shared_slice (signed size32) a.now,
+                              by_value (signed size32) thresh,
+                              by_value (unsigned size64) full_tiles16 ]
+                            ((run_tiles_state 16 out.old a.now thresh full_tiles16).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 16 out.old a.now thresh full_tiles16).0)
+                    entry)
+               turn s c
+    by_tiles _ _ zero _ _ _ h _ = absurd (omega h)
+    by_tiles entry bounds (suc left) t s c hcount now =
+        let regs = now.regs in
+        let w = (run_tiles_state 16 out.old a.now thresh t).0 in
+        let cur = (run_tiles_state 16 out.old a.now thresh t).1 in
+        let fl = filter_gt_range a.now thresh 16 (t * 16) in
+        let hw_le : w ≤ t * 16 = rw (run_tiles_cnt 16 out.old a.now thresh t) (length_filter_gt_range_le a.now thresh (t * 16) 0) in
+        let hfl_le : length fl ≤ 16 = length_filter_gt_range_le a.now thresh 16 (t * 16) in
+        let hlen_cur : length cur ≡ length out.old = run_tiles_len 16 out.old a.now thresh t in
+        run (
+          within 1 (t * 16) omega (
+            within 0 w omega (
+              λ hmore. by_tiles entry bounds left (suc t) _ _ grind_qf (record {
+                kept = now.kept;
+                regs = (regs.0, regs.1,
+                        unfold run_tiles_state in
+                          add_ones_mod_eq _ w _ 16 a.now thresh (t * 16) regs.2 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                            (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t * 16 + k) omega, valid.1.1.0, valid.1.0.1 (t * 16 + k) omega, hk)))
+                            (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2))),
+                        omega, regs.4);
+                has_th = now.has_th;
+                has_a = now.has_a;
+                has_out = λ j hj.
+                    unfold run_tiles_state in
+                    step_out_tile 16 size32 cur a.now thresh w (t * 16) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                      (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                      (λ i hi. simp lane-joined (rw (now.has_a (t * 16 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t * 16 + i))))))
+                      (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t * 16 + i) omega, valid.1.1.0, valid.1.0.1 (t * 16 + i) omega, hi)))
+                      j (rw hlen_cur hj);
+              }),
+              λ hdone.
+                let ht_end : suc t ≡ full_tiles16 = grind_qf only (hcount.0, hcount.1, hdone, regs.3, regs.4) in
+                run (
+                  now.kept,
+                  rw (← ht_end) (unfold run_tiles_state in
+                    add_ones_mod_eq _ w _ 16 a.now thresh (t * 16) regs.2 omega (omega (hw_le, hfl_le, req.0, valid.1.1.1.0))
+                      (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t * 16 + k) omega, valid.1.1.0, valid.1.0.1 (t * 16 + k) omega, hk)))
+                      (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                  (λ j hj.
+                     rw (← ht_end) (unfold run_tiles_state in
+                       step_out_tile 16 size32 cur a.now thresh w (t * 16) _ _ (c 0) (rw hlen_cur (omega (hw_le, req.1, hcount.1)))
+                         (λ i hi. now.has_out i (rw (← hlen_cur) hi))
+                         (λ i hi. simp lane-joined (rw (now.has_a (t * 16 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t * 16 + i))))))
+                         (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t * 16 + i) omega, valid.1.1.0, valid.1.0.1 (t * 16 + i) omega, hi)))
+                         j (rw hlen_cur hj)),
+                   tt)))))
+
+-- L4-16-u2 (i32, 2x16-lane ZMM): v_filter_gt_loop_u2_i32_16
+pub v_filter_gt_loop_u2_i32_16-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_u2_i32_16 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_u2_i32_16-asm-by_hand _ out a thresh full_pairs32 valid req =
+    let T = full_pairs32 * 2 in
+    let st = run_tiles_state 16 out.old a.now thresh T in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 16 out.old a.now thresh T in
+    let hlen_out = run_tiles_len 16 out.old a.now thresh T in
+    let hres_le : res ≤ T * 16 = rw hcnt (length_filter_gt_range_le a.now thresh (T * 16) 0) in
+    let htake = run_tiles_take 16 out.old a.now thresh T (omega req.1) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega (hres_le, valid.1.1.1.0),
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size32)} 16 out.old a.now thresh T (omega req.0) (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hfp0 : full_pairs32 ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            let ht0 : T ≡ 0 = omega hfp0 in
+            run (rw ht0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_pairs entry omega full_pairs32 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_th = λ k hk. let hk16 : k < 16 = omega hk in simp lane-joined (grind_qf only (hk16, valid.1.1.0, passes));
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_pairs : (entry : Entry)
+        → (entry.general rdi + 4 * length out.old < 2 ^ 64) × (entry.general rdx + 4 * length a.now < 2 ^ 64)
+        → (left p : ℕ) (s : Registers) (c : Contents)
+        → (p + left ≡ full_pairs32) × (p < full_pairs32)
+        → LoopProgress 16 size32 out.old a.now thresh (full_pairs32 * 2) entry (p * 2) s c
+        → From (job (assembly.v_filter_gt_loop_u2_i32_16-body {𝓁}).code
+                    (passed [ unique_slice (signed size32) out.old,
+                              shared_slice (signed size32) a.now,
+                              by_value (signed size32) thresh,
+                              by_value (unsigned size64) full_pairs32 ]
+                            ((run_tiles_state 16 out.old a.now thresh (full_pairs32 * 2)).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 16 out.old a.now thresh (full_pairs32 * 2)).0)
+                    entry)
+               turn s c
+    by_pairs _ _ zero _ _ _ h _ = absurd (omega h)
+    by_pairs entry bounds (suc left) p s c hcount now =
+        let t0 = p * 2 in
+        let t1 = suc t0 in
+        let t2 = suc t1 in
+        let ht2 : suc p * 2 ≡ t2 = omega in
+        let regs = now.regs in
+        let w0 = (run_tiles_state 16 out.old a.now thresh t0).0 in
+        let cur0 = (run_tiles_state 16 out.old a.now thresh t0).1 in
+        let w1 = (run_tiles_state 16 out.old a.now thresh t1).0 in
+        let cur1 = (run_tiles_state 16 out.old a.now thresh t1).1 in
+        let hw0_le : w0 ≤ t0 * 16 = rw (run_tiles_cnt 16 out.old a.now thresh t0) (length_filter_gt_range_le a.now thresh (t0 * 16) 0) in
+        let hw1_le : w1 ≤ t1 * 16 = rw (run_tiles_cnt 16 out.old a.now thresh t1) (length_filter_gt_range_le a.now thresh (t1 * 16) 0) in
+        let hfl0_le : length (filter_gt_range a.now thresh 16 (t0 * 16)) ≤ 16 = length_filter_gt_range_le a.now thresh 16 (t0 * 16) in
+        let hfl1_le : length (filter_gt_range a.now thresh 16 (t1 * 16)) ≤ 16 = length_filter_gt_range_le a.now thresh 16 (t1 * 16) in
+        let hlen0 : length cur0 ≡ length out.old = run_tiles_len 16 out.old a.now thresh t0 in
+        let hlen1 : length cur1 ≡ length out.old = run_tiles_len 16 out.old a.now thresh t1 in
+        run (
+          within 1 (t0 * 16) omega (
+            within 1 (t1 * 16) omega (
+              within 0 w0 omega (
+                within 0 w1 (
+                  wrap_indexed_eq _ _ _ _ _ regs.0 (unfold run_tiles_state in add_ones_mod_eq _ w0 _ 16 a.now thresh (t0 * 16) regs.2 omega (omega (hw0_le, hfl0_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 16 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 16 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (omega (hw1_le, req.1, hcount.1, bounds.0)),
+                  omega (hw1_le, req.1, hcount.1),
+                  omega (hw1_le, req.1, hcount.1)) (
+                  (λ hmore. by_pairs entry bounds left (suc p) _ _ grind_qf (record {
+                    kept = now.kept;
+                    regs = (regs.0, regs.1,
+                            rw ht2 (unfold run_tiles_state in add_ones_mod_eq _ w1 _ 16 a.now thresh (t1 * 16) (unfold run_tiles_state in add_ones_mod_eq _ w0 _ 16 a.now thresh (t0 * 16) regs.2 omega (omega (hw0_le, hfl0_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 16 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 16 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) omega (omega (hw1_le, hfl1_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 16 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 16 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                            omega, regs.4);
+                    has_th = now.has_th;
+                    has_a = now.has_a;
+                    has_out = λ j hj. rw ht2 (unfold run_tiles_state in step_out_tile 16 size32 cur1 a.now thresh w1 (t1 * 16) _ _ _ (rw hlen1 (omega (hw1_le, req.1, hcount.1))) (λ i hi. (unfold run_tiles_state in step_out_tile 16 size32 cur0 a.now thresh w0 (t0 * 16) _ _ _ (rw hlen0 (omega (hw0_le, req.1, hcount.1))) (λ i hi. now.has_out i (rw (← hlen0) hi)) (λ i hi. simp lane-joined (rw (now.has_a (t0 * 16 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t0 * 16 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t0 * 16 + i) omega, valid.1.1.0, valid.1.0.1 (t0 * 16 + i) omega, hi))) i (rw hlen0 (rw (← hlen1) hi)))) (λ i hi. simp lane-joined (rw (now.has_a (t1 * 16 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t1 * 16 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t1 * 16 + i) omega, valid.1.1.0, valid.1.0.1 (t1 * 16 + i) omega, hi))) j (rw hlen1 hj));
+                  }),
+                  λ hdone.
+                    let hp_end : suc p ≡ full_pairs32 = grind_qf only (hcount.0, hcount.1, hdone, regs.3, regs.4) in
+                    let ht_end : t2 ≡ full_pairs32 * 2 = sym ht2 ∙ ap (λ m. m * 2) hp_end in
+                    run (
+                      now.kept,
+                      rw (← ht_end) (unfold run_tiles_state in add_ones_mod_eq _ w1 _ 16 a.now thresh (t1 * 16) (unfold run_tiles_state in add_ones_mod_eq _ w0 _ 16 a.now thresh (t0 * 16) regs.2 omega (omega (hw0_le, hfl0_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 16 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 16 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) omega (omega (hw1_le, hfl1_le, req.0, valid.1.1.1.0)) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 16 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 16 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                      (λ j hj. rw (← ht_end) (unfold run_tiles_state in step_out_tile 16 size32 cur1 a.now thresh w1 (t1 * 16) _ _ _ (rw hlen1 (omega (hw1_le, req.1, hcount.1))) (λ i hi. (unfold run_tiles_state in step_out_tile 16 size32 cur0 a.now thresh w0 (t0 * 16) _ _ _ (rw hlen0 (omega (hw0_le, req.1, hcount.1))) (λ i hi. now.has_out i (rw (← hlen0) hi)) (λ i hi. simp lane-joined (rw (now.has_a (t0 * 16 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t0 * 16 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t0 * 16 + i) omega, valid.1.1.0, valid.1.0.1 (t0 * 16 + i) omega, hi))) i (rw hlen0 (rw (← hlen1) hi)))) (λ i hi. simp lane-joined (rw (now.has_a (t1 * 16 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 32) omega (lane_z a.now (t1 * 16 + i)))))) (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t1 * 16 + i) omega, valid.1.1.0, valid.1.0.1 (t1 * 16 + i) omega, hi))) j (rw hlen1 hj)),
+                       tt))))))))
+
+-- L4-u4 (i64): v_filter_gt_loop_u4_i64 (4x8-lane unrolled)
+pub v_filter_gt_loop_u4_i64-asm-by_hand {𝓁} : assembly.v_filter_gt_loop_u4_i64 {𝓁}
+unfolding v_filter_tiles_post stored
+v_filter_gt_loop_u4_i64-asm-by_hand _ out a thresh full_quads valid req =
+    let T = full_quads * 4 in
+    let st = run_tiles_state 8 out.old a.now thresh T in
+    let res = st.0 in
+    let out_final = st.1 in
+    let hcnt = run_tiles_cnt 8 out.old a.now thresh T in
+    let hlen_out = run_tiles_len 8 out.old a.now thresh T in
+    let hres_le : res ≤ T * 8 = rw hcnt (length_filter_gt_range_le a.now thresh (T * 8) 0) in
+    let htake = run_tiles_take 8 out.old a.now thresh T (omega req.1) in
+    record {
+      result = res;
+      left = (out_final, tt);
+      is_valid =
+          (omega (hres_le, valid.1.1.1.0),
+           ((hlen_out,
+             λ j hj. run_tiles_valid {P = IsValid (signed size64)} 8 out.old a.now thresh T (omega req.0) (omega req.1)
+                       valid.0.1 valid.1.0.1 grind_qf j hj),
+            tt));
+      is_allowed = (refl, refl, hres_le, hcnt, hlen_out, htake);
+      is_only = λ other others _ each. (each.0, λ i. (each.1 i, tt));
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          (λ hzero.
+            let hfq0 : full_quads ≡ 0 = grind_qf only (hzero, req.0, valid.1.1.1.0, passes) in
+            let ht0 : T ≡ 0 = omega hfq0 in
+            run (rw ht0 (unfold run_tiles_state in (refl, refl, (λ j hj. refl, tt)))),
+           λ hnz.
+            by_quads entry omega full_quads 0 _ _ grind_qf (record {
+              kept = refl;
+              regs = (refl, refl, unfold run_tiles_state in refl, refl, grind_qf);
+              has_th = λ k hk. let hk16 : k < 16 = omega hk in simp lane-joined (grind_qf only (hk16, valid.1.1.0, passes));
+              has_a = λ j hj. refl;
+              has_out = λ j hj. unfold run_tiles_state in refl;
+            }));
+    }
+  where
+    by_quads : (entry : Entry)
+        → (entry.general rdi + 8 * length out.old < 2 ^ 64) × (entry.general rdx + 8 * length a.now < 2 ^ 64)
+        → (left q : ℕ) (s : Registers) (c : Contents)
+        → (q + left ≡ full_quads) × (q < full_quads)
+        → LoopProgress 8 size64 out.old a.now thresh (full_quads * 4) entry (q * 4) s c
+        → From (job (assembly.v_filter_gt_loop_u4_i64-body {𝓁}).code
+                    (passed [ unique_slice (signed size64) out.old,
+                              shared_slice (signed size64) a.now,
+                              by_value (signed size64) thresh,
+                              by_value (unsigned size64) full_quads ]
+                            ((run_tiles_state 8 out.old a.now thresh (full_quads * 4)).1, tt))
+                    (returned (some (unsigned size64)) (run_tiles_state 8 out.old a.now thresh (full_quads * 4)).0)
+                    entry)
+               turn s c
+    by_quads _ _ zero _ _ _ h _ = absurd (omega h)
+    by_quads entry bounds (suc left) q s c hcount now =
+        let t0 = q * 4 in
+        let t1 = suc t0 in
+        let t2 = suc t1 in
+        let t3 = suc t2 in
+        let t4 = suc t3 in
+        let ht4 : suc q * 4 ≡ t4 = omega in
+        let regs = now.regs in
+        let w0 = (run_tiles_state 8 out.old a.now thresh t0).0 in
+        let cur0 = (run_tiles_state 8 out.old a.now thresh t0).1 in
+        let w1 = (run_tiles_state 8 out.old a.now thresh t1).0 in
+        let cur1 = (run_tiles_state 8 out.old a.now thresh t1).1 in
+        let w2 = (run_tiles_state 8 out.old a.now thresh t2).0 in
+        let cur2 = (run_tiles_state 8 out.old a.now thresh t2).1 in
+        let w3 = (run_tiles_state 8 out.old a.now thresh t3).0 in
+        let cur3 = (run_tiles_state 8 out.old a.now thresh t3).1 in
+        let hw0_le : w0 ≤ t0 * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t0) (length_filter_gt_range_le a.now thresh (t0 * 8) 0) in
+        let hw1_le : w1 ≤ t1 * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t1) (length_filter_gt_range_le a.now thresh (t1 * 8) 0) in
+        let hw2_le : w2 ≤ t2 * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t2) (length_filter_gt_range_le a.now thresh (t2 * 8) 0) in
+        let hw3_le : w3 ≤ t3 * 8 = rw (run_tiles_cnt 8 out.old a.now thresh t3) (length_filter_gt_range_le a.now thresh (t3 * 8) 0) in
+        let hfl0_le : length (filter_gt_range a.now thresh 8 (t0 * 8)) ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t0 * 8) in
+        let hfl1_le : length (filter_gt_range a.now thresh 8 (t1 * 8)) ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t1 * 8) in
+        let hfl2_le : length (filter_gt_range a.now thresh 8 (t2 * 8)) ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t2 * 8) in
+        let hfl3_le : length (filter_gt_range a.now thresh 8 (t3 * 8)) ≤ 8 = length_filter_gt_range_le a.now thresh 8 (t3 * 8) in
+        let hlen0 : length cur0 ≡ length out.old = run_tiles_len 8 out.old a.now thresh t0 in
+        let hlen1 : length cur1 ≡ length out.old = run_tiles_len 8 out.old a.now thresh t1 in
+        let hlen2 : length cur2 ≡ length out.old = run_tiles_len 8 out.old a.now thresh t2 in
+        let hlen3 : length cur3 ≡ length out.old = run_tiles_len 8 out.old a.now thresh t3 in
+        let mk_w : (ti wi : ℕ) (wprev_reg mask : ℕ) → ti < full_quads * 4 → wi ≤ ti * 8 → wprev_reg ≡ wi
+            → ((k : ℕ) → k < 8 → test_bit mask k ≡ ltb_ℤ thresh (lane_z a.now (ti * 8 + k)))
+            → ((k : ℕ) → 8 ≤ k → k < 64 → test_bit mask k ≡ false)
+            → (wprev_reg + ones 64 mask) % 2 ^ 64 ≡ wi + length (filter_gt_range a.now thresh 8 (ti * 8)) =
+          λ ti wi wprev_reg mask hti hwi heq hlo hhi.
+            let hfl_le : length (filter_gt_range a.now thresh 8 (ti * 8)) ≤ 8 = length_filter_gt_range_le a.now thresh 8 (ti * 8) in
+            add_ones_mod_eq wprev_reg wi mask 8 a.now thresh (ti * 8) heq omega (omega (hwi, hfl_le, req.0, valid.1.1.1.0)) hlo hhi in
+        run (
+          within 1 (t0 * 8) omega (
+            within 1 (t1 * 8) omega (
+              within 1 (t2 * 8) omega (
+                within 1 (t3 * 8) omega (
+                  within 0 w0 omega (
+                    within 0 w1 (
+                      wrap_indexed_eq _ _ _ _ _ regs.0 (unfold run_tiles_state in mk_w t0 w0 _ _ omega hw0_le regs.2 (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (omega (hw1_le, req.1, hcount.1, bounds.0)),
+                      omega (hw1_le, req.1, hcount.1),
+                      omega (hw1_le, req.1, hcount.1)) (
+                      within 0 w2 (
+                        wrap_indexed_eq _ _ _ _ _ regs.0 (unfold run_tiles_state in mk_w t1 w1 _ _ omega hw1_le (unfold run_tiles_state in mk_w t0 w0 _ _ omega hw0_le regs.2 (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (omega (hw2_le, req.1, hcount.1, bounds.0)),
+                        omega (hw2_le, req.1, hcount.1),
+                        omega (hw2_le, req.1, hcount.1)) (
+                        within 0 w3 (
+                          wrap_indexed_eq _ _ _ _ _ regs.0 (unfold run_tiles_state in mk_w t2 w2 _ _ omega hw2_le (unfold run_tiles_state in mk_w t1 w1 _ _ omega hw1_le (unfold run_tiles_state in mk_w t0 w0 _ _ omega hw0_le regs.2 (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t2 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t2 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (omega (hw3_le, req.1, hcount.1, bounds.0)),
+                          omega (hw3_le, req.1, hcount.1),
+                          omega (hw3_le, req.1, hcount.1)) (
+                          (λ hmore. by_quads entry bounds left (suc q) _ _ grind_qf (record {
+                            kept = now.kept;
+                            regs = (regs.0, regs.1,
+                                    rw ht4 (unfold run_tiles_state in mk_w t3 w3 _ _ omega hw3_le (unfold run_tiles_state in mk_w t2 w2 _ _ omega hw2_le (unfold run_tiles_state in mk_w t1 w1 _ _ omega hw1_le (unfold run_tiles_state in mk_w t0 w0 _ _ omega hw0_le regs.2 (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t2 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t2 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t3 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t3 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                                    omega, regs.4);
+                            has_th = now.has_th;
+                            has_a = now.has_a;
+                            has_out = λ j hj. rw ht4 (unfold run_tiles_state in
+                                step_out_pair_i64 cur2 a.now thresh w2 w3 t2 t3 _ _ _ _ _
+                                  (rw hlen2 (omega (hw2_le, req.1, hcount.1)))
+                                  (rw hlen2 (omega (hw3_le, req.1, hcount.1)))
+                                  (λ i hi. step_out_pair_i64 cur0 a.now thresh w0 w1 t0 t1 _ _ _ _ (c 0)
+                                    (rw hlen0 (omega (hw0_le, req.1, hcount.1)))
+                                    (rw hlen0 (omega (hw1_le, req.1, hcount.1)))
+                                    (λ i' hi'. now.has_out i' (rw (← hlen0) hi'))
+                                    (λ i' hi'. simp lane-joined (rw (now.has_a (t0 * 8 + i') omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t0 * 8 + i'))))))
+                                    (λ i' hi'. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i' hi', now.has_a (t0 * 8 + i') omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + i') omega, hi')))
+                                    (λ i' hi'. simp lane-joined (rw (now.has_a (t1 * 8 + i') omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t1 * 8 + i'))))))
+                                    (λ i' hi'. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i' hi', now.has_a (t1 * 8 + i') omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + i') omega, hi')))
+                                    i (rw hlen0 (rw (← hlen2) hi)))
+                                  (λ i hi. simp lane-joined (rw (now.has_a (t2 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t2 * 8 + i))))))
+                                  (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t2 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t2 * 8 + i) omega, hi)))
+                                  (λ i hi. simp lane-joined (rw (now.has_a (t3 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t3 * 8 + i))))))
+                                  (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t3 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t3 * 8 + i) omega, hi)))
+                                  j (rw hlen2 hj));
+                          }),
+                          λ hdone.
+                            let hq_end : suc q ≡ full_quads = grind_qf only (hcount.0, hcount.1, hdone, regs.3, regs.4) in
+                            let ht_end : t4 ≡ full_quads * 4 = sym ht4 ∙ ap (λ m. m * 4) hq_end in
+                            run (
+                              now.kept,
+                              rw (← ht_end) (unfold run_tiles_state in mk_w t3 w3 _ _ omega hw3_le (unfold run_tiles_state in mk_w t2 w2 _ _ omega hw2_le (unfold run_tiles_state in mk_w t1 w1 _ _ omega hw1_le (unfold run_tiles_state in mk_w t0 w0 _ _ omega hw0_le regs.2 (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t0 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t1 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t2 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t2 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))) (λ k hk. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th k hk, now.has_a (t3 * 8 + k) omega, valid.1.1.0, valid.1.0.1 (t3 * 8 + k) omega, hk))) (λ k hk1 hk2. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits) (grind_qf only (hk1, hk2)))),
+                              (λ j hj. rw (← ht_end) (unfold run_tiles_state in
+                                step_out_pair_i64 cur2 a.now thresh w2 w3 t2 t3 _ _ _ _ _
+                                  (rw hlen2 (omega (hw2_le, req.1, hcount.1)))
+                                  (rw hlen2 (omega (hw3_le, req.1, hcount.1)))
+                                  (λ i hi. step_out_pair_i64 cur0 a.now thresh w0 w1 t0 t1 _ _ _ _ (c 0)
+                                    (rw hlen0 (omega (hw0_le, req.1, hcount.1)))
+                                    (rw hlen0 (omega (hw1_le, req.1, hcount.1)))
+                                    (λ i' hi'. now.has_out i' (rw (← hlen0) hi'))
+                                    (λ i' hi'. simp lane-joined (rw (now.has_a (t0 * 8 + i') omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t0 * 8 + i'))))))
+                                    (λ i' hi'. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i' hi', now.has_a (t0 * 8 + i') omega, valid.1.1.0, valid.1.0.1 (t0 * 8 + i') omega, hi')))
+                                    (λ i' hi'. simp lane-joined (rw (now.has_a (t1 * 8 + i') omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t1 * 8 + i'))))))
+                                    (λ i' hi'. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i' hi', now.has_a (t1 * 8 + i') omega, valid.1.1.0, valid.1.0.1 (t1 * 8 + i') omega, hi')))
+                                    i (rw hlen0 (rw (← hlen2) hi)))
+                                  (λ i hi. simp lane-joined (rw (now.has_a (t2 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t2 * 8 + i))))))
+                                  (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t2 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t2 * 8 + i) omega, hi)))
+                                  (λ i hi. simp lane-joined (rw (now.has_a (t3 * 8 + i) omega) (mod-eq_of_lt (modulo-lt (2 ^ 64) omega (lane_z a.now (t3 * 8 + i))))))
+                                  (λ i hi. simp (digit_laws, test_bit-mod-two-pow, test_bit-with_bits, lane-joined) (grind_qf only (now.has_th i hi, now.has_a (t3 * 8 + i) omega, valid.1.1.0, valid.1.0.1 (t3 * 8 + i) omega, hi)))
+                                  j (rw hlen2 hj)),
+                               tt))))))))))))

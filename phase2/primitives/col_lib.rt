@@ -1,0 +1,716 @@
+//! Formally Verified Arrow-Compatible Columnar Execution Primitives Library (col_lib).
+//! Every primitive is proven #[total] and #[never_panics] with Level 3 memory/bounds
+//! safety and termination via AnTT (contracts + theorem + typing).
+//! Level-5 functional equality specs (in specs_lib.antt) are proved for
+//! bitmap_is_valid, checked_mul3_add_i64, fused_row_matches, fused_row_project,
+//! and col_fused_filter_project_i64 (which also passes end-to-end `rattle verdict -O3`
+//! via fused_verdict_check.rt).
+#![never_panics]
+
+ghost { from native.List use get_elem?, take };
+
+// ============================================================================
+// 1. NULL BITMAP OPERATIONS (Arrow LSB-first validity bitmaps)
+// ============================================================================
+
+/// Test bit idx in an Arrow LSB-first validity bitmap.
+#[inline]
+#[total]
+#[never_panics]
+pub fn bitmap_is_valid(bitmap: &[u8], idx: usize) -> bool
+    requires { (idx / 8) < length bitmap.now }
+    ensures {
+        elim (get_elem? bitmap.now (idx / 8)) [
+            Some byte ↦ elim result [
+                true  ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 1
+              | false ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 0
+            ]
+          | None ↦ ⊥
+        ]
+    }
+{
+    let byte = bitmap[idx >> 3];
+    ((byte >> (idx % 8)) % 2) != 0
+}
+
+/// Bitwise AND of two Arrow validity bitmaps: out[i] = a[i] & b[i].
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_bitmap_and(a: &[u8], b: &[u8], out: &mut [u8]) -> usize
+    requires { (length a.now ≡ length b.now) × (length a.now ≤ length out.old) }
+    ensures { (result ≡ length a.now) × (length out.new ≡ length out.old) }
+{
+    let n = a.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = a[i] & b[i];
+        i = i + 1;
+    }
+    n
+}
+
+/// Bitwise OR of two Arrow validity bitmaps: out[i] = a[i] | b[i].
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_bitmap_or(a: &[u8], b: &[u8], out: &mut [u8]) -> usize
+    requires { (length a.now ≡ length b.now) × (length a.now ≤ length out.old) }
+    ensures { (result ≡ length a.now) × (length out.new ≡ length out.old) }
+{
+    let n = a.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = a[i] | b[i];
+        i = i + 1;
+    }
+    n
+}
+
+/// Bitwise NOT of an Arrow validity bitmap: out[i] = !a[i].
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_bitmap_not(a: &[u8], out: &mut [u8]) -> usize
+    requires { length a.now ≤ length out.old }
+    ensures { (result ≡ length a.now) × (length out.new ≡ length out.old) }
+{
+    let n = a.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = !a[i];
+        i = i + 1;
+    }
+    n
+}
+
+/// Count set bits (valid count) in the first n_bits of an Arrow validity bitmap.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_bitmap_popcount(bitmap: &[u8], n_bits: usize) -> usize
+    requires { n_bits ≤ length bitmap.now * 8 }
+    ensures { result ≤ n_bits }
+{
+    let full_bytes = n_bits / 8;
+    let rem_bits = n_bits % 8;
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < full_bytes {
+        count = count + (bitmap[i].count_ones() as usize);
+        i = i + 1;
+    }
+    if rem_bits > 0 {
+        let mask: u8 = ((1u16 << rem_bits) - 1) as u8;
+        let last = bitmap[full_bytes] & mask;
+        count = count + (last.count_ones() as usize);
+    }
+    count
+}
+
+// ============================================================================
+// 2. INTEGER COMPARISONS & ARITHMETIC
+// ============================================================================
+
+/// Compare a[i] > threshold -> packed Arrow LSB-first boolean bitmap.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_cmp_gt_i64_bitmap(a: &[i64], threshold: i64, out_bitmap: &mut [u8]) -> usize
+    requires { length a.now ≤ length out_bitmap.old * 8 }
+    ensures { (result ≡ length a.now) × (length out_bitmap.new ≡ length out_bitmap.old) }
+{
+    let n = a.len();
+    let full_bytes = n / 8;
+    let mut byte_idx: usize = 0;
+    while byte_idx < full_bytes {
+        let base = byte_idx * 8;
+        let mut mask: u8 = 0;
+        if a[base] > threshold { mask = mask | 1; }
+        if a[base + 1] > threshold { mask = mask | 2; }
+        if a[base + 2] > threshold { mask = mask | 4; }
+        if a[base + 3] > threshold { mask = mask | 8; }
+        if a[base + 4] > threshold { mask = mask | 16; }
+        if a[base + 5] > threshold { mask = mask | 32; }
+        if a[base + 6] > threshold { mask = mask | 64; }
+        if a[base + 7] > threshold { mask = mask | 128; }
+        out_bitmap[byte_idx] = mask;
+        byte_idx = byte_idx + 1;
+    }
+    let rem = n % 8;
+    if rem > 0 {
+        let base = full_bytes * 8;
+        let mut mask: u8 = 0;
+        let mut k: usize = 0;
+        while k < rem {
+            if a[base + k] > threshold {
+                mask = mask | (1u8 << k);
+            }
+            k = k + 1;
+        }
+        out_bitmap[full_bytes] = mask;
+    }
+    n
+}
+
+/// Compare a[i] < threshold -> packed Arrow LSB-first boolean bitmap.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_cmp_lt_i64_bitmap(a: &[i64], threshold: i64, out_bitmap: &mut [u8]) -> usize
+    requires { length a.now ≤ length out_bitmap.old * 8 }
+    ensures { (result ≡ length a.now) × (length out_bitmap.new ≡ length out_bitmap.old) }
+{
+    let n = a.len();
+    let full_bytes = n / 8;
+    let mut byte_idx: usize = 0;
+    while byte_idx < full_bytes {
+        let base = byte_idx * 8;
+        let mut mask: u8 = 0;
+        if a[base] < threshold { mask = mask | 1; }
+        if a[base + 1] < threshold { mask = mask | 2; }
+        if a[base + 2] < threshold { mask = mask | 4; }
+        if a[base + 3] < threshold { mask = mask | 8; }
+        if a[base + 4] < threshold { mask = mask | 16; }
+        if a[base + 5] < threshold { mask = mask | 32; }
+        if a[base + 6] < threshold { mask = mask | 64; }
+        if a[base + 7] < threshold { mask = mask | 128; }
+        out_bitmap[byte_idx] = mask;
+        byte_idx = byte_idx + 1;
+    }
+    let rem = n % 8;
+    if rem > 0 {
+        let base = full_bytes * 8;
+        let mut mask: u8 = 0;
+        let mut k: usize = 0;
+        while k < rem {
+            if a[base + k] < threshold {
+                mask = mask | (1u8 << k);
+            }
+            k = k + 1;
+        }
+        out_bitmap[full_bytes] = mask;
+    }
+    n
+}
+
+/// Compare a[i] == target -> packed Arrow LSB-first boolean bitmap.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_cmp_eq_i64_bitmap(a: &[i64], target: i64, out_bitmap: &mut [u8]) -> usize
+    requires { length a.now ≤ length out_bitmap.old * 8 }
+    ensures { (result ≡ length a.now) × (length out_bitmap.new ≡ length out_bitmap.old) }
+{
+    let n = a.len();
+    let full_bytes = n / 8;
+    let mut byte_idx: usize = 0;
+    while byte_idx < full_bytes {
+        let base = byte_idx * 8;
+        let mut mask: u8 = 0;
+        if a[base] == target { mask = mask | 1; }
+        if a[base + 1] == target { mask = mask | 2; }
+        if a[base + 2] == target { mask = mask | 4; }
+        if a[base + 3] == target { mask = mask | 8; }
+        if a[base + 4] == target { mask = mask | 16; }
+        if a[base + 5] == target { mask = mask | 32; }
+        if a[base + 6] == target { mask = mask | 64; }
+        if a[base + 7] == target { mask = mask | 128; }
+        out_bitmap[byte_idx] = mask;
+        byte_idx = byte_idx + 1;
+    }
+    let rem = n % 8;
+    if rem > 0 {
+        let base = full_bytes * 8;
+        let mut mask: u8 = 0;
+        let mut k: usize = 0;
+        while k < rem {
+            if a[base + k] == target {
+                mask = mask | (1u8 << k);
+            }
+            k = k + 1;
+        }
+        out_bitmap[full_bytes] = mask;
+    }
+    n
+}
+
+/// Vectorized wrapping linear projection: out[i] = a[i] * 3 + b[i].
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_mul3_add_i64(a: &[i64], b: &[i64], out: &mut [i64]) -> usize
+    requires { (length a.now ≡ length b.now) × (length a.now ≤ length out.old) }
+    ensures { (result ≡ length a.now) × (length out.new ≡ length out.old) }
+{
+    let n = a.len();
+    let mut i: usize = 0;
+    while i < n {
+        out[i] = a[i].wrapping_mul(3).wrapping_add(b[i]);
+        i = i + 1;
+    }
+    n
+}
+
+/// Checked overflow-free scalar projection: proven exact mathematical 3*a + b.
+#[inline]
+#[total]
+#[never_panics]
+pub fn checked_mul3_add_i64(a: i64, b: i64) -> i64
+    requires { (a ≥ℤ pos 0) × (a ≤ℤ pos 1000000000000) × (b ≥ℤ pos 0) × (b ≤ℤ pos 1000000000000) }
+    ensures { result ≡ a *ℤ pos 3 +ℤ b }
+{
+    a * 3 + b
+}
+
+// ============================================================================
+// 3. VECTORIZED FILTERING & SELECTION
+// ============================================================================
+
+/// Predicate a[i] > threshold -> u32 selection vector of matching indices.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_filter_gt_to_sel(a: &[i64], threshold: i64, sel_out: &mut [u32]) -> usize
+    requires { (length a.now ≤ length sel_out.old) × (length a.now < 4294967295) }
+    ensures { (result ≤ length a.now) × (length sel_out.new ≡ length sel_out.old) }
+{
+    let n = a.len();
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        if a[i] > threshold {
+            sel_out[written] = i as u32;
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Gather / take i64 values using a u32 selection vector (bounds-checked per index).
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_take_i64(src: &[i64], sel: &[u32], out: &mut [i64]) -> usize
+    requires { length sel.now ≤ length out.old }
+    ensures { (result ≤ length sel.now) × (length out.new ≡ length out.old) }
+{
+    let n = sel.len();
+    let src_len = src.len();
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let idx = sel[i] as usize;
+        if idx < src_len {
+            out[written] = src[idx];
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Bitmap-driven filter: compact src[i] where bitmap bit i is 1.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_filter_by_bitmap_i64(src: &[i64], bitmap: &[u8], out: &mut [i64]) -> usize
+    requires { (length src.now ≤ length out.old) × (length src.now ≤ length bitmap.now * 8) }
+    ensures { (result ≤ length src.now) × (length out.new ≡ length out.old) }
+{
+    let n = src.len();
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let valid = ((bitmap[i >> 3] >> (i & 7)) & 1) != 0;
+        if valid {
+            out[written] = src[i];
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+// ============================================================================
+// 4. CONDITIONAL EXPRESSION EVALUATION (CASE WHEN with null propagation)
+// ============================================================================
+
+/// CASE WHEN cond[i] THEN x[i] ELSE y[i] END with Arrow null validity propagation.
+/// out_valid[i] = (cond[i] & x_valid[i]) | (!cond[i] & y_valid[i]).
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_case_when_i64(
+    cond_bm: &[u8],
+    x: &[i64],
+    x_valid: &[u8],
+    y: &[i64],
+    y_valid: &[u8],
+    out: &mut [i64],
+    out_valid: &mut [u8],
+) -> usize
+    requires {
+        (length x.now ≡ length y.now)
+        × (length x.now ≤ length out.old)
+        × (length cond_bm.now ≡ length x_valid.now)
+        × (length cond_bm.now ≡ length y_valid.now)
+        × (length cond_bm.now ≤ length out_valid.old)
+        × (length x.now ≤ length cond_bm.now * 8)
+    }
+    ensures {
+        (result ≡ length x.now)
+        × (length out.new ≡ length out.old)
+        × (length out_valid.new ≡ length out_valid.old)
+    }
+{
+    let n = x.len();
+    let n_bytes = cond_bm.len();
+    let mut b: usize = 0;
+    while b < n_bytes {
+        let cm = cond_bm[b];
+        out_valid[b] = (cm & x_valid[b]) | ((!cm) & y_valid[b]);
+        b = b + 1;
+    }
+    let mut i: usize = 0;
+    while i < n {
+        let take_x = ((cond_bm[i >> 3] >> (i & 7)) & 1) != 0;
+        out[i] = if take_x { x[i] } else { y[i] };
+        i = i + 1;
+    }
+    n
+}
+
+// ============================================================================
+// 5. STRING SCANNING & MANIPULATION (Zero-copy Arrow UTF-8: offsets + data)
+// ============================================================================
+
+/// Count strings in Arrow UTF-8 column whose byte length > min_len.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_utf8_len_gt_count(offsets: &[i32], min_len: i32) -> usize
+    requires { length offsets.now ≥ 1 }
+    ensures { result ≤ length offsets.now - 1 }
+{
+    let n = offsets.len() - 1;
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let s = offsets[i];
+        let e = offsets[i + 1];
+        if s >= 0 && e >= s {
+            if (e - s) > min_len {
+                count = count + 1;
+            }
+        }
+        i = i + 1;
+    }
+    count
+}
+
+/// Count strings in Arrow UTF-8 column that exactly equal needle.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_utf8_exact_match_count(
+    offsets: &[i32],
+    data: &[u8],
+    needle: &[u8],
+) -> usize
+    requires { length offsets.now ≥ 1 }
+    ensures { result ≤ length offsets.now - 1 }
+{
+    let n = offsets.len() - 1;
+    let data_len = data.len();
+    let nlen = needle.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let s = offsets[i];
+        let e = offsets[i + 1];
+        if s >= 0 && e >= s {
+            let su = s as usize;
+            let eu = e as usize;
+            if eu <= data_len && (eu - su) == nlen {
+                let mut eq = true;
+                let mut k: usize = 0;
+                while k < nlen {
+                    if data[su + k] != needle[k] {
+                        eq = false;
+                        break;
+                    }
+                    k = k + 1;
+                }
+                if eq {
+                    count = count + 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    count
+}
+
+/// Count strings in Arrow UTF-8 column that start with prefix.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_utf8_prefix_match_count(
+    offsets: &[i32],
+    data: &[u8],
+    prefix: &[u8],
+) -> usize
+    requires { length offsets.now ≥ 1 }
+    ensures { result ≤ length offsets.now - 1 }
+{
+    let n = offsets.len() - 1;
+    let data_len = data.len();
+    let plen = prefix.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let s = offsets[i];
+        let e = offsets[i + 1];
+        if s >= 0 && e >= s {
+            let su = s as usize;
+            let eu = e as usize;
+            if eu <= data_len && (eu - su) >= plen {
+                let mut eq = true;
+                let mut k: usize = 0;
+                while k < plen {
+                    if data[su + k] != prefix[k] {
+                        eq = false;
+                        break;
+                    }
+                    k = k + 1;
+                }
+                if eq {
+                    count = count + 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    count
+}
+
+/// Count occurrences of an ASCII target byte across the entire UTF-8 data buffer.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_utf8_byte_scan_count(data: &[u8], target: u8) -> usize
+    ensures { result ≤ length data.now }
+{
+    let n = data.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        if data[i] == target {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    count
+}
+
+// ============================================================================
+// 6. BIT PACKING & UNPACKING (Parquet-style 10-bit unsigned integers)
+//    4 x 10-bit values = 40 bits = 5 bytes, LSB-first.
+// ============================================================================
+
+/// Pack n (multiple of 4) 10-bit unsigned integers (masked to 0..1023) into 5 bytes per 4 values.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_pack_u10(vals: &[u32], out_bytes: &mut [u8]) -> usize
+    requires { (length vals.now % 4 ≡ 0) × ((length vals.now / 4) * 5 ≤ length out_bytes.old) }
+    ensures { (result ≡ (length vals.now / 4) * 5) × (length out_bytes.new ≡ length out_bytes.old) }
+{
+    let groups = vals.len() / 4;
+    let mut g: usize = 0;
+    while g < groups {
+        let vi = g * 4;
+        let bi = g * 5;
+        let v0 = vals[vi] & 0x3FF;
+        let v1 = vals[vi + 1] & 0x3FF;
+        let v2 = vals[vi + 2] & 0x3FF;
+        let v3 = vals[vi + 3] & 0x3FF;
+        out_bytes[bi]     = (v0 & 0xFF) as u8;
+        out_bytes[bi + 1] = (((v0 >> 8) & 0x03) | ((v1 & 0x3F) << 2)) as u8;
+        out_bytes[bi + 2] = (((v1 >> 6) & 0x0F) | ((v2 & 0x0F) << 4)) as u8;
+        out_bytes[bi + 3] = (((v2 >> 4) & 0x3F) | ((v3 & 0x03) << 6)) as u8;
+        out_bytes[bi + 4] = ((v3 >> 2) & 0xFF) as u8;
+        g = g + 1;
+    }
+    groups * 5
+}
+
+/// Unpack n (multiple of 4) 10-bit unsigned integers from 5-byte packed groups.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_unpack_u10(packed: &[u8], n: usize, out_vals: &mut [u32]) -> usize
+    requires { (n % 4 ≡ 0) × ((n / 4) * 5 ≤ length packed.now) × (n ≤ length out_vals.old) }
+    ensures { (result ≡ n) × (length out_vals.new ≡ length out_vals.old) }
+{
+    let groups = n / 4;
+    let mut g: usize = 0;
+    while g < groups {
+        let bi = g * 5;
+        let vi = g * 4;
+        let b0 = packed[bi] as u32;
+        let b1 = packed[bi + 1] as u32;
+        let b2 = packed[bi + 2] as u32;
+        let b3 = packed[bi + 3] as u32;
+        let b4 = packed[bi + 4] as u32;
+        out_vals[vi]     = b0 | ((b1 & 0x03) << 8);
+        out_vals[vi + 1] = (b1 >> 2) | ((b2 & 0x0F) << 6);
+        out_vals[vi + 2] = (b2 >> 4) | ((b3 & 0x3F) << 4);
+        out_vals[vi + 3] = (b3 >> 6) | (b4 << 2);
+        g = g + 1;
+    }
+    n
+}
+
+// ============================================================================
+// 7. DICTIONARY DECODING (i32 codes -> i64 dictionary values)
+// ============================================================================
+
+/// Decode i32 dictionary codes into i64 values with per-code bounds safety.
+/// Out-of-bounds or negative codes are zero-filled safely (never panics).
+/// Returns number of valid codes decoded.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_dict_decode_i32_i64(
+    codes: &[i32],
+    dict: &[i64],
+    out: &mut [i64],
+) -> usize
+    requires { length codes.now ≤ length out.old }
+    ensures { (result ≤ length codes.now) × (length out.new ≡ length out.old) }
+{
+    let n = codes.len();
+    let dlen = dict.len();
+    let mut ok: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let c = codes[i];
+        if c >= 0 {
+            let cu = c as usize;
+            if cu < dlen {
+                out[i] = dict[cu];
+                ok = ok + 1;
+            } else {
+                out[i] = 0;
+            }
+        } else {
+            out[i] = 0;
+        }
+        i = i + 1;
+    }
+    ok
+}
+
+// ============================================================================
+// 8. RUN-LENGTH DECODING (RLE: values + run_lens -> flat i64 column)
+// ============================================================================
+
+/// Decode (values[r], run_lens[r]) RLE stream into out, bounded by out.len().
+/// Proven never to overflow out even on adversarial/corrupt run lengths.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_rle_decode_i64(
+    values: &[i64],
+    run_lens: &[u32],
+    out: &mut [i64],
+) -> usize
+    requires { length values.now ≡ length run_lens.now }
+    ensures { (result ≤ length out.old) × (length out.new ≡ length out.old) }
+{
+    let n_runs = values.len();
+    let cap = out.len();
+    let mut pos: usize = 0;
+    let mut r: usize = 0;
+    while r < n_runs {
+        let v = values[r];
+        let mut rem = run_lens[r] as usize;
+        while rem > 0 && pos < cap {
+            out[pos] = v;
+            pos = pos + 1;
+            rem = rem - 1;
+        }
+        r = r + 1;
+    }
+    pos
+}
+
+// ============================================================================
+// 9. FUSED FILTERING & PROJECTION
+//    SELECT (a * 3 + b) AS result FROM data WHERE a > 100 AND b IS NOT NULL AND c < 500
+// ============================================================================
+
+/// Equality helper: true iff row i satisfies a[i] > 100 && c[i] < 500 && b_valid[i].
+#[inline]
+#[total]
+#[never_panics]
+pub fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        bitmap_is_valid(b_valid, i)
+    } else {
+        false
+    }
+}
+
+/// Functional helper: exact wrapping 64-bit projection 3 * a[i] + b[i].
+#[inline]
+#[total]
+#[never_panics]
+pub fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_fused_filter_project_i64(
+    a: &[i64],
+    b: &[i64],
+    c: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+) -> usize
+    requires {
+        (length a.now ≡ length b.now)
+        × (length a.now ≡ length c.now)
+        × (length a.now ≤ length out.old)
+        × (length a.now ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≡ length (specs.fused_expected a.now b.now c.now b_valid.now (length a.now)))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.fused_expected a.now b.now c.now b_valid.now (length a.now))
+    }
+{
+    let n = a.len();
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = a[i];
+        let ci = c[i];
+        if fused_row_matches(ai, ci, b_valid, i) {
+            out[written] = fused_row_project(ai, b[i]);
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}

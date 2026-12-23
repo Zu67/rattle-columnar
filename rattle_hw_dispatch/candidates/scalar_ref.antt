@@ -1,0 +1,15 @@
+-- Loop invariant for candidate fpr_i64.scalar_ref (also in proofs/Invariants.antt).
+from RattleGenerated.Prelude use ThisTarget
+mod scalar_ref_inv ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.hw_dispatch.specs use fused_expected, fused_reduce
+from native.List use length, take
+from std.Path use ◌≡◌
+
+-- loop-i:
+--   i ≤ n
+--   ∧ written ≤ i
+--   ∧ written ≡ length (fused_expected a b c bv i)
+--   ∧ acc ≡ fused_reduce a b c bv i
+--   ∧ take written out ≡ fused_expected a b c bv i
+-- measure: n - i

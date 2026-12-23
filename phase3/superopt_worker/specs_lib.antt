@@ -1,0 +1,102 @@
+-- Formal Level-5 equality specifications for phase3/superopt_worker:
+--   1. Shared SIMD predicate tile spec (IsPredTile) for BOTH signed AVX-512 (vpcmpltq) and signed AVX2 (vpcmpgtq)
+--   2. Shared Level-5 equality spec (fused_expected) for Scalar, AVX2, AVX-512, and multi-variant Dispatcher
+--   3. Pillar 2 Direct Dictionary-Encoded spec (dict_fused_expected) equal to decoded semantics
+--   4. Pillar 2 Direct RLE-Encoded spec (rle_fused_expected) equal to decoded semantics, with O(1) failing-run skip
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from RattleIntegers.Integer use ltb_ℤ
+from RattleGenerated.Prelude use pos, ℤ, ◌+ℤ◌, ◌*ℤ◌
+from Rattle.core.specs.Numbers.Int use wrapped
+from RattleAssembly.Wide use has_bit, with_bits
+from native.List use get_or, length, take
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub turn : ℕ
+turn = 0
+
+abbrev pub turn2 : ℕ
+turn2 = 0
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at xs i = get_or xs i 0
+
+abbrev pub at_i64 : List ℤ → ℕ → ℤ
+at_i64 xs i = get_or xs i (pos 0)
+
+-- 1. Shared signed SIMD predicate tile spec (AVX-512 & AVX2)
+abbrev pub lane_match : (a c : List ℤ) (b_valid : List ℕ) (j k : ℕ) → Bool
+lane_match a c b_valid j k =
+    ltb_ℤ (pos 100) (at_i64 a (8 * j + k))
+    && ltb_ℤ (at_i64 c (8 * j + k)) (pos 500)
+    && has_bit (at b_valid j) k
+
+abbrev pub mask_byte : (a c : List ℤ) (b_valid : List ℕ) (j : ℕ) → ℕ
+mask_byte a c b_valid j = with_bits 8 (lane_match a c b_valid j)
+
+abbrev pub IsPredTile : (a c : List ℤ) (b_valid out_mask : List ℕ) → Type 0
+IsPredTile a c b_valid out_mask =
+    (j : ℕ) → j < 256 → at out_mask j ≡ mask_byte a c b_valid j
+
+-- 2. Shared Level-5 equality spec (Scalar, AVX2, AVX-512, Dispatcher)
+abbrev pub row_matches_val : ℤ → ℤ → List ℕ → ℕ → Bool
+row_matches_val ai ci bv i =
+    ltb_ℤ (pos 100) ai && ltb_ℤ ci (pos 500) && has_bit (at bv (i / 8)) (i % 8)
+
+abbrev pub row_matches : List ℤ → List ℤ → List ℕ → ℕ → Bool
+row_matches a c bv i = row_matches_val (at_i64 a i) (at_i64 c i) bv i
+
+abbrev pub row_proj_val : ℤ → ℤ → ℤ
+row_proj_val ai bi = wrapped 64 (wrapped 64 (ai *ℤ pos 3) +ℤ bi)
+
+abbrev pub row_proj : List ℤ → List ℤ → ℕ → ℤ
+row_proj a b i = row_proj_val (at_i64 a i) (at_i64 b i)
+
+abbrev pub fused_expected : List ℤ → List ℤ → List ℤ → List ℕ → ℕ → List ℤ
+fused_expected a b c bv zero = []
+fused_expected a b c bv (suc k) =
+    cond (row_matches a c bv k)
+      (fused_expected a b c bv k ++ (row_proj a b k ∷ []))
+      (fused_expected a b c bv k)
+
+-- 3. Pillar 2: Direct Dictionary-Encoded Filter + Project Spec
+abbrev pub AllCodesInBounds : List ℕ → ℕ → ℕ → Type 0
+AllCodesInBounds codes dict_len n = (i : ℕ) → i < n → at codes i < dict_len
+
+abbrev pub dict_pass_val : List ℤ → ℕ → ℕ
+dict_pass_val dict_a d = cond (ltb_ℤ (pos 100) (at_i64 dict_a d)) 1 0
+
+abbrev pub IsDictPass : List ℤ → List ℕ → ℕ → Type 0
+IsDictPass dict_a dict_pass dlen =
+    (d : ℕ) → d < dlen → at dict_pass d ≡ dict_pass_val dict_a d
+
+abbrev pub dict_val : List ℤ → List ℕ → ℕ → ℤ
+dict_val dict_a codes i = at_i64 dict_a (at codes i)
+
+abbrev pub dict_fused_expected : List ℤ → List ℕ → List ℤ → List ℤ → List ℕ → ℕ → List ℤ
+dict_fused_expected dict_a codes b c bv zero = []
+dict_fused_expected dict_a codes b c bv (suc k) =
+    cond (row_matches_val (dict_val dict_a codes k) (at_i64 c k) bv k)
+      (dict_fused_expected dict_a codes b c bv k
+        ++ (row_proj_val (dict_val dict_a codes k) (at_i64 b k) ∷ []))
+      (dict_fused_expected dict_a codes b c bv k)
+
+-- 4. Pillar 2: Direct RLE-Encoded Filter + Project Spec
+abbrev pub rle_total_len : List ℕ → ℕ → ℕ
+rle_total_len run_lens zero = 0
+rle_total_len run_lens (suc r) = rle_total_len run_lens r + at run_lens r
+
+abbrev pub rle_run_expected : ℤ → List ℤ → List ℤ → List ℕ → ℕ → ℕ → List ℤ
+rle_run_expected val b c bv start zero = []
+rle_run_expected val b c bv start (suc k) =
+    cond (row_matches_val val (at_i64 c (start + k)) bv (start + k))
+      (rle_run_expected val b c bv start k
+        ++ (row_proj_val val (at_i64 b (start + k)) ∷ []))
+      (rle_run_expected val b c bv start k)
+
+abbrev pub rle_fused_expected : List ℤ → List ℕ → List ℤ → List ℤ → List ℕ → ℕ → List ℤ
+rle_fused_expected run_vals run_lens b c bv zero = []
+rle_fused_expected run_vals run_lens b c bv (suc r) =
+    rle_fused_expected run_vals run_lens b c bv r
+    ++ rle_run_expected (at_i64 run_vals r) b c bv (rle_total_len run_lens r) (at run_lens r)

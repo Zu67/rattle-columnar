@@ -1,0 +1,6 @@
+-- 512-row tiles (12 KiB of a/b/c) are sized to sit in a 48 KiB L1D.
+-- Alignment is a C ABI / posix_memalign concern; the Rattle spec is the
+-- same fused_fpr_post. Unaligned/untiled is the contrast C kernel.
+from RattleGenerated.Prelude use ThisTarget
+mod aligned_tiled_inv ⦃this_target : ThisTarget⦄ where
+from Rattle.hw_dispatch.specs use fused_fpr_post

@@ -1,0 +1,94 @@
+-- Universal compaction AnTT specifications for rattle_simd_compress (Milestone G2-A).
+-- Additive companion to frozen G1 rattle_simd_lib@48173096.
+-- Zero RattleAssembly imports: callers compose Filter pipelines purely from these specs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use pos, ℤ
+from native.Bits use test_bit
+from native.List use get_or
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Signed integer lane accessor (default 0), matching rattle_simd_lib.specs.lane_z.
+abbrev pub lane_z : List ℤ → ℕ → ℤ
+lane_z xs k = get_or xs k (pos 0)
+
+-- Exact popcount of the lowest 8 bits of mask (0..=8).
+abbrev pub popcount8_spec : ℕ → ℕ
+popcount8_spec m =
+    cond (test_bit m 0) 1 0
+    + cond (test_bit m 1) 1 0
+    + cond (test_bit m 2) 1 0
+    + cond (test_bit m 3) 1 0
+    + cond (test_bit m 4) 1 0
+    + cond (test_bit m 5) 1 0
+    + cond (test_bit m 6) 1 0
+    + cond (test_bit m 7) 1 0
+
+-- Order-preserving compaction of count lanes starting at first where test_bit mask k is true.
+unfoldable pub filter_lanes_from : List ℤ → ℕ → ℕ → ℕ → List ℤ
+filter_lanes_from _ _ zero _ = []
+filter_lanes_from xs m (suc count) first =
+    let rest = filter_lanes_from xs m count (suc first) in
+    cond (test_bit m first) (lane_z xs first ∷ rest) rest
+
+-- Order-preserving compaction of all 8 lanes (k = 0..7) where test_bit mask k is true.
+abbrev pub filter_lanes : List ℤ → ℕ → List ℤ
+filter_lanes xs m = filter_lanes_from xs m 8 0
+
+-- First n elements of a list of integers (zero-padded if shorter, exact prefix when n <= length xs).
+unfoldable pub prefix_n_from : List ℤ → ℕ → ℕ → List ℤ
+prefix_n_from _ zero _ = []
+prefix_n_from xs (suc n) first = lane_z xs first ∷ prefix_n_from xs n (suc first)
+
+abbrev pub prefix_n : List ℤ → ℕ → List ℤ
+prefix_n xs n = prefix_n_from xs n 0
+
+-- Zero-padded tail invariant: lanes count..7 are 0 (matching AVX-512 vpcompress{q,d}{z}).
+abbrev pub suffix_zero : List ℤ → ℕ → Type 0
+suffix_zero out count = (k : ℕ) → count ≤ k → k < 8 → lane_z out k ≡ pos 0
+
+-- Order-preserving compaction of count bits of valid_mask starting at first where sel_mask bit is 1.
+unfoldable pub filter_bits_from : ℕ → ℕ → ℕ → ℕ → List Bool
+filter_bits_from _ _ zero _ = []
+filter_bits_from valid sel (suc count) first =
+    let rest = filter_bits_from valid sel count (suc first) in
+    cond (test_bit sel first) (test_bit valid first ∷ rest) rest
+
+abbrev pub filter_bits : ℕ → ℕ → List Bool
+filter_bits valid sel = filter_bits_from valid sel 8 0
+
+-- Lowest n bits of a bitmask m starting at bit first (LSB-first).
+unfoldable pub bits_prefix_from : ℕ → ℕ → ℕ → List Bool
+bits_prefix_from _ zero _ = []
+bits_prefix_from m (suc n) first = test_bit m first ∷ bits_prefix_from m n (suc first)
+
+abbrev pub bits_prefix : ℕ → ℕ → List Bool
+bits_prefix m n = bits_prefix_from m n 0
+
+-- Upper bits count..7 of an 8-bit mask are 0.
+abbrev pub mask_suffix_zero : ℕ → ℕ → Type 0
+mask_suffix_zero m count = (k : ℕ) → count ≤ k → k < 8 → test_bit m k ≡ false
+
+-- ============================================================================
+-- Exported Postconditions
+-- ============================================================================
+
+unfoldable pub popcount8_post : (mask res : ℕ) → Type 0
+popcount8_post mask res = (res ≡ popcount8_spec mask) × (res ≤ 8)
+
+-- Universal 8-lane compaction postcondition (shared by v_compress_i64 and v_compress_i32).
+unfoldable pub v_compress_post : (a : List ℤ) (mask : ℕ) (out : List ℤ) (count : ℕ) → Type 0
+v_compress_post a mask out count =
+    (count ≡ popcount8_spec mask)
+    × (count ≤ 8)
+    × (prefix_n out count ≡ filter_lanes a mask)
+    × suffix_zero out count
+
+-- Universal 8-bit validity-bitmap compaction postcondition (v_compress_mask).
+unfoldable pub v_compress_mask_post : (valid_mask sel_mask res : ℕ) → Type 0
+v_compress_mask_post valid_mask sel_mask res =
+    (res < 256)
+    × (bits_prefix res (popcount8_spec sel_mask) ≡ filter_bits valid_mask sel_mask)
+    × mask_suffix_zero res (popcount8_spec sel_mask)

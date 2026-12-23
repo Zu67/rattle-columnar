@@ -1,0 +1,104 @@
+-- Zero-assembly composition proofs for filter_nullable_tile_i64 and filter_nullable_tile_i32.
+-- ZERO RattleAssembly imports — proves end-to-end nullable Filter purely from
+-- rattle_simd_lib.specs and rattle_simd_compress.specs!
+
+from RattleGenerated.Prelude use ThisTarget
+
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleIntegers.Integer use ltb_ℤ, ℤ
+from native.Bits use
+    digit_laws, eq_of_test_bit-eq, test_bit, test_bit-bit_and, test_bit-cond,
+    test_bit-mul-two-pow, test_bit-two-pow-sub-one, test_bit_of_lt-two-pow
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rattle_simd_lib.specs use
+    kleene_and_val, kleene_and_valid, lane_z, pack_mask8,
+    v_cmp_gt_post, v_kleene_and_post
+from Rattle.rattle_simd_compress.specs use
+    v_compress_mask_post, v_compress_post
+from Rattle.harness.specs use
+    filter_nullable_tile_post, filter_sel_mask
+from Rattle.harness.crate.needs use
+    filter_nullable_tile_i64-returns-goal,
+    filter_nullable_tile_i32-returns-goal
+
+ltb_cases : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+ltb_cases a b = grind
+
+pack_mask8_lt : (f : ℕ → Bool) → pack_mask8 f < 256
+pack_mask8_lt f = grind_qf
+
+pack_mask8_bit : (f : ℕ → Bool) (k : ℕ) → k < 8 → test_bit (pack_mask8 f) k ≡ f k
+pack_mask8_bit f zero _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc zero) _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc (suc zero)) _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc (suc (suc zero))) _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc (suc (suc (suc zero)))) _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc (suc (suc (suc (suc zero))))) _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc (suc (suc (suc (suc (suc zero)))))) _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = unfold test_bit in grind_qf
+pack_mask8_bit f (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) hk = absurd (omega hk)
+
+sel_mask_eq : (sel_mask : ℕ) (pred_col thresh : List ℤ) (pred_valid : ℕ)
+    → sel_mask < 256
+    → ((k : ℕ) → k < 8 → test_bit sel_mask k ≡ (ltb_ℤ (lane_z thresh k) (lane_z pred_col k) && test_bit pred_valid k))
+    → sel_mask ≡ filter_sel_mask pred_col thresh pred_valid
+sel_mask_eq sel_mask pred_col thresh pred_valid hlt hbit =
+    let f : ℕ → Bool = λ j. ltb_ℤ (lane_z thresh j) (lane_z pred_col j) && test_bit pred_valid j in
+    eq_of_test_bit-eq sel_mask (filter_sel_mask pred_col thresh pred_valid)
+      (λ k.
+        elim (ltb_cases k 8) [
+        | inl hk ↦ hbit k hk ∙ sym (pack_mask8_bit f k hk)
+        | inr hge ↦
+            test_bit_of_lt-two-pow 8 sel_mask k hlt hge
+            ∙ sym (test_bit_of_lt-two-pow 8 (filter_sel_mask pred_col thresh pred_valid) k (pack_mask8_lt f) hge)
+        ])
+
+pub filter_nullable_tile_i64-returns {𝓁} : filter_nullable_tile_i64-returns-goal {𝓁}
+unfolding v_cmp_gt_post v_kleene_and_post v_compress_post v_compress_mask_post filter_nullable_tile_post
+filter_nullable_tile_i64-returns = λ way.
+    let h_gt = way.v_cmp_gt_i64-gt_bits.ensures.value in
+    let h_and = way.v_kleene_and-cond_pair.ensures.value in
+    let h_comp = way.v_compress_i64-count.ensures.value in
+    let h_cmask = way.v_compress_mask-out_valid.ensures.value in
+    let h_sel : way.sel_mask.result ≡ filter_sel_mask way.args.pred_col.now way.args.thresh.now way.args.pred_valid =
+      sel_mask_eq way.sel_mask.result way.args.pred_col.now way.args.thresh.now way.args.pred_valid
+        way.sel_mask.range
+        (λ k hk.
+          rw (way.sel_mask.is, test_bit-bit_and _ _ k, h_and.2 k hk, h_and.3 k hk,
+              h_gt.1 k hk, test_bit-two-pow-sub-one 8 k)
+            (grind_qf only (hk))) in
+    (rw (← h_sel) h_comp.0,
+     h_comp.1,
+     rw (← h_sel) h_comp.2,
+     h_comp.3,
+     h_cmask.0,
+     rw (← h_sel, h_comp.0) h_cmask.1,
+     rw h_comp.0 h_cmask.2)
+
+pub filter_nullable_tile_i32-returns {𝓁} : filter_nullable_tile_i32-returns-goal {𝓁}
+unfolding v_cmp_gt_post v_kleene_and_post v_compress_post v_compress_mask_post filter_nullable_tile_post
+filter_nullable_tile_i32-returns = λ way.
+    let h_gt = way.v_cmp_gt_i32-gt_bits.ensures.value in
+    let h_and = way.v_kleene_and-cond_pair.ensures.value in
+    let h_comp = way.v_compress_i32-count.ensures.value in
+    let h_cmask = way.v_compress_mask-out_valid.ensures.value in
+    let h_sel : way.sel_mask.result ≡ filter_sel_mask way.args.pred_col.now way.args.thresh.now way.args.pred_valid =
+      sel_mask_eq way.sel_mask.result way.args.pred_col.now way.args.thresh.now way.args.pred_valid
+        way.sel_mask.range
+        (λ k hk.
+          rw (way.sel_mask.is, test_bit-bit_and _ _ k, h_and.2 k hk, h_and.3 k hk,
+              h_gt.1 k hk, test_bit-two-pow-sub-one 8 k)
+            (grind_qf only (hk))) in
+    (rw (← h_sel) h_comp.0,
+     h_comp.1,
+     rw (← h_sel) h_comp.2,
+     h_comp.3,
+     h_cmask.0,
+     rw (← h_sel, h_comp.0) h_cmask.1,
+     rw h_comp.0 h_cmask.2)

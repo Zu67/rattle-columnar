@@ -1,0 +1,16 @@
+#![never_panics]
+
+#[unconfined]
+fn main() {
+    let a: [i64; 4] = [50, 101, 200, 150];
+    let b: [i64; 4] = [10, 5, -100, 7];
+    let c: [i64; 4] = [0, 499, -10, 500];
+    let bv: [u8; 1] = [0x0F];
+    let mut out: [i64; 4] = [0; 4];
+    let cnt = col_lib::col_fused_filter_project_i64(&a, &b, &c, &bv, &mut out);
+    if cnt == 2 && out[0] == 308 && out[1] == 500 {
+        std::process::exit(0);
+    } else {
+        std::process::exit(1);
+    }
+}

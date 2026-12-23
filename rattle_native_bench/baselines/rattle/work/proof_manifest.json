@@ -1,0 +1,38 @@
+{
+  "proof_level": "level-3-memory-safety-and-termination",
+  "proof_level_note": "Rattle proofs establish memory-safety and termination (Level 3). They do not prove functional equivalence to the Track-1 oracle.",
+  "not_functional_equivalence": true,
+  "simd_scope": {
+    "W1_numerical": "simd",
+    "W2_filter": "partial_simd",
+    "W3_cond_arith": "partial_simd",
+    "W4_reduction": "scalar",
+    "W5_bitmanip": "scalar",
+    "W6_compressed": "scalar"
+  },
+  "binaries": {
+    "scalar": {
+      "label": "scalar",
+      "status": "PASS",
+      "proved": true,
+      "theorem_path": "rattle_native_bench/baselines/rattle/scalar/invariants.antt",
+      "binary_path": "rattle_native_bench/baselines/rattle/work/scalar/track1_rattle_scalar",
+      "binary_sha256": "cd542bc08c53214dee76e5bdcc375d03e949bcaf8df79549fcf035b6ae3a5991",
+      "proof_level": "level-3-memory-safety-and-termination",
+      "reason": null
+    },
+    "simd": {
+      "label": "simd",
+      "status": "PASS",
+      "proved": true,
+      "theorem_path": "rattle_native_bench/baselines/rattle/simd/invariants.antt",
+      "binary_path": "rattle_native_bench/baselines/rattle/work/simd/track1_rattle_simd",
+      "binary_sha256": "c36702deb7f63e761f1098725f5c82389d6e829aaaa00daf49eb27c508d6e3d8",
+      "proof_level": "level-3-memory-safety-and-termination",
+      "reason": null
+    }
+  },
+  "rattle_available": true,
+  "trust_audit": "PASS",
+  "rattle_bin": "$RATTLE_BIN"
+}

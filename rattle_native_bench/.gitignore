@@ -1,0 +1,10 @@
+baselines/c/build/
+baselines/cpp/build/
+baselines/rust/target/
+baselines/rattle/work/
+results/*.json
+results/*.md
+results/datasets_*/
+__pycache__/
+*.pyc
+*.o

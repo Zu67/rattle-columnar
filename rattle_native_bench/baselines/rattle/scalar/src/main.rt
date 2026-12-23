@@ -1,0 +1,454 @@
+//! Track 1 scalar Rattle worker: six columnar kernels, persistent stdin protocol.
+//!
+//! Proof level: **Level 3 — memory-safety and termination** via `rattle theorem`
+//! + `rattle verdict -O3` (zero axiom/admit/unsafe/--unproved). This is **not**
+//! a Level-5 functional-equivalence proof against the Track-1 oracle; bit-for-bit
+//! parity is checked empirically by the harness.
+//!
+//! SIMD scope: this crate is scalar (no SIMD instructions).
+//!
+//! Protocol (load once, kernel-only GO/ACK loop, dump after the timer):
+//!   header 64B: n, lo, hi, thresh, wl, page_rows, warmup, trials
+//!   then a|b|c|valid|packed|zlib; READY 0xA4; then `warmup+trials` × (GO 0x01 → kernel → ACK 0xA5);
+//!   DUMP 0x02 → stdout: u64 count | u64 extra | payload.
+#![never_panics]
+#![targets("x86_64-linux")]
+
+use std::io;
+
+const STDIN: u32 = 0;
+const STDOUT: u32 = 1;
+
+#[unconfined]
+fn read_exact_fd(fd: u32, buf: &mut [u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::read(fd, buf.split_at_mut(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn write_exact_fd(fd: u32, buf: &[u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::write(fd, buf.split_at(off).1) {
+            Ok(0) => return false,
+            Ok(put) => {
+                if put > total - off { return false; }
+                off = off + put;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_u64_le(b: &[u8], off: usize) -> u64
+    requires { off + 8 ≤ length b.now }
+{
+    u64::from_le_bytes([b[off], b[off+1], b[off+2], b[off+3], b[off+4], b[off+5], b[off+6], b[off+7]])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_i64_le(b: &[u8], off: usize) -> i64
+    requires { off + 8 ≤ length b.now }
+{
+    i64::from_le_bytes([b[off], b[off+1], b[off+2], b[off+3], b[off+4], b[off+5], b[off+6], b[off+7]])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_u64_le(b: &mut [u8], off: usize, v: u64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0]; b[off+1] = bytes[1]; b[off+2] = bytes[2]; b[off+3] = bytes[3];
+    b[off+4] = bytes[4]; b[off+5] = bytes[5]; b[off+6] = bytes[6]; b[off+7] = bytes[7];
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_i64_le(b: &mut [u8], off: usize, v: i64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0]; b[off+1] = bytes[1]; b[off+2] = bytes[2]; b[off+3] = bytes[3];
+    b[off+4] = bytes[4]; b[off+5] = bytes[5]; b[off+6] = bytes[6]; b[off+7] = bytes[7];
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn bit_valid(bitmap: &[u8], i: usize) -> bool
+    requires { (i / 8) < length bitmap.now }
+{
+    ((bitmap[i >> 3] >> (i % 8)) % 2) != 0
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn horner(a: i64, b: i64) -> i64 {
+    let x = a.cast_unsigned();
+    (((x.wrapping_mul(3).wrapping_add(5)).wrapping_mul(x).wrapping_add(7)).wrapping_mul(x).wrapping_add(b.cast_unsigned())).cast_signed()
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn proj3(a: i64, b: i64) -> i64 {
+    (a.cast_unsigned()).wrapping_mul(3).wrapping_add(b.cast_unsigned()).cast_signed()
+}
+
+#[total]
+#[never_panics]
+fn w1_horner(a: &[u8], b: &[u8], out: &mut [u8], n: usize) -> usize
+    requires {
+        (n * 8 ≤ length a.now) × (n * 8 ≤ length b.now) × (n * 8 ≤ length out.old)
+    }
+    ensures { (result ≡ n) × (length out.new ≡ length out.old) }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let off = i * 8;
+        let y = horner(read_i64_le(a, off), read_i64_le(b, off));
+        write_i64_le(out, off, y);
+        i = i + 1;
+    }
+    n
+}
+
+#[total]
+#[never_panics]
+fn w2_filter(a: &[u8], valid: &[u8], out: &mut [u8], n: usize, lo: i64, hi: i64) -> usize
+    requires {
+        (n * 8 ≤ length a.now) × (n * 8 ≤ length out.old) × (n ≤ length valid.now * 8)
+    }
+    ensures { (result ≤ n) × (length out.new ≡ length out.old) }
+{
+    let mut w: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = read_i64_le(a, i * 8);
+        if bit_valid(valid, i) && ai > lo && ai < hi {
+            write_i64_le(out, w * 8, ai);
+            w = w + 1;
+        }
+        i = i + 1;
+    }
+    w
+}
+
+#[total]
+#[never_panics]
+fn w3_cond(a: &[u8], b: &[u8], valid: &[u8], out: &mut [u8], n: usize, thresh: i64) -> usize
+    requires {
+        (n * 8 ≤ length a.now) × (n * 8 ≤ length b.now) × (n * 8 ≤ length out.old) × (n ≤ length valid.now * 8)
+    }
+    ensures { (result ≡ n) × (length out.new ≡ length out.old) }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let ai = read_i64_le(a, i * 8);
+        if bit_valid(valid, i) && ai > thresh {
+            write_i64_le(out, i * 8, proj3(ai, read_i64_le(b, i * 8)));
+        } else {
+            write_i64_le(out, i * 8, 0);
+        }
+        i = i + 1;
+    }
+    n
+}
+
+#[total]
+#[never_panics]
+fn w4_reduce(a: &[u8], valid: &[u8], out: &mut [u8], n: usize, thresh: i64) -> usize
+    requires {
+        (n * 8 ≤ length a.now) × (32 ≤ length out.old) × (n ≤ length valid.now * 8)
+    }
+    ensures { (result ≡ 4) × (length out.new ≡ length out.old) }
+{
+    let mut sum: u64 = 0;
+    let mut count: u64 = 0;
+    let mut mn: i64 = 9223372036854775807;
+    let mut mx: i64 = -9223372036854775808;
+    let mut i: usize = 0;
+    while i < n {
+        let ai = read_i64_le(a, i * 8);
+        if bit_valid(valid, i) && ai > thresh {
+            sum = sum.wrapping_add(ai.cast_unsigned());
+            count = count.wrapping_add(1);
+            if ai < mn { mn = ai; }
+            if ai > mx { mx = ai; }
+        }
+        i = i + 1;
+    }
+    if count == 0 {
+        mn = 9223372036854775807;
+        mx = -9223372036854775808;
+    }
+    write_i64_le(out, 0, sum.cast_signed());
+    write_i64_le(out, 8, mn);
+    write_i64_le(out, 16, mx);
+    write_i64_le(out, 24, count.cast_signed());
+    4
+}
+
+#[total]
+#[never_panics]
+fn unpack_u10_one(packed: &[u8], g: usize) -> (u32, u32, u32, u32)
+    requires { g * 5 + 5 ≤ length packed.now }
+{
+    let bi = g * 5;
+    let b0 = packed[bi] as u32;
+    let b1 = packed[bi + 1] as u32;
+    let b2 = packed[bi + 2] as u32;
+    let b3 = packed[bi + 3] as u32;
+    let b4 = packed[bi + 4] as u32;
+    (b0 | ((b1 & 0x03) << 8),
+     (b1 >> 2) | ((b2 & 0x0F) << 6),
+     (b2 >> 4) | ((b3 & 0x3F) << 4),
+     (b3 >> 6) | (b4 << 2))
+}
+
+#[total]
+#[never_panics]
+fn w5_bits(packed: &[u8], valid: &[u8], out: &mut [u8], n: usize) -> (usize, u64)
+    requires {
+        ((n / 4) * 5 ≤ length packed.now) × (n * 4 ≤ length out.old) × (n ≤ length valid.now * 8) × (n % 4 ≡ 0)
+    }
+    ensures { (result.0 ≤ n) × (length out.new ≡ length out.old) }
+{
+    let mut pop: u64 = 0;
+    let mut i: usize = 0;
+    while i < n {
+        if bit_valid(valid, i) { pop = pop.wrapping_add(1); }
+        i = i + 1;
+    }
+    let groups = n / 4;
+    let mut w: usize = 0;
+    let mut g: usize = 0;
+    while g < groups {
+        let t = unpack_u10_one(packed, g);
+        let base = g * 4;
+        if bit_valid(valid, base) {
+            let bytes = t.0.to_le_bytes();
+            out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+            w = w + 1;
+        }
+        if bit_valid(valid, base + 1) {
+            let bytes = t.1.to_le_bytes();
+            out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+            w = w + 1;
+        }
+        if bit_valid(valid, base + 2) {
+            let bytes = t.2.to_le_bytes();
+            out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+            w = w + 1;
+        }
+        if bit_valid(valid, base + 3) {
+            let bytes = t.3.to_le_bytes();
+            out[w * 4] = bytes[0]; out[w * 4 + 1] = bytes[1]; out[w * 4 + 2] = bytes[2]; out[w * 4 + 3] = bytes[3];
+            w = w + 1;
+        }
+        g = g + 1;
+    }
+    (w, pop)
+}
+
+#[total]
+#[never_panics]
+fn w6_page(page: &[u8], out: &mut [u8], page_rows: usize, thresh: i64, written: usize) -> usize
+    requires {
+        (page_rows * 24 + page_rows / 8 ≤ length page.now)
+        × (written + page_rows ≤ length out.old / 8)
+        × (page_rows % 8 ≡ 0)
+    }
+    ensures { (result ≥ written) × (result ≤ written + page_rows) × (length out.new ≡ length out.old) }
+{
+    let mut w = written;
+    let mut i: usize = 0;
+    let col = page_rows * 8;
+    while i < page_rows {
+        let ai = read_i64_le(page, i * 8);
+        if bit_valid(page.split_at(page_rows * 24).1, i) && ai > thresh {
+            let bi = read_i64_le(page, col + i * 8);
+            write_i64_le(out, w * 8, proj3(ai, bi));
+            w = w + 1;
+        }
+        i = i + 1;
+    }
+    w
+}
+
+fn ensure_cap(v: &mut Vec<u8>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0);
+    }
+    true
+}
+
+/// Persistent worker: load once, GO/ACK kernel loop, DUMP result after the timer.
+#[never_panics]
+#[unconfined]
+fn main() -> u8 {
+    let mut hdr = [0u8; 64];
+    if !read_exact_fd(STDIN, &mut hdr) { return 1; }
+    let n_u = read_u64_le(&hdr, 0);
+    let lo = read_i64_le(&hdr, 8);
+    let hi = read_i64_le(&hdr, 16);
+    let thresh = read_i64_le(&hdr, 24);
+    let wl = read_u64_le(&hdr, 32);
+    let page_rows_u = read_u64_le(&hdr, 40);
+    let warmup_u = read_u64_le(&hdr, 48);
+    let trials_u = read_u64_le(&hdr, 56);
+    if n_u > 16_000_000 { return 2; }
+    if warmup_u > 10_000 || trials_u > 10_000 { return 9; }
+    let n = n_u as usize;
+    let page_rows = page_rows_u as usize;
+    let rounds = (warmup_u as usize) + (trials_u as usize);
+    let col = n * 8;
+    let vlen = (n + 7) / 8;
+    let plen = (n / 4) * 5;
+    let mut a: Vec<u8> = Vec::new();
+    let mut b: Vec<u8> = Vec::new();
+    let mut c: Vec<u8> = Vec::new();
+    let mut v: Vec<u8> = Vec::new();
+    let mut pk: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> = Vec::new();
+    if wl == 5 && n % 4 != 0 { return 13; }
+    let out_need = if col < 32 { 32 } else { col };
+    if !ensure_cap(&mut a, col) || !ensure_cap(&mut b, col) || !ensure_cap(&mut c, col)
+        || !ensure_cap(&mut v, vlen) || !ensure_cap(&mut pk, plen) || !ensure_cap(&mut out, out_need) {
+        return 3;
+    }
+    if !read_exact_fd(STDIN, a.split_at_mut(col).0) { return 4; }
+    if !read_exact_fd(STDIN, b.split_at_mut(col).0) { return 4; }
+    if !read_exact_fd(STDIN, c.split_at_mut(col).0) { return 4; }
+    if !read_exact_fd(STDIN, v.split_at_mut(vlen).0) { return 4; }
+    if !read_exact_fd(STDIN, pk.split_at_mut(plen).0) { return 4; }
+    let mut zlenb = [0u8; 8];
+    if !read_exact_fd(STDIN, &mut zlenb) { return 4; }
+    let zlen = read_u64_le(&zlenb, 0) as usize;
+    let mut zbuf: Vec<u8> = Vec::new();
+    if zlen > 0 {
+        if zlen > 64_000_000 { return 5; }
+        if !ensure_cap(&mut zbuf, zlen) { return 3; }
+        if !read_exact_fd(STDIN, zbuf.split_at_mut(zlen).0) { return 4; }
+    }
+
+    // W6 page scratch is allocated once, outside the timed GO/ACK loop.
+    let mut scratch: Vec<u8> = Vec::new();
+    let mut pb: usize = 0;
+    if wl == 6 {
+        if page_rows == 0 || page_rows > 4096 || page_rows % 8 != 0 { return 6; }
+        pb = page_rows * 24 + page_rows / 8;
+        if !ensure_cap(&mut scratch, pb) { return 3; }
+    }
+
+    let ready = [0xA4u8];
+    if !write_exact_fd(STDOUT, &ready) { return 8; }
+
+    let mut count: usize = 0;
+    let mut extra: u64 = 0;
+    let mut payload_bytes: usize = 0;
+    let mut r: usize = 0;
+    while r < rounds {
+        let mut cmd = [0u8; 1];
+        if !read_exact_fd(STDIN, &mut cmd) { return 10; }
+        if cmd[0] != 1 { return 11; }
+        extra = 0;
+        if col > a.len() || col > b.len() || col > out.len() || vlen > v.len() || plen > pk.len() {
+            return 14;
+        }
+        if wl == 1 {
+            count = w1_horner(&a, &b, &mut out, n);
+            payload_bytes = count * 8;
+        } else if wl == 2 {
+            count = w2_filter(&a, &v, &mut out, n, lo, hi);
+            payload_bytes = count * 8;
+        } else if wl == 3 {
+            count = w3_cond(&a, &b, &v, &mut out, n, thresh);
+            payload_bytes = count * 8;
+        } else if wl == 4 {
+            if out.len() < 32 { return 14; }
+            count = w4_reduce(&a, &v, &mut out, n, thresh);
+            payload_bytes = 32;
+        } else if wl == 5 {
+            if n % 4 != 0 || n * 4 > out.len() { return 13; }
+            let bits = w5_bits(&pk, &v, &mut out, n);
+            count = bits.0;
+            extra = bits.1;
+            payload_bytes = count * 4;
+        } else if wl == 6 {
+            let n_pages = if page_rows == 0 { 0 } else { n / page_rows };
+            let mut pos: usize = 0;
+            let mut w: usize = 0;
+            let mut p: usize = 0;
+            while p < n_pages {
+                if pos > zlen { break; }
+                if zlen - pos < 4 { break; }
+                let clen = (zbuf[pos] as usize)
+                    + ((zbuf[pos + 1] as usize) << 8)
+                    + ((zbuf[pos + 2] as usize) << 16)
+                    + ((zbuf[pos + 3] as usize) << 24);
+                pos = pos + 4;
+                if clen > zlen - pos { break; }
+                let comp = zbuf.split_at(pos).1.split_at(clen).0;
+                pos = pos + clen;
+                match zip::decompress(comp, &mut scratch) {
+                    Ok(got) => {
+                        if got == pb && pb <= scratch.len() && page_rows != 0 && page_rows % 8 == 0
+                            && w <= out.len() / 8 && page_rows <= out.len() / 8 - w {
+                            w = w6_page(&scratch, &mut out, page_rows, thresh, w);
+                        }
+                    }
+                    Err(_) => { break; }
+                }
+                p = p + 1;
+            }
+            count = w;
+            payload_bytes = if count <= out.len() / 8 { count * 8 } else { out.len() };
+        } else {
+            return 7;
+        }
+        let ack = [0xA5u8];
+        if !write_exact_fd(STDOUT, &ack) { return 8; }
+        r = r + 1;
+    }
+
+    let mut dump = [0u8; 1];
+    if !read_exact_fd(STDIN, &mut dump) { return 10; }
+    if dump[0] != 2 { return 12; }
+
+    let mut meta = [0u8; 16];
+    write_u64_le(&mut meta, 0, count as u64);
+    write_u64_le(&mut meta, 8, extra);
+    if !write_exact_fd(STDOUT, &meta) { return 8; }
+    if payload_bytes > 0 && payload_bytes <= out.len() {
+        if !write_exact_fd(STDOUT, out.split_at(payload_bytes).0) { return 8; }
+    }
+    0
+}

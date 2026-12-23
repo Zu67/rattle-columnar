@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.arrow_kernel.crate.given use arrow_filter_project_i64-given, arrow_utf8_count_first_byte-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub arrow_filter_project_i64 {𝓁} : arrow_filter_project_i64-given {𝓁, _}
+arrow_filter_project_i64 = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.written ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub arrow_utf8_count_first_byte {𝓁} : arrow_utf8_count_first_byte-given {𝓁, _}
+arrow_utf8_count_first_byte = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.count ≤ now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}

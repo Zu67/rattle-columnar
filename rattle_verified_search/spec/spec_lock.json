@@ -1,0 +1,26 @@
+{
+  "algorithm": "sha256",
+  "files": {
+    "bench/oracle.py": "afcb596de19b80649618f1f0326a5c5d548cb350679d71ce10dea6763ae1387d",
+    "candidates/contracts.py": "3bd89fe5daafec5c0f8a33dce75fb8af3cf294be98c39a403bfdb218a7b372a0",
+    "filtered_affine/acceptance.json": "d99b50c4ec3dfb14b671368a49a5a8f90a1f5baf057eb4fb04d91f7200df948d",
+    "filtered_affine/c_harness.c": "72de4f42c33adcbccb000c83eca2303e6709c1cdc3fd09a4bee06afaee7c9e7b",
+    "filtered_affine/contract.txt": "152ecc501c7b46b5f94f5f058645d60d80f23f8745d9e6e6d19d516aaee9c592",
+    "filtered_affine/harness.rt": "a97ef5d7e3f82a8a25475505d6a562a91e6674043bbddf47c607db18728de628",
+    "filtered_affine/invariants.antt": "cc5956b8f72762e39f78e8775daa4d4d044d39d3d3f5f397179ec57a80c557a1",
+    "filtered_affine/spec.rt": "4a484434b3480d2d4a631578ee1354596d1d7bd630be903f34ec16e2de66ead7",
+    "filtered_affine/specs.antt": "2a5ad831c70d8d908859d5d7d2c93a754bc4059b83440e3c5fc3ba4a0446d17f",
+    "masked_reduction/acceptance.json": "8ca5232a776ab7fe843fc9ed4921f20bb6623f8a69e93f8107b954daa004dae9",
+    "masked_reduction/c_harness.c": "679f58ee5a70c06b660d120197bbde6417369cdd1fa8c8fec13362e8502be7f5",
+    "masked_reduction/contract.txt": "3132b6c99cb740df5282a8ad9d080dc4115deff5e1387f2c2d48819da96d27eb",
+    "masked_reduction/harness.rt": "bdce83f55d74116e98a1444234d0070f081c8d9272b97886e4af091140bb1258",
+    "masked_reduction/invariants.antt": "f82274384ee5646d445aec96c219f5b908eba1b174bdf36afdfe178c86ccc10a",
+    "masked_reduction/spec.rt": "e5a4ba5098e8ad8f19131a0064ff1be61dda14fc3ad9607c2d854a53f180390a",
+    "masked_reduction/specs.antt": "ea45ec41a5ee7f3ce4c2a4766cb7d37af00329f788f4b03eda29a6f7e0a8f112",
+    "metadata.py": "0cb89e7ffc084aeb7c3ca7a8b3c5832df59e7dea4267b4ee5e9d73dfd6e42a61",
+    "verifier/ast_check.py": "6b203a21b4aa938b99a3e5997e99583bc2941f1aef38d8860ea95adafdcd3a0a",
+    "verifier/gate.py": "efb62f72aa5c927ec27e713456fa2b7347f4ccf9fd2a5128adf5412f2470fed4",
+    "verifier/proofs.py": "32ac339964ec9b4200692506ebb77f60bfb6a4c951c77350d7727374c8479960"
+  },
+  "notes": "Immutable spec wall. Candidate generators must never rewrite these files. verify_spec_integrity() is required before theorem, verdict, and bench."
+}

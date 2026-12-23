@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.fused_encoded.crate.given use col_fused_encoded_query-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub col_fused_encoded_query {𝓁} : col_fused_encoded_query-given {𝓁, _}
+col_fused_encoded_query = record {
+  loop-r = λ now. (now.r ≤ now.n_runs) × (now.row ≤ now.args.n) × (now.written ≤ now.row) × (length now.out.old ≡ length now.args.out.old);
+  loop-r-measure = λ now. now.n_runs - now.r;
+  loop-i = λ now. (now.i ≤ now.end_row) × (now.written ≤ now.i) × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.end_row - now.i;
+}

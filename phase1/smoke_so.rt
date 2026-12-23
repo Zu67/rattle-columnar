@@ -1,0 +1,12 @@
+//! Minimal C-ABI shared library exported from Rattle.
+#![never_panics]
+
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn add_mul(a: i64, b: i64) -> i64
+    requires { (a ≥ℤ pos 0) × (a <ℤ pos 1000000) × (b ≥ℤ pos 0) × (b <ℤ pos 1000000) }
+    ensures { result ≡ a *ℤ pos 3 +ℤ b }
+{
+    a * 3 + b
+}

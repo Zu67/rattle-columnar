@@ -1,0 +1,31 @@
+[
+  {
+    "count": 218387,
+    "sum_i128": "-2257524982025264550999",
+    "sum_lo": 11424539041010297769,
+    "sum_hi": 18446744073709551493,
+    "min": -9223357448299419977,
+    "max": 9223340621724988488,
+    "digest": "7a5cfc7b5b840f50",
+    "idx_xor": "0000000000000000",
+    "rows_seen": 1000000,
+    "engine": "duckdb",
+    "available": true,
+    "category": "B",
+    "n_logical": 1000000,
+    "seconds": 4.324755274999916,
+    "logical_rows_per_sec": 231226.95653571276,
+    "note": "DuckDB scans Arrow chunks of generated columns; wrap64/digest matched in numpy (DuckDB i64 wrap is not the spec)",
+    "run_kind": "baseline_1M_python",
+    "baseline_name": "duckdb"
+  },
+  {
+    "engine": "pyspark",
+    "available": false,
+    "status": "PENDING_HOST_SPARK",
+    "host_command": "python3 rattle_trillion_row/baselines/spark_runner.py --n 1000000 --cat B --sel 1250",
+    "note": "pyspark is not installed on this VM; runner is wired for the host box.",
+    "run_kind": "baseline_1M_python",
+    "baseline_name": "pyspark"
+  }
+]

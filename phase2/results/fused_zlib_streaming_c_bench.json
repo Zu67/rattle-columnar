@@ -1,0 +1,168 @@
+{
+  "non_periodic_signed": true,
+  "rss_metric": "proc_status_VmHWM",
+  "scales": {
+    "1M": {
+      "rows": 1048576,
+      "n_pages": 512,
+      "comp_bytes": 7602488,
+      "uncomp_bytes": 25296896,
+      "matched_rows": 167553,
+      "selectivity_pct": 15.98,
+      "py_zlib_pyarrow": {
+        "min_ms": 94.74,
+        "p50_ms": 96.001,
+        "p95_ms": 101.036,
+        "stdev_ms": 2.117,
+        "runs": 7
+      },
+      "c_stream_zlib": {
+        "total": {
+          "min_ms": 76.923,
+          "p50_ms": 77.05,
+          "p95_ms": 80.034,
+          "stdev_ms": 1.135,
+          "runs": 7
+        },
+        "decomp": {
+          "min_ms": 70.817,
+          "p50_ms": 71.171,
+          "p95_ms": 72.362,
+          "stdev_ms": 0.584,
+          "runs": 7
+        },
+        "filter_project": {
+          "min_ms": 5.743,
+          "p50_ms": 5.779,
+          "p95_ms": 9.171,
+          "stdev_ms": 1.277,
+          "runs": 7
+        },
+        "peak_rss_kb": 10676,
+        "peak_rss_metric": "VmHWM"
+      },
+      "c_stream_libdeflate": {
+        "total": {
+          "min_ms": 32.396,
+          "p50_ms": 32.611,
+          "p95_ms": 36.875,
+          "stdev_ms": 1.6,
+          "runs": 7
+        },
+        "decomp": {
+          "min_ms": 26.608,
+          "p50_ms": 26.819,
+          "p95_ms": 30.988,
+          "stdev_ms": 1.563,
+          "runs": 7
+        },
+        "filter_project": {
+          "min_ms": 5.723,
+          "p50_ms": 5.765,
+          "p95_ms": 5.843,
+          "stdev_ms": 0.046,
+          "runs": 7
+        },
+        "peak_rss_kb": 10724,
+        "peak_rss_metric": "VmHWM"
+      },
+      "rattle_verdict_e2e": {
+        "min_ms": 23.686,
+        "p50_ms": 23.895,
+        "p95_ms": 24.007,
+        "stdev_ms": 0.124,
+        "runs": 7
+      },
+      "rattle_verdict_compute": {
+        "min_ms": 22.694,
+        "p50_ms": 22.755,
+        "p95_ms": 22.898,
+        "stdev_ms": 0.07,
+        "runs": 7
+      },
+      "rattle_worker_peak_rss_kb": 15924,
+      "rattle_worker_peak_rss_metric": "VmHWM"
+    },
+    "4M": {
+      "rows": 4194304,
+      "n_pages": 2048,
+      "comp_bytes": 30407156,
+      "uncomp_bytes": 101187584,
+      "matched_rows": 670682,
+      "selectivity_pct": 15.99,
+      "py_zlib_pyarrow": {
+        "min_ms": 355.767,
+        "p50_ms": 369.265,
+        "p95_ms": 399.436,
+        "stdev_ms": 15.393,
+        "runs": 7
+      },
+      "c_stream_zlib": {
+        "total": {
+          "min_ms": 313.176,
+          "p50_ms": 320.818,
+          "p95_ms": 352.695,
+          "stdev_ms": 13.506,
+          "runs": 7
+        },
+        "decomp": {
+          "min_ms": 285.339,
+          "p50_ms": 297.475,
+          "p95_ms": 327.102,
+          "stdev_ms": 13.443,
+          "runs": 7
+        },
+        "filter_project": {
+          "min_ms": 23.16,
+          "p50_ms": 23.261,
+          "p95_ms": 28.266,
+          "stdev_ms": 1.924,
+          "runs": 7
+        },
+        "peak_rss_kb": 37004,
+        "peak_rss_metric": "VmHWM"
+      },
+      "c_stream_libdeflate": {
+        "total": {
+          "min_ms": 129.728,
+          "p50_ms": 131.701,
+          "p95_ms": 136.806,
+          "stdev_ms": 2.409,
+          "runs": 7
+        },
+        "decomp": {
+          "min_ms": 106.276,
+          "p50_ms": 107.589,
+          "p95_ms": 113.71,
+          "stdev_ms": 2.737,
+          "runs": 7
+        },
+        "filter_project": {
+          "min_ms": 22.744,
+          "p50_ms": 22.916,
+          "p95_ms": 25.249,
+          "stdev_ms": 0.909,
+          "runs": 7
+        },
+        "peak_rss_kb": 36904,
+        "peak_rss_metric": "VmHWM"
+      },
+      "rattle_verdict_e2e": {
+        "min_ms": 98.8,
+        "p50_ms": 99.29,
+        "p95_ms": 114.446,
+        "stdev_ms": 6.265,
+        "runs": 7
+      },
+      "rattle_verdict_compute": {
+        "min_ms": 90.97,
+        "p50_ms": 94.87,
+        "p95_ms": 96.993,
+        "stdev_ms": 2.336,
+        "runs": 7
+      },
+      "rattle_worker_peak_rss_kb": 62764,
+      "rattle_worker_peak_rss_metric": "VmHWM"
+    }
+  }
+}

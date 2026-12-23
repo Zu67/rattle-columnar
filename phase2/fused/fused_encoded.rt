@@ -1,0 +1,106 @@
+//! Formally Verified Fused Columnar-Encoding Execution Kernel (Experiment 3A).
+//! Executes:
+//!   SELECT (a * 3 + b) AS result FROM data WHERE a > 100 AND b IS NOT NULL AND c < 500
+//! directly on:
+//!   - c: RLE-encoded (c_vals: &[i64], c_runs: &[u32]) — skips entire runs with c >= 500!
+//!   - a: 10-bit bit-packed Frame-of-Reference (a_packed: &[u8], a_base: i64) — on-demand unpack!
+//!   - b: Dictionary-encoded (b_codes: &[i32], b_dict: &[i64], b_valid: &[u8]) — late materialization!
+//! ZERO intermediate uncompressed column materialization.
+#![never_panics]
+
+/// Random-access unpack of 10-bit unsigned integer at index idx from 5-byte packed groups.
+#[inline]
+#[total]
+#[never_panics]
+pub fn get_u10(packed: &[u8], idx: usize) -> u32
+    requires { ((idx / 4) * 5 + 4) < length packed.now }
+    ensures { result < 1024 }
+{
+    let g = idx / 4;
+    let lane = idx % 4;
+    let bi = g * 5;
+    if lane == 0 {
+        let b0 = packed[bi] as u32;
+        let b1 = packed[bi + 1] as u32;
+        b0 + (b1 % 4) * 256
+    } else if lane == 1 {
+        let b1 = packed[bi + 1] as u32;
+        let b2 = packed[bi + 2] as u32;
+        (b1 / 4) + (b2 % 16) * 64
+    } else if lane == 2 {
+        let b2 = packed[bi + 2] as u32;
+        let b3 = packed[bi + 3] as u32;
+        (b2 / 16) + (b3 % 64) * 16
+    } else {
+        let b3 = packed[bi + 3] as u32;
+        let b4 = packed[bi + 4] as u32;
+        (b3 / 64) + b4 * 4
+    }
+}
+
+/// Fused RLE + 10-bit FOR + Dictionary decode + filter + project.
+/// Proven #[total], #[never_panics], memory-safe, and result <= n.
+#[unsafe(no_mangle)]
+#[total]
+#[never_panics]
+pub extern "C" fn col_fused_encoded_query(
+    c_vals: &[i64],
+    c_runs: &[u32],
+    a_packed: &[u8],
+    a_base: i64,
+    b_codes: &[i32],
+    b_dict: &[i64],
+    b_valid: &[u8],
+    out: &mut [i64],
+    n: usize,
+) -> usize
+    requires {
+        (length c_vals.now ≡ length c_runs.now)
+        × (n % 4 ≡ 0)
+        × ((n / 4) * 5 ≤ length a_packed.now)
+        × (n ≤ length b_codes.now)
+        × (n ≤ length b_valid.now * 8)
+        × (n ≤ length out.old)
+    }
+    ensures {
+        (result ≤ n)
+        × (length out.new ≡ length out.old)
+    }
+{
+    let n_runs = c_vals.len();
+    let dlen = b_dict.len();
+    let mut row: usize = 0;
+    let mut written: usize = 0;
+    let mut r: usize = 0;
+    while r < n_runs && row < n {
+        let cv = c_vals[r];
+        let rlen = c_runs[r] as usize;
+        let avail = n - row;
+        let step = if rlen < avail { rlen } else { avail };
+        if cv < 500 {
+            let end_row = row + step;
+            let mut i = row;
+            while i < end_row {
+                let valid = ((b_valid[i >> 3] >> (i & 7)) & 1) != 0;
+                if valid {
+                    let av = a_base.wrapping_add(get_u10(a_packed, i) as i64);
+                    if av > 100 {
+                        let code = b_codes[i];
+                        if code >= 0 {
+                            let cu = code as usize;
+                            if cu < dlen {
+                                let bv = b_dict[cu];
+                                out[written] = av.wrapping_mul(3).wrapping_add(bv);
+                                written = written + 1;
+                            }
+                        }
+                    }
+                }
+                i = i + 1;
+            }
+        }
+        row = row + step;
+        r = r + 1;
+    }
+    written
+}

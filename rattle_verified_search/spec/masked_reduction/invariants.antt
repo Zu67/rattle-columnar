@@ -1,0 +1,18 @@
+from Rattle.{{CRATE}}.specs use masked_dot_acc, masked_dot_ovf
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from Rattle.{{CRATE}}.crate.given use masked_dot_i64-given
+from std.Path use ◌≡◌
+
+-- Loop invariant: prefix reduction of a[0, i) matches the spec accumulator
+-- and sticky overflow flag.
+abbrev pub masked_dot_i64 {𝓁} : masked_dot_i64-given {𝓁, _}
+masked_dot_i64 = record {
+  loop-i = λ now.
+    (now.i ≤ now.n)
+    × (now.acc ≡ masked_dot_acc now.args.a.now now.args.b.now now.args.a_valid.now now.args.b_valid.now now.args.flags.now now.i)
+    × (now.ovf ≡ masked_dot_ovf now.args.a.now now.args.b.now now.args.a_valid.now now.args.b_valid.now now.args.flags.now now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}

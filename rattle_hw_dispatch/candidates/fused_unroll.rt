@@ -1,0 +1,115 @@
+//! Candidates `fpr_i64.fused_unroll2` / `fpr_i64.fused_unroll4`.
+//! Crate entries: `hw_dispatch::fused_unroll2` and `fused_unroll4`.
+#![never_panics]
+
+ghost { from native.List use length, take };
+ghost { from std.Path use ◌≡◌ };
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_matches(ai: i64, ci: i64, b_valid: &[u8], i: usize) -> bool
+    requires { (i / 8) < length b_valid.now }
+    ensures { result ≡ specs.row_matches_val ai ci b_valid.now i }
+{
+    if ai > 100 && ci < 500 {
+        let byte = b_valid[i >> 3];
+        ((byte >> (i % 8)) % 2) == 1
+    } else {
+        false
+    }
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn fused_row_project(ai: i64, bi: i64) -> i64
+    ensures { result ≡ specs.row_proj_val ai bi }
+{
+    ai.wrapping_mul(3).wrapping_add(bi)
+}
+
+#[total]
+#[never_panics]
+pub fn fused_unroll2(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let mut i: usize = 0;
+    let n2 = n / 2 * 2;
+    while i < n2 {
+        let ai0 = a[i];
+        if fused_row_matches(ai0, c[i], b_valid, i) {
+            let proj = fused_row_project(ai0, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        let i1 = i + 1;
+        let ai1 = a[i1];
+        if fused_row_matches(ai1, c[i1], b_valid, i1) {
+            let proj = fused_row_project(ai1, b[i1]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 2;
+    }
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}
+
+#[total]
+#[never_panics]
+pub fn fused_unroll4(a: &[i64], b: &[i64], c: &[i64], b_valid: &[u8], out: &mut [i64], n: usize) -> (usize, i64)
+    requires {
+        (n ≤ length a.now) × (n ≤ length b.now) × (n ≤ length c.now)
+        × (n ≤ length out.old) × (n ≤ length b_valid.now * 8)
+    }
+    ensures { specs.fused_fpr_post a.now b.now c.now b_valid.now n out.new result.0 result.1 }
+{
+    let mut written: usize = 0;
+    let mut acc: i64 = 0;
+    let mut i: usize = 0;
+    let n4 = n / 4 * 4;
+    while i < n4 {
+        let mut k: usize = 0;
+        while k < 4 {
+            let ik = i + k;
+            let ai = a[ik];
+            if fused_row_matches(ai, c[ik], b_valid, ik) {
+                let proj = fused_row_project(ai, b[ik]);
+                out[written] = proj;
+                written = written + 1;
+                acc = acc.wrapping_add(proj);
+            }
+            k = k + 1;
+        }
+        i = i + 4;
+    }
+    while i < n {
+        let ai = a[i];
+        if fused_row_matches(ai, c[i], b_valid, i) {
+            let proj = fused_row_project(ai, b[i]);
+            out[written] = proj;
+            written = written + 1;
+            acc = acc.wrapping_add(proj);
+        }
+        i = i + 1;
+    }
+    (written, acc)
+}

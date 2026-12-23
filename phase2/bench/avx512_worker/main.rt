@@ -1,0 +1,88 @@
+//! Smoke test for formally verified AVX-512 fused predicate tile (asm fn).
+#![never_panics]
+
+ghost { from Rattle.avx512_worker.specs use turn };
+ghost {
+  from RattleAssembly.Mnemonics use
+    add, byte, cmp, imm, inc, indexed, jb, k1, k2, kandq, kmovq, label, machine_code, mov, movzx,
+    r8, r9, r9b, r9d, rax, rcx, rdi, rdx, ret, rsi, vmovdqu64, vpbroadcastq, vpcmpltq, vzeroupper,
+    zmm0, zmm1, zmm20, zmm21
+};
+
+#[inline]
+#[total]
+#[never_panics]
+fn pred_byte_ref(a: &[i64; 2048], c: &[i64; 2048], b_valid: &[u8; 256], j: usize) -> u8
+    requires { j < 256 }
+    ensures { result ≡ specs.mask_byte a.now c.now b_valid.now j }
+{
+    let base = j * 8;
+    let bv = b_valid[j];
+    let mut m: u32 = 0;
+    let mut k: usize = 0;
+    let mut bit: u32 = 1;
+    while k < 8 {
+        if a[base + k] > 100 && c[base + k] < 500 && (((bv >> k) % 2) == 1) {
+            m = m + bit;
+        }
+        bit = bit * 2;
+        k = k + 1;
+    }
+    m as u8
+}
+
+#[total]
+#[never_panics]
+asm fn avx512_pred_tile(
+    out_mask: &mut [u8; 256],
+    a: &[i64; 2048],
+    c: &[i64; 2048],
+    b_valid: &[u8; 256],
+)
+    ensures { specs.IsPredTile a.now c.now b_valid.now out_mask.new }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            mov rax (imm 100),
+            vpbroadcastq zmm20 rax,
+            mov rax (imm 500),
+            vpbroadcastq zmm21 rax,
+            mov rax (imm 0),
+            mov r8 (imm 0),
+          label turn,
+            vmovdqu64 zmm0 (indexed rsi r8 8 0),
+            vmovdqu64 zmm1 (indexed rdx r8 8 0),
+            vpcmpltq k1 zmm20 zmm0,
+            vpcmpltq k2 zmm1 zmm21,
+            kandq k1 k1 k2,
+            movzx r9d (byte (indexed rcx rax 1 0)),
+            kmovq k2 r9,
+            kandq k1 k1 k2,
+            kmovq r9 k1,
+            mov (indexed rdi rax 1 0) r9b,
+            add r8 (imm 8),
+            inc rax,
+            cmp rax (imm 256),
+            jb turn,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    let mut j: usize = 0;
+    while j < 256 {
+        out_mask[j] = pred_byte_ref(a, c, b_valid, j);
+        j = j + 1;
+    }
+}
+
+#[never_panics]
+fn main() -> u8 {
+    let mut out_mask = [0u8; 256];
+    let mut a = [200i64; 2048];
+    let mut c = [-1i64; 2048];
+    a[1] = -5;
+    c[1] = 0;
+    let b_valid = [0xAAu8; 256];
+    avx512_pred_tile(&mut out_mask, &a, &c, &b_valid);
+    if out_mask[0] == 0xA8 && out_mask[255] == 0xAA { 0 } else { 1 }
+}

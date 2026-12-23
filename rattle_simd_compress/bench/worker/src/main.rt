@@ -1,0 +1,439 @@
+//! Milestone G2-B: Verified AVX-512 Batch Filter Worker using rattle_simd_lib + rattle_simd_compress.
+//!
+//! Zero RattleAssembly imports — proves full Level-5 functional equality of
+//! batch_filter_gt_i64 (v_cmp_gt_i64 + v_compress_i64) and
+//! batch_filter_gt_i32 (v_cmp_gt_i32 + v_compress_i32)
+//! purely from the public AnTT postconditions of rattle_simd_lib and rattle_simd_compress.
+//!
+//! Uses core::slice::chunk_at_mut::<_, 8> to write AVX-512 vpcompressq / vpcompressd
+//! output directly into out[written..written+8] (zero intermediate tile copy, zero inner loop).
+#![never_panics]
+
+use core::slice::chunk_at_mut;
+use std::io;
+use std::os::linux;
+
+ghost { from native.List use length, take };
+ghost { from std.Path use ◌≡◌ };
+ghost { from Rattle.rattle_simd_compress.specs use v_compress_post };
+
+const STDIN: u32 = 0;
+const STDOUT: u32 = 1;
+
+// ============================================================================
+// 1. VERIFIED AVX-512 BATCH FILTER KERNELS (Level-5 Functional Equality)
+// ============================================================================
+
+
+#[inline(always)]
+#[total]
+#[never_panics]
+fn compress_into_i64(out_tile: &mut [i64; 8], a_tile: &[i64; 8], mask: u8) -> usize
+    ensures {
+        (length out_tile.new ≡ 8)
+        × v_compress_post a_tile.now mask out_tile.new result
+    }
+{
+    let cnt = rattle_simd_compress::v_compress_i64(&mut *out_tile, a_tile, mask);
+    let _ = out_tile[0];
+    cnt
+}
+
+#[inline(always)]
+#[total]
+#[never_panics]
+fn compress_into_i32(out_tile: &mut [i32; 8], a_tile: &[i32; 8], mask: u8) -> usize
+    ensures {
+        (length out_tile.new ≡ 8)
+        × v_compress_post a_tile.now mask out_tile.new result
+    }
+{
+    let cnt = rattle_simd_compress::v_compress_i32(&mut *out_tile, a_tile, mask);
+    let _ = out_tile[0];
+    cnt
+}
+
+/// Verified batch Filter (a[i] > thresh) for i64 using rattle_simd_lib::v_cmp_gt_i64
+/// and rattle_simd_compress::v_compress_i64 (hardware AVX-512 vpcompressq).
+#[total]
+#[never_panics]
+pub fn batch_filter_gt_i64(a: &[i64], thresh: i64, out: &mut [i64], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n + 8 ≤ length out.old)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.filter_gt_expected a.now thresh n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.filter_gt_expected a.now thresh n)
+    }
+{
+    let thresh_tile: [i64; 8] = [thresh; 8];
+    let full_tiles = n / 8;
+    let mut written: usize = 0;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 8;
+        let (_, a_tail) = a.split_at(row_base);
+        let a_tile = match a_tail.first_chunk::<8>() { Some(ch) => ch, None => return written };
+        let mask = rattle_simd_lib::v_cmp_gt_i64(a_tile, &thresh_tile);
+        let out_tile = chunk_at_mut::<i64, 8>(out, written);
+        let cnt = compress_into_i64(out_tile, a_tile, mask);
+        written = written + cnt;
+        t = t + 1;
+    }
+    let mut i: usize = full_tiles * 8;
+    while i < n {
+        let ai = a[i];
+        if ai > thresh {
+            out[written] = ai;
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+/// Verified batch Filter (a[i] > thresh) for i32 using rattle_simd_lib::v_cmp_gt_i32
+/// and rattle_simd_compress::v_compress_i32 (hardware AVX-512 vpcompressd).
+#[total]
+#[never_panics]
+pub fn batch_filter_gt_i32(a: &[i32], thresh: i32, out: &mut [i32], n: usize) -> usize
+    requires {
+        (n ≤ length a.now)
+        × (n + 8 ≤ length out.old)
+    }
+    ensures {
+        (result ≤ n)
+        × (result ≡ length (specs.filter_gt_expected a.now thresh n))
+        × (length out.new ≡ length out.old)
+        × (take result out.new ≡ specs.filter_gt_expected a.now thresh n)
+    }
+{
+    let thresh_tile: [i32; 8] = [thresh; 8];
+    let full_tiles = n / 8;
+    let mut written: usize = 0;
+    let mut t: usize = 0;
+    while t < full_tiles {
+        let row_base = t * 8;
+        let (_, a_tail) = a.split_at(row_base);
+        let a_tile = match a_tail.first_chunk::<8>() { Some(ch) => ch, None => return written };
+        let mask = rattle_simd_lib::v_cmp_gt_i32(a_tile, &thresh_tile);
+        let out_tile = chunk_at_mut::<i32, 8>(out, written);
+        let cnt = compress_into_i32(out_tile, a_tile, mask);
+        written = written + cnt;
+        t = t + 1;
+    }
+    let mut i: usize = full_tiles * 8;
+    while i < n {
+        let ai = a[i];
+        if ai > thresh {
+            out[written] = ai;
+            written = written + 1;
+        }
+        i = i + 1;
+    }
+    written
+}
+
+// ============================================================================
+// 2. VERIFIED I/O & BUFFER HELPERS
+// ============================================================================
+
+#[unconfined]
+fn read_exact_fd(fd: u32, buf: &mut [u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::read(fd, buf.split_at_mut(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn write_exact_fd(fd: u32, buf: &[u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::write(fd, buf.split_at(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off { return false; }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn pread_all(fd: u32, buf: &mut [u8], base_off: u64) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let cur_off = match base_off.checked_add(off as u64) {
+            Some(v) => if v <= 1_073_741_824 { v as usize } else { return false },
+            None => return false,
+        };
+        let got = linux::pread64(fd, buf.split_at_mut(off).1, cur_off);
+        if got <= 0 { return false; }
+        let g = got as usize;
+        if g > total - off { return false; }
+        off = off + g;
+    }
+    true
+}
+
+#[unconfined]
+fn pwrite_all(fd: u32, buf: &[u8], base_off: u64) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let cur_off = match base_off.checked_add(off as u64) {
+            Some(v) => if v <= 1_073_741_824 { v as usize } else { return false },
+            None => return false,
+        };
+        let got = linux::pwrite64(fd, buf.split_at(off).1, cur_off);
+        if got <= 0 { return false; }
+        let g = got as usize;
+        if g > total - off { return false; }
+        off = off + g;
+    }
+    true
+}
+
+#[total]
+#[never_panics]
+fn bytes_to_i64(src: &[u8], dst: &mut [i64], n: usize)
+    requires { (n * 8 ≤ length src.now) × (n ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let o = i * 8;
+        dst[i] = i64::from_le_bytes([
+            src[o], src[o + 1], src[o + 2], src[o + 3],
+            src[o + 4], src[o + 5], src[o + 6], src[o + 7],
+        ]);
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn i64_to_bytes(src: &[i64], dst: &mut [u8], n: usize)
+    requires { (n ≤ length src.now) × (n * 8 ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let bs = src[i].to_le_bytes();
+        let o = i * 8;
+        dst[o] = bs[0]; dst[o + 1] = bs[1]; dst[o + 2] = bs[2]; dst[o + 3] = bs[3];
+        dst[o + 4] = bs[4]; dst[o + 5] = bs[5]; dst[o + 6] = bs[6]; dst[o + 7] = bs[7];
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn bytes_to_i32(src: &[u8], dst: &mut [i32], n: usize)
+    requires { (n * 4 ≤ length src.now) × (n ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let o = i * 4;
+        dst[i] = i32::from_le_bytes([src[o], src[o + 1], src[o + 2], src[o + 3]]);
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn i32_to_bytes(src: &[i32], dst: &mut [u8], n: usize)
+    requires { (n ≤ length src.now) × (n * 4 ≤ length dst.old) }
+    ensures { length dst.new ≡ length dst.old }
+{
+    let mut i: usize = 0;
+    while i < n {
+        let bs = src[i].to_le_bytes();
+        let o = i * 4;
+        dst[o] = bs[0]; dst[o + 1] = bs[1]; dst[o + 2] = bs[2]; dst[o + 3] = bs[3];
+        i = i + 1;
+    }
+}
+
+#[total]
+#[never_panics]
+fn ensure_u8(v: &mut Vec<u8>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0u8);
+    }
+    true
+}
+
+#[total]
+#[never_panics]
+fn ensure_i64(v: &mut Vec<i64>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0i64);
+    }
+    true
+}
+
+#[total]
+#[never_panics]
+fn ensure_i32(v: &mut Vec<i32>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() { return false; }
+        v.resize(need, 0i32);
+    }
+    true
+}
+
+// ============================================================================
+// 3. PERSISTENT WORKER MAIN (memfd_create IPC + cached compute-only ops)
+// ============================================================================
+
+/// Request protocol (24 bytes on stdin):
+///   op_fd: u64 = (fd << 32) | op
+///   n:     u64 = row count (<= 33,554,432)
+///   aux:   u64 = thresh bit-pattern (i64 for op 1, i32 in low 32 bits for op 2)
+/// Ops:
+///   1: Load i64 a[0..n] from memfd, run batch_filter_gt_i64, write out[0..w] to memfd, cache
+///  11: Cached compute-only batch_filter_gt_i64 (requires cached_mode == 1 && n == cached_n)
+///  21: Dump cached i64 out[0..last_w] to memfd for post-timing SHA-256 verification
+///   2: Load i32 a[0..n] from memfd, run batch_filter_gt_i32, write out[0..w] to memfd, cache
+///  12: Cached compute-only batch_filter_gt_i32 (requires cached_mode == 2 && n == cached_n)
+///  22: Dump cached i32 out[0..last_w] to memfd for post-timing SHA-256 verification
+#[unconfined]
+fn main() {
+    let mut raw_in: Vec<u8> = Vec::new();
+    let mut raw_out: Vec<u8> = Vec::new();
+    let mut a64: Vec<i64> = Vec::new();
+    let mut out64: Vec<i64> = Vec::new();
+    let mut a32: Vec<i32> = Vec::new();
+    let mut out32: Vec<i32> = Vec::new();
+
+    let mut cached_mode: u32 = 0;
+    let mut cached_n: usize = 0;
+    let mut cached_thresh64: i64 = 0;
+    let mut cached_thresh32: i32 = 0;
+    let mut last_w: usize = 0;
+    let mut hdr = [0u8; 24];
+
+    while read_exact_fd(STDIN, &mut hdr) {
+        let op_fd = u64::from_le_bytes([
+            hdr[0], hdr[1], hdr[2], hdr[3], hdr[4], hdr[5], hdr[6], hdr[7],
+        ]);
+        let n_u64 = u64::from_le_bytes([
+            hdr[8], hdr[9], hdr[10], hdr[11], hdr[12], hdr[13], hdr[14], hdr[15],
+        ]);
+        let aux_u64 = u64::from_le_bytes([
+            hdr[16], hdr[17], hdr[18], hdr[19], hdr[20], hdr[21], hdr[22], hdr[23],
+        ]);
+        let op = (op_fd & 0xFFFF_FFFF) as u32;
+        let fd = (op_fd >> 32) as u32;
+
+        if n_u64 > 33_554_432 {
+            let err_bytes = (0xFFFF_FFFF_FFFF_FFFFu64).to_le_bytes();
+            if !write_exact_fd(STDOUT, &err_bytes) { break; }
+            continue;
+        }
+        let n = n_u64 as usize;
+        let mut resp: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+
+        if op == 1 {
+            let col_bytes = n * 8;
+            if ensure_u8(&mut raw_in, col_bytes)
+                && ensure_u8(&mut raw_out, col_bytes)
+                && ensure_i64(&mut a64, n)
+                && ensure_i64(&mut out64, n + 8)
+            {
+                if pread_all(fd, raw_in.as_mut_slice().split_at_mut(col_bytes).0, 0) {
+                    bytes_to_i64(raw_in.as_slice(), a64.as_mut_slice(), n);
+                    let thresh = i64::from_le_bytes([hdr[16], hdr[17], hdr[18], hdr[19], hdr[20], hdr[21], hdr[22], hdr[23]]);
+                    let w = batch_filter_gt_i64(a64.as_slice(), thresh, out64.as_mut_slice(), n);
+                    cached_mode = 1;
+                    cached_n = n;
+                    cached_thresh64 = thresh;
+                    last_w = w;
+                    i64_to_bytes(out64.as_slice(), raw_out.as_mut_slice(), w);
+                    if w == 0 || pwrite_all(fd, raw_out.as_slice().split_at(w * 8).0, col_bytes as u64) {
+                        resp = w as u64;
+                    }
+                }
+            }
+        } else if op == 11 {
+            if cached_mode == 1 && n == cached_n && a64.len() >= n && out64.len() >= n + 8 {
+                let w = batch_filter_gt_i64(a64.as_slice(), cached_thresh64, out64.as_mut_slice(), n);
+                last_w = w;
+                resp = w as u64;
+            }
+        } else if op == 21 {
+            let col_bytes = n * 8;
+            if cached_mode == 1 && n == cached_n && last_w <= n && last_w <= out64.len() && ensure_u8(&mut raw_out, last_w * 8) {
+                i64_to_bytes(out64.as_slice(), raw_out.as_mut_slice(), last_w);
+                if last_w == 0 || pwrite_all(fd, raw_out.as_slice().split_at(last_w * 8).0, col_bytes as u64) {
+                    resp = last_w as u64;
+                }
+            }
+        } else if op == 2 {
+            let col_bytes = n * 4;
+            if ensure_u8(&mut raw_in, col_bytes)
+                && ensure_u8(&mut raw_out, col_bytes)
+                && ensure_i32(&mut a32, n)
+                && ensure_i32(&mut out32, n + 8)
+            {
+                if pread_all(fd, raw_in.as_mut_slice().split_at_mut(col_bytes).0, 0) {
+                    bytes_to_i32(raw_in.as_slice(), a32.as_mut_slice(), n);
+                    let thresh = i32::from_le_bytes([hdr[16], hdr[17], hdr[18], hdr[19]]);
+                    let w = batch_filter_gt_i32(a32.as_slice(), thresh, out32.as_mut_slice(), n);
+                    cached_mode = 2;
+                    cached_n = n;
+                    cached_thresh32 = thresh;
+                    last_w = w;
+                    i32_to_bytes(out32.as_slice(), raw_out.as_mut_slice(), w);
+                    if w == 0 || pwrite_all(fd, raw_out.as_slice().split_at(w * 4).0, col_bytes as u64) {
+                        resp = w as u64;
+                    }
+                }
+            }
+        } else if op == 12 {
+            if cached_mode == 2 && n == cached_n && a32.len() >= n && out32.len() >= n + 8 {
+                let w = batch_filter_gt_i32(a32.as_slice(), cached_thresh32, out32.as_mut_slice(), n);
+                last_w = w;
+                resp = w as u64;
+            }
+        } else if op == 22 {
+            let col_bytes = n * 4;
+            if cached_mode == 2 && n == cached_n && last_w <= n && last_w <= out32.len() && ensure_u8(&mut raw_out, last_w * 4) {
+                i32_to_bytes(out32.as_slice(), raw_out.as_mut_slice(), last_w);
+                if last_w == 0 || pwrite_all(fd, raw_out.as_slice().split_at(last_w * 4).0, col_bytes as u64) {
+                    resp = last_w as u64;
+                }
+            }
+        }
+
+        let resp_bytes = resp.to_le_bytes();
+        if !write_exact_fd(STDOUT, &resp_bytes) { break; }
+    }
+}

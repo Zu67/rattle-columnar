@@ -1,0 +1,278 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use pos, ℤ
+from native.Nat use le_of_suc-le-suc, not-suc-le-zero
+from native.Bits use test_bit, test_bit-bit_and
+from native.List use get_elem?, get_or, length, length-append, length-set, length-take, set, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.rattle_fused_sota_avx512.specs use
+    i64_le_at, page_bit_valid, page_bytes, page_expected, page_expected_prefix,
+    page_expected_range, page_row_matches, page_row_proj, stream_expected,
+    stream_expected_from, u32_le_at
+from Rattle.rattle_simd_lib.specs use
+    bit_at, lane_z, v_add_i64_wrapping_post, v_cmp_gt_post, v_cmp_lt_post,
+    v_mul_i64_wrapping_post
+from Rattle.rattle_simd_compress.specs use
+    filter_lanes, filter_lanes_from, popcount8_spec, prefix_n, prefix_n_from, v_compress_post
+from Rattle.rattle_fused_sota_avx512.crate.needs use
+    read_u32_le-returns-goal,
+    read_i64_le-returns-goal,
+    page_row_valid-returns-goal,
+    load_tile8_i64-returns-goal,
+    copy_comp_lanes-loop-k-init-goal,
+    copy_comp_lanes-loop-k-preserved-goal,
+    filter_project_tile8_avx512-returns-then-mask-eq0-goal,
+    filter_project_tile8_avx512-copy_comp_lanes-requires-goal,
+    filter_project_tile8_avx512-overflow_add-result-goal,
+    filter_project_tile8_avx512-returns-goal,
+    filter_project_page-loop-t-init-goal,
+    filter_project_page-loop-t-preserved-goal,
+    filter_project_page-loop-i-preserved-goal,
+    stream_decompress_and_query-loop-p-preserved-goal,
+    stream_decompress_and_query-returns-goal
+
+get_or_of_some {ℓ} : {A : Type ℓ} → (l : List A) → (i : ℕ) → (x d : A)
+    → get_elem? l i ≡ some x
+    → get_or l i d ≡ x
+get_or_of_some [] i x d h = grind only (h)
+get_or_of_some (a ∷ xs) zero x d h = grind only (h)
+get_or_of_some (a ∷ xs) (suc i) x d h = get_or_of_some xs i x d h
+
+append_nil {ℓ} : {A : Type ℓ} → (xs : List A) → xs ++ [] ≡ xs
+append_nil [] = refl
+append_nil (x ∷ xs) = ap (λ r. x ∷ r) (append_nil xs)
+
+append_assoc {ℓ} : {A : Type ℓ} → (xs ys zs : List A) → (xs ++ ys) ++ zs ≡ xs ++ (ys ++ zs)
+append_assoc [] ys zs = refl
+append_assoc (x ∷ xs) ys zs = ap (λ r. x ∷ r) (append_assoc xs ys zs)
+
+take_set_snoc {ℓ} : {A : Type ℓ} → (l : List A) → (w : ℕ) → (v : A)
+    → w < length l
+    → take (suc w) (set l w v) ≡ take w l ++ (v ∷ [])
+take_set_snoc [] w v h = absurd (not-suc-le-zero h)
+take_set_snoc (x ∷ xs) zero v h = refl
+take_set_snoc (x ∷ xs) (suc w) v h =
+    ap (λ r. x ∷ r) (take_set_snoc xs w v (le_of_suc-le-suc h))
+
+prefix_n_from_snoc : (xs : List ℤ) → (k first : ℕ)
+    → prefix_n_from xs (suc k) first ≡ prefix_n_from xs k first ++ (get_or xs (first + k) (pos 0) ∷ [])
+unfolding prefix_n_from
+prefix_n_from_snoc xs zero first = grind
+prefix_n_from_snoc xs (suc k) first =
+    let ih = prefix_n_from_snoc xs k (suc first) in
+    grind (ih)
+
+length_prefix_n_from : (xs : List ℤ) → (n first : ℕ) → length (prefix_n_from xs n first) ≡ n
+unfolding prefix_n_from
+length_prefix_n_from _ zero _ = refl
+length_prefix_n_from xs (suc n) first = ap suc (length_prefix_n_from xs n (suc first))
+
+length_prefix_n : (xs : List ℤ) → (n : ℕ) → length (prefix_n xs n) ≡ n
+length_prefix_n xs n = length_prefix_n_from xs n 0
+
+prefix_n_snoc : (xs : List ℤ) → (k : ℕ)
+    → prefix_n xs (suc k) ≡ prefix_n xs k ++ (get_or xs k (pos 0) ∷ [])
+prefix_n_snoc xs k = grind (prefix_n_from_snoc xs k 0)
+
+page_prefix_plus_range : (page : List ℕ) → (rows : ℕ) → (ta tc : ℤ) → (base count : ℕ)
+    → page_expected_prefix page rows ta tc (base + count)
+      ≡ page_expected_prefix page rows ta tc base ++ page_expected_range page rows ta tc base count
+unfolding page_expected_prefix page_expected_range
+page_prefix_plus_range page rows ta tc base zero = grind (append_nil)
+page_prefix_plus_range page rows ta tc base (suc count) =
+    let ih = page_prefix_plus_range page rows ta tc (suc base) count in
+    grind (ih, append_assoc)
+
+filter_lanes_eq_range :
+    (page : List ℕ) → (rows base : ℕ) → (ta tc : ℤ) → (proj : List ℤ) → (mask : ℕ)
+    → (count first : ℕ)
+    → ((k : ℕ) → first ≤ k → k < first + count → test_bit mask k ≡ page_row_matches page rows ta tc (base + k))
+    → ((k : ℕ) → first ≤ k → k < first + count → get_or proj k (pos 0) ≡ page_row_proj page rows (base + k))
+    → filter_lanes_from proj mask count first ≡ page_expected_range page rows ta tc (base + first) count
+unfolding filter_lanes_from page_expected_range
+filter_lanes_eq_range _ _ _ _ _ _ _ zero _ _ _ = refl
+filter_lanes_eq_range page rows base ta tc proj mask (suc count) first hm hp =
+    let hbit = hm first (grind) (grind) in
+    let hval = hp first (grind) (grind) in
+    let ih = filter_lanes_eq_range page rows base ta tc proj mask count (suc first)
+        (λ k h1 h2. hm k (grind (h1)) (grind (h2)))
+        (λ k h1 h2. hp k (grind (h1)) (grind (h2))) in
+    grind only (hbit, hval, ih)
+
+range_nil_of_false :
+    (page : List ℕ) → (rows base : ℕ) → (ta tc : ℤ) → (count first : ℕ)
+    → ((k : ℕ) → first ≤ k → k < first + count → page_row_matches page rows ta tc (base + k) ≡ false)
+    → page_expected_range page rows ta tc (base + first) count ≡ []
+unfolding page_expected_range
+range_nil_of_false _ _ _ _ _ zero _ _ = refl
+range_nil_of_false page rows base ta tc (suc count) first hf =
+    let h0 = hf first (grind) (grind) in
+    let ih = range_nil_of_false page rows base ta tc count (suc first)
+        (λ k h1 h2. hf k (grind (h1)) (grind (h2))) in
+    grind only (h0, ih)
+
+valid_bit_eq : (page : List ℕ) → (rows base v_byte k : ℕ)
+    → base % 8 ≡ 0 → k < 8 → get_elem? page (rows * 24 + base / 8) ≡ some v_byte
+    → test_bit v_byte k ≡ page_bit_valid page rows (base + k)
+unfolding test_bit
+valid_bit_eq page rows base v_byte k hmod hk helem =
+    let hget = get_or_of_some page (rows * 24 + base / 8) v_byte 0 helem in
+    grind (hmod, hk, hget)
+
+get_or_const8 : (x : ℤ) → (k : ℕ) → k < 8 → get_or (x ∷ x ∷ x ∷ x ∷ x ∷ x ∷ x ∷ x ∷ []) k (pos 0) ≡ x
+get_or_const8 x zero _ = refl
+get_or_const8 x (suc zero) _ = refl
+get_or_const8 x (suc (suc zero)) _ = refl
+get_or_const8 x (suc (suc (suc zero))) _ = refl
+get_or_const8 x (suc (suc (suc (suc zero)))) _ = refl
+get_or_const8 x (suc (suc (suc (suc (suc zero))))) _ = refl
+get_or_const8 x (suc (suc (suc (suc (suc (suc zero)))))) _ = refl
+get_or_const8 x (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = refl
+get_or_const8 x (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) hk = grind only (hk)
+
+pub read_u32_le-returns {𝓁} : read_u32_le-returns-goal {𝓁}
+read_u32_le-returns known = grind (with_elements, get_or_of_some)
+
+pub read_i64_le-returns {𝓁} : read_i64_le-returns-goal {𝓁}
+read_i64_le-returns known = grind (with_elements, get_or_of_some)
+
+pub page_row_valid-returns {𝓁} : page_row_valid-returns-goal {𝓁}
+page_row_valid-returns known = grind (with_elements, get_or_of_some)
+
+pub load_tile8_i64-returns {𝓁} : load_tile8_i64-returns-goal {𝓁}
+load_tile8_i64-returns known zero _ = grind only (known.read_i64_le.ensures.value)
+load_tile8_i64-returns known (suc zero) _ = grind only (known.read_i64_le-2.ensures.value)
+load_tile8_i64-returns known (suc (suc zero)) _ = grind only (known.read_i64_le-3.ensures.value)
+load_tile8_i64-returns known (suc (suc (suc zero))) _ = grind only (known.read_i64_le-4.ensures.value)
+load_tile8_i64-returns known (suc (suc (suc (suc zero)))) _ = grind only (known.read_i64_le-5.ensures.value)
+load_tile8_i64-returns known (suc (suc (suc (suc (suc zero))))) _ = grind only (known.read_i64_le-6.ensures.value)
+load_tile8_i64-returns known (suc (suc (suc (suc (suc (suc zero)))))) _ = grind only (known.read_i64_le-7.ensures.value)
+load_tile8_i64-returns known (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = grind only (known.read_i64_le-8.ensures.value)
+load_tile8_i64-returns known (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) hk = grind only (hk)
+
+pub copy_comp_lanes-loop-k-init {𝓁} : copy_comp_lanes-loop-k-init-goal {𝓁}
+unfolding prefix_n_from
+copy_comp_lanes-loop-k-init known = grind (append_nil)
+
+pub copy_comp_lanes-loop-k-preserved {𝓁} : copy_comp_lanes-loop-k-preserved-goal {𝓁}
+copy_comp_lanes-loop-k-preserved known =
+    let v_eq : get_or known.args.comp.now known.loop-k.k (pos 0) ≡ known.element-comp.value =
+      get_or_of_some known.args.comp.now known.loop-k.k known.element-comp.value (pos 0) known.element-comp.is in
+    let w_lt : known.args.written_start + known.loop-k.k < length known.loop-k.out =
+      grind only (known.loop-k.invariant, known.loop-k-test.is, known.requires) in
+    let take_step = take_set_snoc known.loop-k.out (known.args.written_start + known.loop-k.k) known.element-comp.value w_lt in
+    let pref_step = prefix_n_snoc known.args.comp.now known.loop-k.k in
+    grind (v_eq, take_step, pref_step, append_assoc, length-set)
+
+pub filter_project_tile8_avx512-copy_comp_lanes-requires {𝓁} : filter_project_tile8_avx512-copy_comp_lanes-requires-goal {𝓁}
+unfolding v_compress_post
+filter_project_tile8_avx512-copy_comp_lanes-requires known = grind
+
+pub filter_project_tile8_avx512-overflow_add-result {𝓁} : filter_project_tile8_avx512-overflow_add-result-goal {𝓁}
+unfolding v_compress_post
+filter_project_tile8_avx512-overflow_add-result known = grind
+
+pub filter_project_tile8_avx512-returns-then-mask-eq0 {𝓁} : filter_project_tile8_avx512-returns-then-mask-eq0-goal {𝓁}
+unfolding v_cmp_gt_post v_cmp_lt_post test_bit
+filter_project_tile8_avx512-returns-then-mask-eq0 known =
+    let hfalse : (k : ℕ) → 0 ≤ k → k < 0 + 8 → page_row_matches known.args.page.now known.args.rows known.args.thresh_a known.args.thresh_c (known.args.base + k) ≡ false =
+      λ k _ hk.
+        let ha = known.load_tile8_i64-a_tile.ensures.value k hk in
+        let hc = known.load_tile8_i64-c_tile.ensures.value k hk in
+        let hga = known.v_cmp_gt_i64-m_a.ensures.value.1 k hk in
+        let hlc = known.v_cmp_lt_i64-m_c.ensures.value.1 k hk in
+        let hta = get_or_const8 known.args.thresh_a k hk in
+        let htc = get_or_const8 known.args.thresh_c k hk in
+        let hv = valid_bit_eq known.args.page.now known.args.rows known.args.base known.element-page.value k (grind only (known.requires)) hk known.element-page.is in
+        let hm = test_bit-bit_and known.v_cmp_gt_i64-m_a.result known.v_cmp_lt_i64-m_c.result k in
+        let hm2 = test_bit-bit_and (bit_and known.v_cmp_gt_i64-m_a.result known.v_cmp_lt_i64-m_c.result) known.element-page.value k in
+        grind (ha, hc, hga, hlc, hta, htc, hv, hm, hm2, hk) in
+    let hnil = range_nil_of_false known.args.page.now known.args.rows known.args.base known.args.thresh_a known.args.thresh_c 8 0 hfalse in
+    grind (hnil, append_nil)
+
+pub filter_project_tile8_avx512-returns {𝓁} : filter_project_tile8_avx512-returns-goal {𝓁}
+unfolding v_cmp_gt_post v_cmp_lt_post v_mul_i64_wrapping_post v_add_i64_wrapping_post v_compress_post
+filter_project_tile8_avx512-returns known =
+    let hmask : (k : ℕ) → 0 ≤ k → k < 0 + 8 → test_bit known.mask.result k ≡ page_row_matches known.args.page.now known.args.rows known.args.thresh_a known.args.thresh_c (known.args.base + k) =
+      λ k _ hk.
+        let ha = known.load_tile8_i64-a_tile.ensures.value k hk in
+        let hc = known.load_tile8_i64-c_tile.ensures.value k hk in
+        let hga = known.v_cmp_gt_i64-m_a.ensures.value.1 k hk in
+        let hlc = known.v_cmp_lt_i64-m_c.ensures.value.1 k hk in
+        let hta = get_or_const8 known.args.thresh_a k hk in
+        let htc = get_or_const8 known.args.thresh_c k hk in
+        let hv = valid_bit_eq known.args.page.now known.args.rows known.args.base known.element-page.value k (grind only (known.requires)) hk known.element-page.is in
+        let hm = test_bit-bit_and known.v_cmp_gt_i64-m_a.result known.v_cmp_lt_i64-m_c.result k in
+        let hm2 = test_bit-bit_and (bit_and known.v_cmp_gt_i64-m_a.result known.v_cmp_lt_i64-m_c.result) known.element-page.value k in
+        grind only (ha, hc, hga, hlc, hta, htc, hv, hm, hm2, hk, known.requires, known.off_a.is, known.off_c.is, known.mask.is) in
+    let hproj : (k : ℕ) → 0 ≤ k → k < 0 + 8 → get_or known.borrow-v_add_i64_wrapping.new k (pos 0) ≡ page_row_proj known.args.page.now known.args.rows (known.args.base + k) =
+      λ k _ hk.
+        let ha = known.load_tile8_i64-a_tile.ensures.value k hk in
+        let hb = known.load_tile8_i64-b_tile.ensures.value k hk in
+        let h3 = get_or_const8 (pos 3) k hk in
+        let hmul = known.v_mul_i64_wrapping.ensures.value k hk in
+        let hadd = known.v_add_i64_wrapping.ensures.value k hk in
+        grind only (hk, ha, hb, h3, hmul, hadd, known.requires, known.off_a.is, known.off_b.is) in
+    let hfilt = filter_lanes_eq_range known.args.page.now known.args.rows known.args.base known.args.thresh_a known.args.thresh_c known.borrow-v_add_i64_wrapping.new known.mask.result 8 0 hmask hproj in
+    let hlen = ap length hfilt in
+    let hplen = length_prefix_n known.borrow-v_compress_i64.new known.v_compress_i64-cnt.result in
+    let hcnt : known.v_compress_i64-cnt.result ≡ length (page_expected_range known.args.page.now known.args.rows known.args.thresh_a known.args.thresh_c known.args.base 8) =
+      grind only (hfilt, hlen, hplen, known.v_compress_i64-cnt.ensures.value) in
+    let hpref : prefix_n known.borrow-v_compress_i64.new known.v_compress_i64-cnt.result ≡ page_expected_range known.args.page.now known.args.rows known.args.thresh_a known.args.thresh_c known.args.base 8 =
+      grind only (hfilt, known.v_compress_i64-cnt.ensures.value) in
+    grind (hcnt, hpref)
+
+pub filter_project_page-loop-t-init {𝓁} : filter_project_page-loop-t-init-goal {𝓁}
+unfolding page_expected_prefix
+filter_project_page-loop-t-init known = grind (append_nil)
+
+pub filter_project_page-loop-t-preserved {𝓁} : filter_project_page-loop-t-preserved-goal {𝓁}
+filter_project_page-loop-t-preserved known =
+    let split8 = page_prefix_plus_range known.args.page.now known.args.rows known.args.thresh_a known.args.thresh_c (known.loop-t.t * 8) 8 in
+    grind (split8, append_assoc, length-append)
+
+pub filter_project_page-loop-i-preserved {𝓁} : filter_project_page-loop-i-preserved-goal {𝓁}
+unfolding page_expected_prefix
+filter_project_page-loop-i-preserved known =
+    let next_i : known.i-2.result ≡ suc known.loop-i.i =
+      grind only (known.i-2.is) in
+    elim known.if-eval_row_matches.branch [
+      inl way ↦
+        let w_lt : known.loop-i.written < length known.loop-i.out =
+          grind only (known.loop-i.invariant, known.loop-i-test.is, known.requires) in
+        let take_step : take (suc known.loop-i.written) (set known.loop-i.out known.loop-i.written way.eval_row_proj-res.result)
+            ≡ take known.loop-i.written known.loop-i.out ++ (way.eval_row_proj-res.result ∷ []) =
+          take_set_snoc known.loop-i.out known.loop-i.written way.eval_row_proj-res.result w_lt in
+        grind only (
+          next_i, take_step, append_assoc, length-append, length-set,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.eval_row_matches.ensures.value,
+          way.if-eval_row_matches.is, way.eval_row_proj-res.ensures.value,
+          way.written.is, way.out-is, way.written-is
+        )
+    | inr way ↦
+        grind only (
+          next_i,
+          known.loop-i.invariant, known.loop-i-test.is,
+          known.eval_row_matches.ensures.value,
+          way.if-eval_row_matches.is, way.out-is, way.written-is
+        )
+    ]
+
+pub stream_decompress_and_query-loop-p-preserved {𝓁} : stream_decompress_and_query-loop-p-preserved-goal {𝓁}
+unfolding stream_expected_from
+stream_decompress_and_query-loop-p-preserved known =
+    grind (append_assoc, append_nil, length-append, length-take)
+
+pub stream_decompress_and_query-returns {𝓁} : stream_decompress_and_query-returns-goal {𝓁}
+unfolding stream_expected_from
+stream_decompress_and_query-returns known =
+    grind (append_nil, length-take)

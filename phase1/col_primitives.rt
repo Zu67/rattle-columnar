@@ -1,0 +1,53 @@
+//! Reusable formally verified columnar execution primitives (Crate 1).
+#![never_panics]
+
+ghost { from native.List use get_elem? };
+
+/// Arrow LSB-first null validity bitmap lookup with exact mathematical postcondition.
+#[inline]
+#[total]
+#[never_panics]
+pub fn is_valid_bit(bitmap: &[u8], idx: usize) -> bool
+    requires { (idx / 8) < length bitmap.now }
+    ensures {
+        elim (get_elem? bitmap.now (idx / 8)) [
+            Some byte ↦ elim result [
+                true  ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 1
+              | false ↦ (byte / (2 ^ (idx % 8))) % 2 ≡ 0
+            ]
+          | None ↦ ⊥
+        ]
+    }
+{
+    let byte = bitmap[idx >> 3];
+    ((byte >> (idx % 8)) % 2) != 0
+}
+
+/// Verified row predicate: (a > threshold_a) && (c < threshold_c) && valid.
+#[inline]
+#[total]
+#[never_panics]
+pub fn row_matches(a: i64, c: i64, valid: bool, threshold_a: i64, threshold_c: i64) -> bool
+    ensures {
+        elim result [
+            true ↦ (threshold_a <ℤ a) × (c <ℤ threshold_c) × (valid ≡ true)
+          | false ↦ ⊤
+        ]
+    }
+{
+    if !valid {
+        return false;
+    }
+    a > threshold_a && c < threshold_c
+}
+
+/// Verified linear projection: a * 3 + b (proven overflow-free on bounded inputs).
+#[inline]
+#[total]
+#[never_panics]
+pub fn project_3a_plus_b(a: i64, b: i64) -> i64
+    requires { (a ≥ℤ pos 0) × (a <ℤ pos 1000000) × (b ≥ℤ pos 0) × (b <ℤ pos 1000000) }
+    ensures { result ≡ a *ℤ pos 3 +ℤ b }
+{
+    a * 3 + b
+}

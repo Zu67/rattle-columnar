@@ -1,0 +1,301 @@
+//! 100% end-to-end formally verified persistent columnar execution worker.
+//! Compiles to a standalone static x86-64 Linux ELF binary via `rattle verdict -O3`
+//! (zero glibc, zero --unproved, zero foreign axioms).
+#![never_panics]
+
+use std::io;
+use std::os::linux;
+
+const STDIN: u32 = 0;
+const STDOUT: u32 = 1;
+
+#[unconfined]
+fn read_exact_fd(fd: u32, buf: &mut [u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::read(fd, buf.split_at_mut(off).1) {
+            Ok(0) => return false,
+            Ok(got) => {
+                if got > total - off {
+                    return false;
+                }
+                off = off + got;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn write_exact_fd(fd: u32, buf: &[u8]) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        match io::write(fd, buf.split_at(off).1) {
+            Ok(0) => return false,
+            Ok(put) => {
+                if put > total - off {
+                    return false;
+                }
+                off = off + put;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn pread_exact(fd: u32, buf: &mut [u8], file_off: usize) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let rc = linux::pread64(fd, buf.split_at_mut(off).1, file_off.wrapping_add(off));
+        if rc <= 0 {
+            return false;
+        }
+        let got = rc as usize;
+        if got > total - off {
+            return false;
+        }
+        off = off + got;
+    }
+    true
+}
+
+#[unconfined]
+fn pwrite_exact(fd: u32, buf: &[u8], file_off: usize) -> bool {
+    let mut off: usize = 0;
+    let total = buf.len();
+    while off < total {
+        let rc = linux::pwrite64(fd, buf.split_at(off).1, file_off.wrapping_add(off));
+        if rc <= 0 {
+            return false;
+        }
+        let put = rc as usize;
+        if put > total - off {
+            return false;
+        }
+        off = off + put;
+    }
+    true
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_u64_le(b: &[u8], off: usize) -> u64
+    requires { off + 8 ≤ length b.now }
+{
+    u64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3],
+        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_u64_le(b: &mut [u8], off: usize, v: u64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0];
+    b[off + 1] = bytes[1];
+    b[off + 2] = bytes[2];
+    b[off + 3] = bytes[3];
+    b[off + 4] = bytes[4];
+    b[off + 5] = bytes[5];
+    b[off + 6] = bytes[6];
+    b[off + 7] = bytes[7];
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn read_i64_le(b: &[u8], off: usize) -> i64
+    requires { off + 8 ≤ length b.now }
+{
+    i64::from_le_bytes([
+        b[off], b[off + 1], b[off + 2], b[off + 3],
+        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+    ])
+}
+
+#[inline]
+#[total]
+#[never_panics]
+fn write_i64_le(b: &mut [u8], off: usize, v: i64)
+    requires { off + 8 ≤ length b.old }
+    ensures { length b.new ≡ length b.old }
+{
+    let bytes = v.to_le_bytes();
+    b[off] = bytes[0];
+    b[off + 1] = bytes[1];
+    b[off + 2] = bytes[2];
+    b[off + 3] = bytes[3];
+    b[off + 4] = bytes[4];
+    b[off + 5] = bytes[5];
+    b[off + 6] = bytes[6];
+    b[off + 7] = bytes[7];
+}
+
+/// Verified fused filter + project over raw Arrow-layout byte buffers:
+///   SELECT (a * 3 + b) AS result FROM data WHERE a > 100 AND b IS NOT NULL AND c < 500
+#[total]
+#[never_panics]
+fn filter_project_bytes(
+    a_bytes: &[u8],
+    b_bytes: &[u8],
+    c_bytes: &[u8],
+    b_valid: &[u8],
+    out_bytes: &mut [u8],
+    n: usize,
+) -> usize
+    requires {
+        (n * 8 ≤ length a_bytes.now)
+        × (n * 8 ≤ length b_bytes.now)
+        × (n * 8 ≤ length c_bytes.now)
+        × (n * 8 ≤ length out_bytes.old)
+        × (n ≤ length b_valid.now * 8)
+    }
+    ensures {
+        (result ≤ n)
+        × (length out_bytes.new ≡ length out_bytes.old)
+    }
+{
+    let mut written: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let off = i * 8;
+        let ai = read_i64_le(a_bytes, off);
+        let ci = read_i64_le(c_bytes, off);
+        if ai > 100 && ci < 500 {
+            let valid = ((b_valid[i >> 3] >> (i & 7)) & 1) != 0;
+            if valid {
+                let bi = read_i64_le(b_bytes, off);
+                let res = ai.wrapping_mul(3).wrapping_add(bi);
+                write_i64_le(out_bytes, written * 8, res);
+                written = written + 1;
+            }
+        }
+        i = i + 1;
+    }
+    written
+}
+
+fn ensure_capacity(v: &mut Vec<u8>, need: usize) -> bool
+    ensures { elim result [ true ↦ need ≤ length v.new | false ↦ ⊤ ] }
+{
+    if v.len() < need {
+        if v.try_reserve(need - v.len()).is_err() {
+            return false;
+        }
+        v.resize(need, 0);
+    }
+    true
+}
+
+#[never_panics]
+#[unconfined]
+fn main() -> u8 {
+    let mut hdr = [0u8; 16];
+    let mut resp = [0u8; 8];
+    let mut a_buf: Vec<u8> = Vec::new();
+    let mut b_buf: Vec<u8> = Vec::new();
+    let mut c_buf: Vec<u8> = Vec::new();
+    let mut v_buf: Vec<u8> = Vec::new();
+    let mut out_buf: Vec<u8> = Vec::new();
+
+    loop {
+        if !read_exact_fd(STDIN, &mut hdr) {
+            return 0;
+        }
+        let op_raw = read_u64_le(&hdr, 0);
+        let op = op_raw & 0xFFFF_FFFF;
+        let shm_fd = (op_raw >> 32) as u32;
+        let n_u64 = read_u64_le(&hdr, 8);
+
+        if op == 9 {
+            return 0;
+        }
+        if op == 0 {
+            write_u64_le(&mut resp, 0, n_u64);
+            if !write_exact_fd(STDOUT, &resp) {
+                return 1;
+            }
+            continue;
+        }
+
+        if n_u64 > 100_000_000 {
+            return 2;
+        }
+        let n = n_u64 as usize;
+        let col_bytes = n * 8;
+        let valid_bytes = (n + 7) / 8;
+
+        if !ensure_capacity(&mut a_buf, col_bytes)
+            || !ensure_capacity(&mut b_buf, col_bytes)
+            || !ensure_capacity(&mut c_buf, col_bytes)
+            || !ensure_capacity(&mut v_buf, valid_bytes)
+            || !ensure_capacity(&mut out_buf, col_bytes)
+        {
+            return 10;
+        }
+
+        let a_sl = a_buf.as_mut_slice().split_at_mut(col_bytes).0;
+        let b_sl = b_buf.as_mut_slice().split_at_mut(col_bytes).0;
+        let c_sl = c_buf.as_mut_slice().split_at_mut(col_bytes).0;
+        let v_sl = v_buf.as_mut_slice().split_at_mut(valid_bytes).0;
+        let out_sl = out_buf.as_mut_slice().split_at_mut(col_bytes).0;
+
+        if op == 1 {
+            let off_a = 0;
+            let off_b = col_bytes;
+            let off_c = col_bytes * 2;
+            let off_v = col_bytes * 3;
+            let off_out = ((off_v + valid_bytes + 63) / 64) * 64;
+
+            if !pread_exact(shm_fd, a_sl, off_a)
+                || !pread_exact(shm_fd, b_sl, off_b)
+                || !pread_exact(shm_fd, c_sl, off_c)
+                || !pread_exact(shm_fd, v_sl, off_v)
+            {
+                return 3;
+            }
+            let written = filter_project_bytes(a_sl, b_sl, c_sl, v_sl, out_sl, n);
+            if written > 0 {
+                if !pwrite_exact(shm_fd, out_sl.split_at(written * 8).0, off_out) {
+                    return 4;
+                }
+            }
+            write_u64_le(&mut resp, 0, written as u64);
+            if !write_exact_fd(STDOUT, &resp) {
+                return 5;
+            }
+        } else if op == 2 {
+            if !read_exact_fd(STDIN, a_sl)
+                || !read_exact_fd(STDIN, b_sl)
+                || !read_exact_fd(STDIN, c_sl)
+                || !read_exact_fd(STDIN, v_sl)
+            {
+                return 6;
+            }
+            let written = filter_project_bytes(a_sl, b_sl, c_sl, v_sl, out_sl, n);
+            write_u64_le(&mut resp, 0, written as u64);
+            if !write_exact_fd(STDOUT, &resp) {
+                return 7;
+            }
+            if written > 0 {
+                if !write_exact_fd(STDOUT, out_sl.split_at(written * 8).0) {
+                    return 8;
+                }
+            }
+        } else {
+            return 9;
+        }
+    }
+}

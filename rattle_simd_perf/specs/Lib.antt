@@ -1,0 +1,75 @@
+-- Pure functional specifications for rattle_simd_perf (AVX-512 performance gap study).
+-- Zero axiom / admit / sorry / postulate / unsafe / trusted.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use pos, ℤ
+from RattleIntegers.Integer use ltb_ℤ
+from native.List use get_or, length, set, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+mod specs where
+
+abbrev pub turn : ℕ
+turn = 0
+
+abbrev pub done : ℕ
+done = 1
+
+abbrev pub lane_z : List ℤ → ℕ → ℤ
+lane_z xs i = get_or xs i (pos 0)
+
+unfoldable pub filter_gt_range : List ℤ → ℤ → ℕ → ℕ → List ℤ
+filter_gt_range _ _ zero _ = []
+filter_gt_range xs th (suc c) first =
+    let x = lane_z xs first in
+    cond (ltb_ℤ th x) (x ∷ filter_gt_range xs th c (suc first)) (filter_gt_range xs th c (suc first))
+
+abbrev pub filter_gt_expected : List ℤ → ℤ → ℕ → List ℤ
+filter_gt_expected xs th n = filter_gt_range xs th n 0
+
+unfoldable pub write_lanes : List ℤ → ℕ → (ℕ → ℤ) → ℕ → ℕ → List ℤ
+write_lanes cur _ _ zero _ = cur
+write_lanes cur base f (suc c) k =
+    write_lanes (set cur (base + k) (f k)) base f c (suc k)
+
+unfoldable pub run_tiles_state : (W : ℕ) → List ℤ → List ℤ → ℤ → ℕ → ℕ × List ℤ
+run_tiles_state _ out _ _ zero = (0, out)
+run_tiles_state W out a th (suc t) =
+    let prev = run_tiles_state W out a th t in
+    let w = prev.0 in
+    let cur = prev.1 in
+    let fl = filter_gt_range a th W (t * W) in
+    let next_out = write_lanes cur w (λ k. get_or fl k (pos 0)) W 0 in
+    (w + length fl, next_out)
+
+unfoldable pub tile_step_pre : (W : ℕ) → List ℤ → ℕ → List ℤ → ℕ → ℤ → ℕ → ℕ → Type 0
+tile_step_pre W cur base a row_base th i c =
+    let fl = filter_gt_range a th i row_base in
+    (c ≡ length fl)
+    × ((k : ℕ) → k < c → lane_z cur (base + k) ≡ get_or fl k (pos 0))
+
+unfoldable pub tile_step_frame : (W : ℕ) → List ℤ → ℕ → List ℤ → Type 0
+tile_step_frame W out_old base out_new =
+    (j : ℕ) → ((j < base) ⊎ (base + W ≤ j)) → lane_z out_new j ≡ lane_z out_old j
+
+unfoldable pub zero_lane_post : List ℤ → ℕ → ℕ → ℕ → List ℤ → Type 0
+zero_lane_post out_old base c k out_new =
+    (j : ℕ) → j < length out_old →
+        lane_z out_new j ≡ cond (native.Bool.eqb j (base + k)) (cond (native.Bool.ltb k c) (lane_z out_old j) (pos 0)) (lane_z out_old j)
+
+unfoldable pub apply_tile_post : (W : ℕ) → List ℤ → ℕ → List ℤ → ℕ → ℤ → List ℤ → ℕ → Type 0
+apply_tile_post W out_old w a row_base th out_new res =
+    let fl = filter_gt_range a th W row_base in
+    (res ≡ w + length fl)
+    × (out_new ≡ write_lanes out_old w (λ k. get_or fl k (pos 0)) W 0)
+
+unfoldable pub v_filter_tiles_post : (W : ℕ) → List ℤ → List ℤ → ℤ → ℕ → List ℤ → ℕ → Type 0
+v_filter_tiles_post W out_old a th T out_new res =
+    (res ≡ (run_tiles_state W out_old a th T).0)
+    × (out_new ≡ (run_tiles_state W out_old a th T).1)
+    × (res ≤ T * W)
+    × (res ≡ length (filter_gt_expected a th (T * W)))
+    × (length out_new ≡ length out_old)
+    × (take res out_new ≡ filter_gt_expected a th (T * W))

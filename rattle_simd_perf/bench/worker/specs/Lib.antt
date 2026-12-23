@@ -1,0 +1,18 @@
+-- Level-5 functional equality specification for perf_worker.
+-- Zero RattleAssembly imports.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleIntegers.Integer use ltb_ℤ, pos, ℤ
+from native.List use get_or
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub at_z : List ℤ → ℕ → ℤ
+at_z xs i = get_or xs i (pos 0)
+
+abbrev pub filter_gt_expected : List ℤ → ℤ → ℕ → List ℤ
+filter_gt_expected a thresh zero = []
+filter_gt_expected a thresh (suc k) =
+    cond (ltb_ℤ thresh (at_z a k))
+      (filter_gt_expected a thresh k ++ (at_z a k ∷ []))
+      (filter_gt_expected a thresh k)

@@ -1,0 +1,49 @@
+//! Caller crate composing verified primitives from `col_primitives` (Crate 2).
+#![never_panics]
+
+use col_primitives::{is_valid_bit, row_matches, project_3a_plus_b};
+
+/// Composed kernel: calls all 3 primitives from `col_primitives`.
+/// Its own contract formally composes `col_primitives`'s exported `ensures` clauses:
+/// because `row_matches` ensures (100 < a) and `project_3a_plus_b` ensures (v == 3*a + b)
+/// with b >= 0, AnTT proves that `Some(v)` implies both `v > 300` and `v == 3*a + b`!
+#[total]
+#[never_panics]
+fn eval_row_if_matched(
+    a: i64,
+    b: i64,
+    c: i64,
+    b_valid: &[u8],
+    idx: usize,
+) -> Option<i64>
+    requires {
+        ((idx / 8) < length b_valid.now)
+        × (a ≥ℤ pos 0) × (a <ℤ pos 1000000)
+        × (b ≥ℤ pos 0) × (b <ℤ pos 1000000)
+    }
+    ensures {
+        elim result [
+            Some v ↦ (pos 300 <ℤ v) × (v ≡ a *ℤ pos 3 +ℤ b)
+          | None ↦ ⊤
+        ]
+    }
+{
+    let valid = is_valid_bit(b_valid, idx);
+    if row_matches(a, c, valid, 100, 500) {
+        Some(project_3a_plus_b(a, b))
+    } else {
+        None
+    }
+}
+
+#[never_panics]
+fn main() -> u8 {
+    let bitmap = [0b0000_0101u8]; // bits 0 and 2 are valid
+    let r0 = eval_row_if_matched(150, 20, 200, &bitmap, 0); // Some(470)
+    let r1 = eval_row_if_matched(150, 20, 200, &bitmap, 1); // None (null)
+    let r2 = eval_row_if_matched(50, 20, 200, &bitmap, 2);  // None (a <= 100)
+    match (r0, r1, r2) {
+        (Some(470), None, None) => 0,
+        _ => 1,
+    }
+}

@@ -1,0 +1,64 @@
+{
+  "128K_L3": {
+    "n": 131072,
+    "selected": 21120,
+    "encoded_input_mb": 0.76,
+    "uncompressed_cols_mb": 3.16,
+    "compression_ratio": 4.18,
+    "unfused_decode_then_pyarrow": {
+      "min_us": 813.07,
+      "p50_us": 832.82,
+      "p95_us": 1380.41,
+      "inter_mb": 3.69
+    },
+    "unfused_decode_then_rattle_fused": {
+      "min_us": 328.24,
+      "p50_us": 332.3,
+      "p95_us": 371.16,
+      "inter_mb": 3.69
+    },
+    "fused_on_encoded_c_o3": {
+      "min_us": 64.34,
+      "p50_us": 64.77,
+      "p95_us": 75.74,
+      "inter_mb": 0.0
+    },
+    "fused_on_encoded_rattle_so": {
+      "min_us": 62.51,
+      "p50_us": 62.79,
+      "p95_us": 64.34,
+      "inter_mb": 0.0
+    }
+  },
+  "8M_DRAM": {
+    "n": 8388608,
+    "selected": 1351680,
+    "encoded_input_mb": 48.24,
+    "uncompressed_cols_mb": 202.38,
+    "compression_ratio": 4.2,
+    "unfused_decode_then_pyarrow": {
+      "min_us": 81882.46,
+      "p50_us": 84368.24,
+      "p95_us": 96261.41,
+      "inter_mb": 235.93
+    },
+    "unfused_decode_then_rattle_fused": {
+      "min_us": 55644.72,
+      "p50_us": 55982.36,
+      "p95_us": 58506.55,
+      "inter_mb": 235.93
+    },
+    "fused_on_encoded_c_o3": {
+      "min_us": 4369.5,
+      "p50_us": 4392.14,
+      "p95_us": 4621.33,
+      "inter_mb": 0.0
+    },
+    "fused_on_encoded_rattle_so": {
+      "min_us": 4202.86,
+      "p50_us": 4206.26,
+      "p95_us": 4343.7,
+      "inter_mb": 0.0
+    }
+  }
+}
