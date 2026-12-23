@@ -15,8 +15,8 @@
       "label": "scalar",
       "status": "PASS",
       "proved": true,
-      "theorem_path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/rattle/scalar/invariants.antt",
-      "binary_path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/rattle/work/scalar/track1_rattle_scalar",
+      "theorem_path": "rattle_native_bench/baselines/rattle/scalar/invariants.antt",
+      "binary_path": "rattle_native_bench/baselines/rattle/work/scalar/track1_rattle_scalar",
       "binary_sha256": "cd542bc08c53214dee76e5bdcc375d03e949bcaf8df79549fcf035b6ae3a5991",
       "proof_level": "level-3-memory-safety-and-termination",
       "reason": null
@@ -25,8 +25,8 @@
       "label": "simd",
       "status": "PASS",
       "proved": true,
-      "theorem_path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/rattle/simd/invariants.antt",
-      "binary_path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/rattle/work/simd/track1_rattle_simd",
+      "theorem_path": "rattle_native_bench/baselines/rattle/simd/invariants.antt",
+      "binary_path": "rattle_native_bench/baselines/rattle/work/simd/track1_rattle_simd",
       "binary_sha256": "c36702deb7f63e761f1098725f5c82389d6e829aaaa00daf49eb27c508d6e3d8",
       "proof_level": "level-3-memory-safety-and-termination",
       "reason": null
@@ -34,5 +34,5 @@
   },
   "rattle_available": true,
   "trust_audit": "PASS",
-  "rattle_bin": "/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle"
+  "rattle_bin": "$RATTLE_BIN"
 }

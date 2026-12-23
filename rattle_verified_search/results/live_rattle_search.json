@@ -1117,7 +1117,7 @@
         "verification_scope": "rattle_source",
         "rattle_verified": false,
         "simulated": false,
-        "reason": "rattle theorem failed (1, 7.57s): error: record `Rattle.filtered_affine_v1__neg_off_by_one.crate.given.filtered_affine_project_i64-loop-i-measure` has no field `n`\n  --> /workspace/t4-track4-diag/live-final/work/filtered_affine_v1/neg_off_by_one/rattle/Invariants.antt:20:30\n   |\n20 |   loop-i-measure = \u03bb now. now.n - now.i;\n   |                              ^^\n      the fields that can be named here are `args`, `a`, `b`, `c`, `b_valid`, `out`, `out_valid`, `written`, `i`, `lim`\n\nfound 1 error\n"
+        "reason": "rattle theorem failed (1, 7.57s): error: record `Rattle.filtered_affine_v1__neg_off_by_one.crate.given.filtered_affine_project_i64-loop-i-measure` has no field `n`\n  --> work/filtered_affine_v1/neg_off_by_one/rattle/Invariants.antt:20:30\n   |\n20 |   loop-i-measure = \u03bb now. now.n - now.i;\n   |                              ^^\n      the fields that can be named here are `args`, `a`, `b`, `c`, `b_valid`, `out`, `out_valid`, `written`, `i`, `lim`\n\nfound 1 error\n"
       },
       {
         "candidate_id": "neg_broken_null_or_overflow",
@@ -2294,7 +2294,7 @@
         "verification_scope": "rattle_source",
         "rattle_verified": false,
         "simulated": false,
-        "reason": "rattle theorem failed (1, 2.75s): error: record `Rattle.masked_reduction_v1__neg_off_by_one.crate.given.masked_dot_i64-loop-i-measure` has no field `n`\n  --> /workspace/t4-track4-diag/live-final/work/masked_reduction_v1/neg_off_by_one/rattle/Invariants.antt:17:30\n   |\n17 |   loop-i-measure = \u03bb now. now.n - now.i;\n   |                              ^^\n      the fields that can be named here are `args`, `a`, `b`, `a_valid`, `b_valid`, `flags`, `acc`, `ovf`, `i`, `lim`\n\nfound 1 error\n"
+        "reason": "rattle theorem failed (1, 2.75s): error: record `Rattle.masked_reduction_v1__neg_off_by_one.crate.given.masked_dot_i64-loop-i-measure` has no field `n`\n  --> work/masked_reduction_v1/neg_off_by_one/rattle/Invariants.antt:17:30\n   |\n17 |   loop-i-measure = \u03bb now. now.n - now.i;\n   |                              ^^\n      the fields that can be named here are `args`, `a`, `b`, `a_valid`, `b_valid`, `flags`, `acc`, `ovf`, `i`, `lim`\n\nfound 1 error\n"
       },
       {
         "candidate_id": "neg_broken_null_or_overflow",

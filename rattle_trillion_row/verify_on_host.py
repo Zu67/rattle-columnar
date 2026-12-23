@@ -41,9 +41,9 @@ def find_rattle() -> Path | None:
         cand = Path(rr) / "build" / "rattle"
         if cand.exists():
             return cand
-    default = Path("/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle")
-    if default.exists():
-        return default
+    home = Path.home() / "rattle" / "build" / "rattle"
+    if home.exists():
+        return home
     return None
 
 

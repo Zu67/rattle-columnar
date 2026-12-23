@@ -7,8 +7,8 @@ Usage:
     python3 rattle_hw_dispatch/verify_hw_dispatch.py --rattle-only
 
 Never fabricates rattle theorem/verdict output. If `rattle` is not on PATH
-and RATTLE_BIN / the phase2 default prebuilt path is missing, Rattle status
-is recorded as pending_host_rattle with the exact command to run on the host box.
+and RATTLE_BIN / RATTLE_ROOT are unset, Rattle status is recorded as
+pending_host_rattle with the exact command to run on a host with the toolchain.
 """
 from __future__ import annotations
 
@@ -73,9 +73,14 @@ def find_rattle() -> Path | None:
     which = shutil.which("rattle")
     if which:
         return Path(which)
-    default = Path("/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle")
-    if default.exists():
-        return default
+    rr = os.environ.get("RATTLE_ROOT")
+    if rr:
+        cand = Path(rr) / "build" / "rattle"
+        if cand.exists():
+            return cand
+    home = Path.home() / "rattle" / "build" / "rattle"
+    if home.exists():
+        return home
     return None
 
 
@@ -176,7 +181,7 @@ def run_rattle(work: Path) -> dict:
     if rattle is None:
         return {
             "status": "pending_host_rattle",
-            "reason": "rattle binary not found on this VM (PATH, RATTLE_BIN, or /workspace/rattle-eval/...)",
+            "reason": "rattle binary not found (PATH, RATTLE_BIN, or RATTLE_ROOT)",
             "host_box_commands": [
                 "python3 rattle_hw_dispatch/verify_hw_dispatch.py --rattle-only",
                 "rattle theorem  # invoked via phase2/rattle_driver.py verify_library",

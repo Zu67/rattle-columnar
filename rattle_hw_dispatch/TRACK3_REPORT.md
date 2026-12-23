@@ -4,7 +4,7 @@
 **Branch:** `feat/track3-hw-dispatch` (strictly additive under `rattle_hw_dispatch/`)  
 **Date of this VM run:** 2026-12-21  
 
-Sections 1–8 record the initial CloudAgent VM build and baseline run (where `rattle` was absent), updated to match the final committed artifacts; **§9 records the authoritative live host-box `rattle` verification** (`verified`, `harness_exit = 0`).
+Sections 1–8 record the initial CI/dev VM build and baseline run (where `rattle` was absent), updated to match the final committed artifacts; **§9 records the authoritative live host-box `rattle` verification** (`verified`, `harness_exit = 0`).
 
 ---
 
@@ -40,7 +40,7 @@ Wrapping i64 arithmetic matches phase2/phase3 `wrapping_mul` / `wrapping_add`.
 
 TCB (not in the proof): Python dispatcher, `cpuid_probe.c` (CPUID+XGETBV), C baselines, OS/kernel/compiler/libc/CPU, and the host `rattle` binary when status is `verified`.
 
-### ISA gating (ReviewBot P1)
+### ISA gating (P1)
 
 C kernels are compiled as **separate translation units** with file-level flags (`-mavx2 -mno-avx512*` for AVX2; `-mavx512f -mno-avx512vl/bw/dq` for `avx512f`). `objdump -d` of `hw_avx2` and scalar symbols must show **zero EVEX / zmm / k-masks** under both gcc and clang. Rattle `x86-64-v3` tiles use VEX `vmovdqu` and `vpandq` (this Rattle release lacks `vpand`; `vpandq` assembles to plain VEX `vandps %ymm`, verified 0 EVEX in the verdict binary). The C `hw_avx512f` baseline uses `kmovw`/`kandw` (AVX-512F), while the Rattle AVX-512 tile uses `kmovq`/`kandq` (this Rattle release lacks `kmovw`/`kandw`), so `fpr_i64.avx512f` requires `avx512f` + `avx512bw` (see §9).
 
@@ -61,7 +61,7 @@ C kernels are compiled as **separate translation units** with file-level flags (
 | clang | 18.1.3 |
 | python3 | 3.12.3 |
 | pytest | 9.2.0 (23 passed initially; **35 passed** on final tree in §9) |
-| **rattle** | **absent on CloudAgent VM; live host-box verification completed in §9** |
+| **rattle** | **absent on the CI/dev VM; live host-box verification completed in §9** |
 
 CPUID source string from `cpuid.py`:
 
@@ -77,7 +77,7 @@ No `cpufreq` sysfs on this guest, so frequency downclocking was **not** read fro
 
 `verify_hw_dispatch.py` audited **23** `.rt`/`.antt` files: **0** `axiom` / `admit` / `sorry` / `postulate` / `unsafe` / `trusted` tokens.
 
-Live host-box `rattle theorem` and `rattle verdict -O3` have now passed (`harness_exit = 0`; see §9 for exact timings and hashes). Manifest `verification_status` is **`verified`** for all 12 proved Rattle candidates (superseding the earlier CloudAgent VM `pending_host_rattle` state). `spec_sha256` of `candidates/specs/Lib.antt` on this tree:
+Live host-box `rattle theorem` and `rattle verdict -O3` have now passed (`harness_exit = 0`; see §9 for exact timings and hashes). Manifest `verification_status` is **`verified`** for all 12 proved Rattle candidates (superseding the earlier CI/dev VM `pending_host_rattle` state). `spec_sha256` of `candidates/specs/Lib.antt` on this tree:
 
 ```text
 aa6b8bb048ddfb916b6650e9ab54f43017e021199461c7c29bfbdb3e56f14a69
@@ -242,7 +242,7 @@ Expected: empty.
 
 ## 9. Live host-box Rattle verification (2026-12-21)
 
-Host: Intel (family 6, model 207), flags avx2, avx512f/vl/bw/dq/vbmi2; OS XSAVE AVX and AVX-512 enabled. `RATTLE_BIN=/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle`.
+Host: Intel (family 6, model 207), flags avx2, avx512f/vl/bw/dq/vbmi2; OS XSAVE AVX and AVX-512 enabled. `RATTLE_BIN` pointed at the host `rattle` binary.
 
 ### Results
 
@@ -300,4 +300,4 @@ verdict harness binary               cc3a4fc41f7884ca58d413d7b36d8a63322a6d3d9fd
 | avx512vl_bw_dq | 1.501 | 16.07 | 1.581 | 15.26 |
 | avx512_vbmi2 | 1.329 | 18.16 | 1.546 | 15.61 |
 
-Noise: the box was shared during these runs (load average about 7–12; Track 1 / Track 6 benchmark jobs and a ReviewBot Spark pytest were running). gcc and clang disagree on scalar kernel ordering, so treat absolute timings and cross-compiler rankings as noisy; parity results are unaffected.
+Noise: the box was shared during these runs (load average about 7–12; Track 1 / Track 6 benchmark jobs and a Spark pytest were running). gcc and clang disagree on scalar kernel ordering, so treat absolute timings and cross-compiler rankings as noisy; parity results are unaffected.

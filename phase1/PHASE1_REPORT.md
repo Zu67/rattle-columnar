@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-20  
 **Hardware:** 8-core Intel Xeon x86-64 (AVX2 + full AVX-512: `avx512f/dq/cd/bw/vl/vbmi/vbmi2/vnni/vpopcntdq`, `bmi1/bmi2/popcnt/pclmulqdq`), 15 GiB RAM, Linux 6.12  
-**Toolchain:** Prebuilt `rattle` binary (`/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle`, 112 MB), pre-verified stdlib & `checked_logic`, PyArrow 26.0.1  
-**Artifacts:** `/workspace/rattle-columnar/phase1/`
+**Toolchain:** Prebuilt `rattle` binary (`$RATTLE_ROOT/build/rattle`, 112 MB), pre-verified stdlib & `checked_logic`, PyArrow 26.0.1  
+**Artifacts:** `phase1/`
 
 ---
 

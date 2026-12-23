@@ -1,5 +1,5 @@
 {
-  "note": "Live 8-core AVX-512 box (grok-bot-vm-161037090). Category A = repeated resident 65,536-row tile (logical rows); B/C = unique SplitMix64 rows. 1T figures are extrapolations, never measured.",
+  "note": "Live 8-core AVX-512 box (avx512-host). Category A = repeated resident 65,536-row tile (logical rows); B/C = unique SplitMix64 rows. 1T figures are extrapolations, never measured.",
   "head_to_head": {
     "A": {
       "largest_measured_any_engine": 100000000000,

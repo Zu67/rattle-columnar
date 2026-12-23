@@ -1,4 +1,4 @@
-"""ReviewBot fairness gates: W5 skip, W6 labels, proof gating, timing_scope."""
+"""Fairness gates: W5 skip, W6 labels, proof gating, timing_scope."""
 
 from __future__ import annotations
 

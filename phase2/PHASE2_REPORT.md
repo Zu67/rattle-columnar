@@ -3,7 +3,7 @@
 **Date:** December 20, 2026
 **Hardware:** 8-vCPU Intel Xeon x86-64 with full AVX-512 (`x86-64-v4+vbmi2+vnni+vpopcntdq`), 15 GiB RAM
 **Baselines:** PyArrow 26.0.1 (`pyarrow.compute`), GCC 14.2.0 (`-O3 -march=native` scalar + explicit AVX-512 intrinsics), Python `zlib`
-**Artifacts:** `/workspace/rattle-columnar/phase2/` (raw JSON benchmarks in `results/`)
+**Artifacts:** `phase2/` (raw JSON benchmarks in `results/`)
 
 ---
 
@@ -187,7 +187,7 @@ Symmetric pre-allocated buffers for B1/B2/D1; warmup=2, iters=9 (128K) / 7 (8M),
 *Scoped takeaway:* "beats gcc -O3 scalar" holds on tiled/predictable-branch data (1%, 90%, tiled) but **reverses on non-periodic mid-selectivity random data** (16%, 50%), where B1 C scalar beats D1 Rattle `.so`. Level-5 equality-proved and `verdict -O3` verified signed AVX-512 Tier E compute eliminates branch misprediction, beats C scalar and PyArrow across all random selectivities, and tracks C AVX-512 (B2) closely (within ~1x–1.3x depending on scale and host noise).
 
 ### 6.3 F-012: 3B Native Streaming C Baselines on Non-Periodic Signed Data (`results/fused_zlib_streaming_c_bench.json`)
-All streaming pipelines use a 49.4 KB fixed page scratch buffer; warmup=2, iters=7, p50 in ms. Peak RSS is measured like-for-like via `/proc/<pid>/status` `VmHWM` for both standalone C (`/proc/self/status`) and the Rattle worker (reproduced via `/workspace/rattle-eval/.venv/bin/python phase2/fused/bench_3b_streaming_c.py`):
+All streaming pipelines use a 49.4 KB fixed page scratch buffer; warmup=2, iters=7, p50 in ms. Peak RSS is measured like-for-like via `/proc/<pid>/status` `VmHWM` for both standalone C (`/proc/self/status`) and the Rattle worker (reproduced via `python3 phase2/fused/bench_3b_streaming_c.py`):
 
 | Scale | Python `zlib`→PyArrow | C stream `zlib` (decomp / filter, VmHWM) | C stream `libdeflate` (decomp / filter, VmHWM) | Rattle `verdict` e2e | Rattle `verdict` compute (worker VmHWM) |
 |---|---:|---:|---:|---:|---:|

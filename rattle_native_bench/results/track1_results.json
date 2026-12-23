@@ -35139,27 +35139,27 @@
     },
     "c_gcc_autovec": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_gcc_autovec"
+      "path": "rattle_native_bench/baselines/c/build/c_gcc_autovec"
     },
     "c_gcc_avx2": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_gcc_avx2"
+      "path": "rattle_native_bench/baselines/c/build/c_gcc_avx2"
     },
     "c_gcc_avx512": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_gcc_avx512"
+      "path": "rattle_native_bench/baselines/c/build/c_gcc_avx512"
     },
     "c_clang_autovec": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_clang_autovec"
+      "path": "rattle_native_bench/baselines/c/build/c_clang_autovec"
     },
     "c_clang_avx2": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_clang_avx2"
+      "path": "rattle_native_bench/baselines/c/build/c_clang_avx2"
     },
     "c_clang_avx512": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_clang_avx512"
+      "path": "rattle_native_bench/baselines/c/build/c_clang_avx512"
     },
     "cpp_make": {
       "ok": true,
@@ -35172,11 +35172,11 @@
     },
     "cpp_clang": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/cpp/build/cpp_clang"
+      "path": "rattle_native_bench/baselines/cpp/build/cpp_clang"
     },
     "rust": {
       "ok": true,
-      "path": "/workspace/rattle-columnar-track1/rattle_native_bench/baselines/rust/target/release/rattle_native_bench",
+      "path": "rattle_native_bench/baselines/rust/target/release/rattle_native_bench",
       "log": "ok (nightly-avx512)"
     }
   },

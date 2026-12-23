@@ -33,15 +33,15 @@ Rattle SIMD crate — which workloads actually execute SIMD instructions:
 | artifact | ok | notes |
 |---|---|---|
 | `c_make` | True | ok |
-| `c_gcc_autovec` | True | /workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_gcc_autovec |
-| `c_gcc_avx2` | True | /workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_gcc_avx2 |
-| `c_gcc_avx512` | True | /workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_gcc_avx512 |
-| `c_clang_autovec` | True | /workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_clang_autovec |
-| `c_clang_avx2` | True | /workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_clang_avx2 |
-| `c_clang_avx512` | True | /workspace/rattle-columnar-track1/rattle_native_bench/baselines/c/build/c_clang_avx512 |
+| `c_gcc_autovec` | True | rattle_native_bench/baselines/c/build/c_gcc_autovec |
+| `c_gcc_avx2` | True | rattle_native_bench/baselines/c/build/c_gcc_avx2 |
+| `c_gcc_avx512` | True | rattle_native_bench/baselines/c/build/c_gcc_avx512 |
+| `c_clang_autovec` | True | rattle_native_bench/baselines/c/build/c_clang_autovec |
+| `c_clang_avx2` | True | rattle_native_bench/baselines/c/build/c_clang_avx2 |
+| `c_clang_avx512` | True | rattle_native_bench/baselines/c/build/c_clang_avx512 |
 | `cpp_make` | True | ok (g++ missing; cpp_clang only) |
 | `cpp_gcc` | False | g++ missing |
-| `cpp_clang` | True | /workspace/rattle-columnar-track1/rattle_native_bench/baselines/cpp/build/cpp_clang |
+| `cpp_clang` | True | rattle_native_bench/baselines/cpp/build/cpp_clang |
 | `rust` | True | ok (nightly-avx512) |
 
 ## Summary

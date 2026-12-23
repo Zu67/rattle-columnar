@@ -56,10 +56,13 @@ def rattle_available() -> tuple[bool, str]:
     candidates = []
     if env:
         candidates.append(Path(env) / "build" / "rattle")
+    env_bin = os.environ.get("RATTLE_BIN")
+    if env_bin:
+        candidates.append(Path(env_bin))
     which = shutil.which("rattle")
     if which:
         candidates.append(Path(which))
-    candidates.append(Path("/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle"))
+    candidates.append(Path.home() / "rattle" / "build" / "rattle")
     for c in candidates:
         if c.is_file() and os.access(c, os.X_OK):
             return True, str(c)
@@ -261,7 +264,7 @@ def main() -> int:
             return []
         return [(str(f.relative_to(base)), str(f)) for f in sorted(base.rglob("*.antt"))]
 
-    _rr = d.RATTLE_ROOT if hasattr(d, "RATTLE_ROOT") else Path("/workspace/rattle-eval/prebuilt/x/rattle/rattle")
+    _rr = d.RATTLE_ROOT
     _v4_crates = [
         ("format", "examples/zlib/format", []),
         ("lemmas", "examples/zlib/lemmas", ["format"]),

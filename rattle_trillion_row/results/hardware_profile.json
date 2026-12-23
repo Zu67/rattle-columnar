@@ -1,5 +1,5 @@
 {
-  "hostname": "grok-bot-vm-161037090",
+  "hostname": "avx512-host",
   "os": "Linux-6.12.115+-x86_64-with-glibc2.41",
   "kernel": "6.12.115+",
   "cpu_model": "Intel(R) Xeon(R) Processor",

@@ -53,7 +53,7 @@
   },
   "objdump_isa_audit": {
     "gcc": {
-      "path": "/workspace/rattle-columnar-track3/rattle_hw_dispatch/candidates/libkernels_gcc.so",
+      "path": "rattle_hw_dispatch/candidates/libkernels_gcc.so",
       "checked": [
         "hw_scalar_ref",
         "hw_scalar_bounds_checked",
@@ -75,7 +75,7 @@
       "ok": true
     },
     "clang": {
-      "path": "/workspace/rattle-columnar-track3/rattle_hw_dispatch/candidates/libkernels_clang.so",
+      "path": "rattle_hw_dispatch/candidates/libkernels_clang.so",
       "checked": [
         "hw_scalar_ref",
         "hw_scalar_bounds_checked",
@@ -99,7 +99,7 @@
   },
   "rattle": {
     "status": "verified",
-    "rattle_bin": "/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle",
+    "rattle_bin": "$RATTLE_BIN",
     "theorem_seconds": 11.845239639282227,
     "verdict_seconds": 5.2194297313690186,
     "library_timings": {

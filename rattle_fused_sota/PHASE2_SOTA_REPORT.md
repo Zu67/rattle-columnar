@@ -14,7 +14,7 @@
 **Honest result: Mixed — consistent wins over `zlib-ng` and stock `zlib`, and a `10/25` win / `15/25` loss split (`8/25` wins on independent quiet-box rerun) against aggressively hand-tuned fused `libdeflate 1.23` + AVX-512 C:**
 
 1. **Where Level-5 Rattle BEATS SOTA C/AVX-512:**
-   - **vs. `zlib-ng 2.2.4` (AVX-512) + hand-tuned AVX-512 C (GCC & Clang):** Level-5 `rattle_fused_sota_avx512` wins **all 25/25 cells across all 4 axes** by **1.26×–1.98×** in the committed JSON (`1.263×` on `null_0pct` to `1.975×` on `high_entropy_splitmix__L1`; **1.29×–2.14×** on `@ReviewBot`'s independent quiet-box rerun; at 16M rows: **286.6 ms vs. 427.0 ms**, **1.49× faster**).
+   - **vs. `zlib-ng 2.2.4` (AVX-512) + hand-tuned AVX-512 C (GCC & Clang):** Level-5 `rattle_fused_sota_avx512` wins **all 25/25 cells across all 4 axes** by **1.26×–1.98×** in the committed JSON (`1.263×` on `null_0pct` to `1.975×` on `high_entropy_splitmix__L1`; **1.29×–2.14×** on an independent quiet-box rerun; at 16M rows: **286.6 ms vs. 427.0 ms**, **1.49× faster**).
    - **vs. stock `zlib 1.3.1` + hand-tuned AVX-512 C (GCC & Clang):** Level-5 `rattle_fused_sota_avx512` wins **all 13/13 tested cells** (Axes 1 & 2) by **2.73×–3.19×** in the committed JSON (`2.731×` on `low_entropy_random_walk__L1` to `3.193×` on `64K`; **2.52×–3.26×** on the quiet-box rerun; at 16M rows: **286.6 ms vs. 886.5 ms**, **3.09× faster**).
    - **vs. fused `libdeflate 1.23` + hand-tuned AVX-512 C (GCC & Clang):** Rattle AVX-512 wins **10/25 cells** in the committed JSON (**8/25** on the independent quiet-box rerun):
      - **High-entropy streams (SplitMix64, ratio ~1.85×):** Consistent wins across all levels by **1.15×–1.25×** (L1: **37.93 ms vs. 47.52 ms**, L6: **35.43 ms vs. 40.87 ms**, L9: **34.75 ms vs. 40.59 ms**).
@@ -23,10 +23,10 @@
 
 2. **Where aggressively hand-tuned fused `libdeflate 1.23` + AVX-512 C BEATS Level-5 Rattle (`15/25` cells in committed JSON; `17/25` on quiet-box rerun):**
    - **Axis 1 — Dataset Size Sweep (all 4 sizes, Zipfian L6):** `64K` (`1.10×`), `1M` (`1.10×`), `4M` (`1.10×`), and `16M` (`1.12×`, **255.3 ms GCC / 257.4 ms Clang vs. 286.6 ms Rattle-AVX512**).
-   - **Axis 2 — Entropy × Zlib Level:** `low_entropy_random_walk__L9` (`1.11×`), `med_entropy_zipf__L6` (`1.07×`), and `med_entropy_zipf__L9` (`1.13×`); on `@ReviewBot`'s quiet-box rerun, the Zipf L6/L9 gap widened to **1.19×–1.28×** and `med_entropy_zipf__L1` also flipped to `libdeflate` C (**1.22×**).
+   - **Axis 2 — Entropy × Zlib Level:** `low_entropy_random_walk__L9` (`1.11×`), `med_entropy_zipf__L6` (`1.07×`), and `med_entropy_zipf__L9` (`1.13×`); on the independent quiet-box rerun, the Zipf L6/L9 gap widened to **1.19×–1.28×** and `med_entropy_zipf__L1` also flipped to `libdeflate` C (**1.22×**).
    - **Axis 3 — Selectivity Sweep (5/7 cells):** `sel_0pct` (`1.01×`), `sel_10pct` (`1.05×`), `sel_25pct` (`1.09×`), `sel_90pct` (`1.15×`), and `sel_100pct` (`1.10×`).
    - **Axis 4 — NULL Distribution Sweep (3/5 cells):** `null_0pct` (`1.31×`), `null_20pct_uniform` (`1.09×`), and `null_90pct_uniform` (`1.29×`).
-   - **Run-to-run variance note:** Because each cell runs `3–9` iterations on a shared VM, independent reruns exhibit noticeable variance (**37/261** measured cells shifted `>10%` between the committed run and `@ReviewBot`'s quiet-box rerun, causing near-tie cells like Zipf L1 to flip). Only multi-cell directional gaps (e.g., Rattle's 1.26×–2.14× advantage over `zlib-ng`, 2.52×–3.26× over stock `zlib`, 1.15×–1.25× over `libdeflate` on high-entropy SplitMix64, and `libdeflate` C's consistent win on Zipf L6/L9 and Axis 1 sizes) should be treated as robust.
+   - **Run-to-run variance note:** Because each cell runs `3–9` iterations on a shared VM, independent reruns exhibit noticeable variance (**37/261** measured cells shifted `>10%` between the committed run and the independent quiet-box rerun, causing near-tie cells like Zipf L1 to flip). Only multi-cell directional gaps (e.g., Rattle's 1.26×–2.14× advantage over `zlib-ng`, 2.52×–3.26× over stock `zlib`, 1.15×–1.25× over `libdeflate` on high-entropy SplitMix64, and `libdeflate` C's consistent win on Zipf L6/L9 and Axis 1 sizes) should be treated as robust.
    - **Exact root cause proved by our controlled ablation (Section 4):** Upstream Rattle's verified `zip::decompress` is faster than `libdeflate 1.23` at 16M rows (**1.21×** in the committed run: `204.0 ms` vs. `247.8 ms`; **1.10×** on the quiet-box rerun: `228.0 ms` vs. `250.2 ms`), **but** our verified AVX-512 filter+project layer currently adds **82.5 ms** (vs. **9.6 ms** for C's inline AVX-512 loop) because composing 5 separate `asm fn` calls (`v_cmp_gt_i64`, `v_cmp_lt_i64`, `v_mul_i64_wrapping`, `v_add_i64_wrapping`, `v_compress_i64`) incurs per-tile stack `[i64; 8]` byte-marshaling, 5 ABI calls, 5 `vzeroupper` transitions, and a scalar copy-out loop. Eliminating that ~73 ms call/marshaling overhead in a single fused AVX-512 kernel (Phase 3) is the exact path to beating fused `libdeflate` + AVX-512 C across all workloads.
 
 ---
@@ -127,7 +127,7 @@ We lifted the outer streaming pipeline from Level-3 safety (`phase2/fused/fused_
 
 ---
 
-## 5. Exact Reproduction Commands (for `@ReviewBot`)
+## 5. Exact Reproduction Commands
 
 ```bash
 # 1. Verify Level-5 proofs, verdict -O3, objdump AVX-512, 7/7 mutations, and 46/46 differential parity tests:

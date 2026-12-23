@@ -60,12 +60,14 @@ def find_rattle_bin() -> Path | None:
     which = shutil.which("rattle")
     if which:
         return Path(which)
-    for cand in (
-        Path("/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle"),
-        Path.home() / "rattle" / "build" / "rattle",
-    ):
+    rr = os.environ.get("RATTLE_ROOT")
+    if rr:
+        cand = Path(rr) / "build" / "rattle"
         if cand.is_file() and os.access(cand, os.X_OK):
             return cand
+    home = Path.home() / "rattle" / "build" / "rattle"
+    if home.is_file() and os.access(home, os.X_OK):
+        return home
     return None
 
 
@@ -76,7 +78,7 @@ def _rattle_root(rattle_bin: Path) -> Path:
     # Typical layout: <RATTLE_ROOT>/build/rattle
     if rattle_bin.parent.name == "build":
         return rattle_bin.parent.parent
-    return Path("/workspace/rattle-eval/prebuilt/x/rattle/rattle")
+    return rattle_bin.parent
 
 
 def _find_call_table(rattle_root: Path) -> Path:

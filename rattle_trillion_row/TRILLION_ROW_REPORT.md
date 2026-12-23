@@ -36,7 +36,7 @@ Rattle is reported with **two** numbers everywhere, side by side. They have **di
 
 | Item | Value |
 |---|---|
-| Host | `grok-bot-vm-161037090` |
+| Host | `avx512-host` |
 | CPU | Intel(R) Xeon(R) Processor |
 | Cores | 8 cores, 1 thread/core, cpuset `0-7` |
 | cgroup CPU quota | `cpu.max=max 100000` (no CFS quota) |
@@ -44,7 +44,7 @@ Rattle is reported with **two** numbers everywhere, side by side. They have **di
 | Caches | L1d cache 384 KiB (8 instances), L1i cache 256 KiB (8 instances), L2 cache 16 MiB (8 instances), L3 cache 320 MiB (1 instance) |
 | SIMD | AVX2, AVX-512F/DQ/CD/BW/VL, vbmi2, VNNI, VPOPCNTDQ, BF16, FP16, IFMA |
 | Compilers | gcc (Debian 14.2.0-19) 14.2.0; Debian clang version 19.1.7 (3+b1); rustc 1.98.1 (48a229cea 2026-09-01) |
-| Rattle | `/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle` (the probe only checks PATH/`RATTLE_BIN`, hence its `PENDING` field; verification was run with `RATTLE_BIN` set) |
+| Rattle | `$RATTLE_BIN` (the probe only checks PATH/`RATTLE_BIN`, hence its `PENDING` field; verification was run with `RATTLE_BIN` set) |
 
 ### STREAM (best of 5) and storage
 
@@ -310,13 +310,13 @@ DuckDB / Polars / PyArrow use 8 host threads over vectorized generation, engine-
 ## 10. Reproducing
 
 ```bash
-export RATTLE_BIN=/workspace/rattle-eval/prebuilt/x/rattle/rattle/build/rattle
+export RATTLE_BIN=/path/to/rattle          # or put `rattle` on PATH
 python3 rattle_trillion_row/verify_on_host.py              # kernels/
 python3 rattle_trillion_row/host/verify_worker_build.py    # kernels_worker/ -> results/rattle_verify_worker.json
 python3 rattle_trillion_row/build.py                       # native engines (clang++ fallback when g++ is absent)
 python3 rattle_trillion_row/hw_probe.py
 python3 rattle_trillion_row/host/run_box_suite.py          # Rattle worker + native, sweeps + ladders
-JAVA_HOME=/workspace/dqx-dev/jdk /workspace/dqx-dev/venv-spark/bin/python rattle_trillion_row/host/run_box_libs.py spark
+python3 rattle_trillion_row/host/run_box_libs.py spark     # requires a local Spark / JDK install
 .venv-baselines/bin/python rattle_trillion_row/host/run_box_libs.py duckdb,polars,pyarrow
 python3 rattle_trillion_row/host/build_box_artifacts.py    # box_head_to_head.json/.csv, scaling_chart_box.svg
 python3 rattle_trillion_row/host/build_box_report.py       # this report

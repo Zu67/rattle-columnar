@@ -126,7 +126,7 @@ def main():
                     "extrapolation_label": "EXTRAPOLATED_FROM_100000000"}
         h2h[cat] = entry
 
-    out = {"note": "Live 8-core AVX-512 box (grok-bot-vm-161037090). Category A = repeated resident 65,536-row tile (logical rows); B/C = unique SplitMix64 rows. 1T figures are extrapolations, never measured.",
+    out = {"note": "Live 8-core AVX-512 box (avx512-host). Category A = repeated resident 65,536-row tile (logical rows); B/C = unique SplitMix64 rows. 1T figures are extrapolations, never measured.",
            "head_to_head": h2h, "parity": parity, "rows": rows}
     (RES / "box_head_to_head.json").write_text(json.dumps(out, indent=2, default=str) + "\n")
     cols = sorted({k for r in rows for k in r}, key=lambda k: (k not in rows[0], k))

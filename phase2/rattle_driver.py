@@ -1,16 +1,40 @@
 #!/usr/bin/env python3
 """Programmatic Rattle compiler, verifier, and .so builder (direct CLI, zero Bazel overhead)."""
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
 
-# Toolchain locations. Override with environment variables to point at your own
-# checkout/prebuilt of anthropics/rattle (defaults match the evaluation box).
-RATTLE_ROOT = Path(os.environ.get("RATTLE_ROOT", "/workspace/rattle-eval/prebuilt/x/rattle/rattle"))
+def _discover_rattle_root() -> Path:
+    """Locate an anthropics/rattle checkout.
+
+    Order: $RATTLE_ROOT, then $RATTLE_BIN's typical `<root>/build/rattle`
+    layout, then `rattle` on PATH, then `~/rattle`.
+    """
+    env = os.environ.get("RATTLE_ROOT")
+    if env:
+        return Path(env)
+    env_bin = os.environ.get("RATTLE_BIN")
+    if env_bin:
+        p = Path(env_bin)
+        if p.parent.name == "build":
+            return p.parent.parent
+        return p.parent
+    which = shutil.which("rattle")
+    if which:
+        p = Path(which).resolve()
+        if p.parent.name == "build":
+            return p.parent.parent
+        return p.parent
+    return Path.home() / "rattle"
+
+
+# Toolchain locations. Override with RATTLE_ROOT / RATTLE_BIN / RATTLE_ANTT_ROOT.
+RATTLE_ROOT = _discover_rattle_root()
 ANTT_ROOT = Path(os.environ.get("RATTLE_ANTT_ROOT", str(RATTLE_ROOT.parent / "antt")))
 BAZEL_BIN = RATTLE_ROOT / "bazel-bin"
-RATTLE_BIN = RATTLE_ROOT / "build" / "rattle"
+RATTLE_BIN = Path(os.environ["RATTLE_BIN"]) if os.environ.get("RATTLE_BIN") else (RATTLE_ROOT / "build" / "rattle")
 
 # Prebuilt standard library crates in dependency order
 

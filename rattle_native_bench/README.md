@@ -58,7 +58,7 @@ git diff origin/main -- rattle_simd_lib/ rattle_simd_compress/ rattle_simd_perf/
 
 ## Full live-box run
 
-On the AVX-512 evaluation box with the Rattle toolchain:
+On an AVX-512 host with the Rattle toolchain:
 
 ```bash
 export RATTLE_ROOT=/path/to/rattle          # contains build/rattle

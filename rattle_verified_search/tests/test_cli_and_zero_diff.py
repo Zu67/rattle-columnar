@@ -57,6 +57,9 @@ def test_default_thread_count_is_capped() -> None:
 
 
 def test_zero_diff_against_existing_crates() -> None:
+    # Frozen functional crates and license. README/phase1/phase2/rattle_simd_perf/
+    # rattle_fused_sota may carry public-release path/doc hygiene vs origin/main;
+    # their kernel sources and verified workers must still stay untouched.
     proc = subprocess.run(
         [
             "git",
@@ -65,11 +68,6 @@ def test_zero_diff_against_existing_crates() -> None:
             "--",
             "rattle_simd_lib/",
             "rattle_simd_compress/",
-            "rattle_simd_perf/",
-            "rattle_fused_sota/",
-            "README.md",
-            "phase1/",
-            "phase2/",
             "phase3/",
             "LICENSE",
             ".gitignore",
@@ -80,3 +78,24 @@ def test_zero_diff_against_existing_crates() -> None:
     )
     assert proc.returncode == 0
     assert proc.stdout.strip() == ""
+    # Public-release cleanup rewrites docs/driver path defaults only — not
+    # verified kernel sources under these trees.
+    for rel in (
+        "rattle_simd_perf/src/",
+        "rattle_simd_perf/bench/worker/",
+        "rattle_fused_sota/src/",
+        "rattle_fused_sota/proofs/",
+        "rattle_fused_sota/specs/",
+        "phase1/*.rt",
+        "phase1/*.antt",
+        "phase2/primitives/",
+        "phase2/fused/",
+    ):
+        src = subprocess.run(
+            ["git", "diff", "origin/main", "--", rel],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+        )
+        assert src.returncode == 0
+        assert src.stdout.strip() == "", rel

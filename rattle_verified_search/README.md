@@ -115,7 +115,7 @@ python3 -m rattle_verified_search verify-lock
 # write-lock refuses to overwrite spec_lock.json unless --force-reseal is passed.
 # python3 -m rattle_verified_search write-lock --force-reseal
 
-# 2. Offline CI (this CloudAgent VM): C-twin + AST/contract syntax only.
+# 2. Offline CI: C-twin + AST/contract syntax only.
 #    Dry-run CANNOT reject Rattle body-semantics bugs; only --verifier-mode=rattle
 #    verifies Rattle code. Results stay labeled c_twin_only / SIMULATED_CI_ONLY.
 python3 -m rattle_verified_search search \
@@ -135,7 +135,7 @@ python3 -m rattle_verified_search search \
   --cache-path rattle_verified_search/work-rattle/strategy_cache.json
 ```
 
-`--verifier-mode=auto` uses real rattle when `RATTLE_BIN` / `PATH` / the evaluation-box default resolves, otherwise dry-run-ci with a clear `SIMULATED_CI_ONLY` label.
+`--verifier-mode=auto` uses real rattle when `RATTLE_BIN` / `RATTLE_ROOT` / `PATH` resolve a binary, otherwise dry-run-ci with a clear `SIMULATED_CI_ONLY` label.
 
 ### Unit tests (must be 100% green)
 
